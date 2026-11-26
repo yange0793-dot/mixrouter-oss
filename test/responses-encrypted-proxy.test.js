@@ -159,7 +159,8 @@ for (const [host, stream, status, sse, rawJson] of [
   const original = structuredClone(body), beforeLogs = logs().length;
   reply = (_req, res) => {
     if (seen.length > 1) return answer(res, stream ? successBytes : JSON.stringify(completed), 200, stream ? 'text/event-stream' : 'application/json');
-    mod._state.store.codex[0].api_key = 'synthetic-changed-key'; mod._state.store.codex[0].keys = [];
+    const provider = mod._state.store.codex[0];
+    provider.api_key = provider.keys[1].key; provider.active_key = provider.keys[1].id;
     const payload = status === 200 ? failure().response : encrypted();
     answer(res, sse && !rawJson ? created + frame(status === 200 ? failure() : { type: 'error', ...payload }) : JSON.stringify(payload), status,
       sse ? 'text/event-stream' : 'application/json');
@@ -170,6 +171,18 @@ for (const [host, stream, status, sse, rawJson] of [
   assert.equal(seen[1].body.input.find(item => item.type === 'function_call').call_id, 'call-preserved');
   assert.deepEqual(seen[1].body.input.find(item => item.type === 'function_call_output').output, original.input[5].output);
   await waitFor(() => closed === seen.length, { label: 'encrypted abandoned responses closed' });
+});
+
+test('encrypted history replay stops when the original account is deleted', async () => {
+  reply = (_req, res) => {
+    const provider = mod._state.store.codex[0];
+    provider.keys = provider.keys.slice(1);
+    provider.api_key = provider.keys[0].key; provider.active_key = provider.keys[0].id;
+    answer(res, JSON.stringify(encrypted()), 400, 'application/json');
+  };
+  const result = await ask();
+  assert.equal(result.status, 503, result.text); assert.equal(seen.length, 1);
+  assert.equal(lastLog().err_class, 'provider_key_unavailable');
 });
 
 // 上游流式开关已废弃:出站形态由协议默认决定(客户端要流 = SSE,非流 = 整包 JSON)。
@@ -311,7 +324,7 @@ test('encrypted downgrade cannot add an upstream call when the shared attempt bu
     wireChat: require('../lib/wire-chat'), extractUsageFor: () => ({}), sseResult: () => ({ ok: true }),
     errLineOrPlaceholder: (_status, text) => text });
   const attempt = createAttempt({ http, https, storeOf: () => [], slotMapOf: () => ({}),
-    sessionConfig: { selectSessionKey: provider => ({ provider, key_id: 'fixture-key' }) }, compactLib: {},
+    compactLib: {},
     wireOf: () => 'responses', upstreamPathOf: () => '/v1/responses', joinUpstreamPath: (base, endpoint) => base + endpoint,
     buildOpenAiHeaders: () => ({ 'Content-Type': 'application/json' }), hasCtlChar: () => false,
     transportAgent: () => false, safeHeader: value => value, wireResponses, wireOpenai, toolFilter: { apply: () => 0 },

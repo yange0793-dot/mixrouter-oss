@@ -1,7 +1,7 @@
 # 命令行与运行边界
 
 这份文档是 `mixctl` 与运行期边界的完整参考:全部子命令、端口与数据目录、客户端接入命令、
-槽位与会话覆盖、日志与归档、备份与还原、只读诊断、可选常驻。
+槽位与会话活动、日志与归档、备份与还原、只读诊断、可选常驻。
 
 要"在哪里改什么"看[快速开始](quick-start.md);机制细节看[参考手册](reference.md);
 按症状排查看[故障排查](troubleshooting.md)。README 只保留最常用的几条命令。
@@ -23,11 +23,6 @@
 ./mixctl logs [n] [--app <claude|codex>] [--provider <渠道>] [--model <模型>] [--session <会话>] [--status <ok|err|状态码>] [--slot <槽名>] [--err_class <错误分类>]
 ./mixctl probe <渠道ID或渠道名> [模型...] [--key-id <KeyID>] [--wire <anthropic|responses|chat>] [--json]
 ./mixctl sessions
-./mixctl sessions config <完整会话键> [--json]
-./mixctl sessions set-key <完整会话键> <渠道ID> <KeyID|--inherit> [--json]
-./mixctl sessions set-slot <完整会话键> <槽名> <渠道ID> [--model <模型>] [--key-id <KeyID>] [--json]
-./mixctl sessions clear-slot <完整会话键> <槽名> [--json]
-./mixctl sessions reset <完整会话键> --yes [--json]
 ./mixctl gc [<天数>] [--apply]
 ```
 
@@ -59,7 +54,7 @@
 
 控制台在 **8788**:概览、用量统计、渠道与 Key、压缩设置、会话、诊断、设置与备份。渠道支持搜索、筛选、
 测试、编辑、删除与客户端接入;「压缩设置」集中压缩专用渠道/模型/Key 与 Claude 压缩上下文窗口;
-会话页可手动改绑;请求日志支持多条件筛选。「用量统计」按区间汇总请求数、tokens、缓存命中率、
+会话页显示实际使用的模型和槽位。诊断日志可按协议组和短 ID 找回对话。「用量统计」按区间汇总请求数、tokens、缓存命中率、
 速度与首字延迟,只报真实消耗,不折算金额。控制台与代理都只接受**字面量回环 Host**:
 `127.0.0.1:端口` 或 `[::1]:端口`(当前服务只绑 IPv4)。用 `localhost` 或自定义域名访问
 会得到 403——这不是故障,是 DNS rebinding 防护。写请求拒绝跨站/异源来源。
@@ -144,22 +139,12 @@ profile、项目覆盖和未登记的真实模型名不自动跟随主槽。
 的会话。无关原生模型 ID 与其它 OpenAI 客户端不受影响。
 
 Claude 槽位可在控制台「后备渠道」编辑备池(`pool`)的顺序与成员模型，也可通过
-`PUT /api/slots` 维护。槽位请求按槽位自己的策略选择，**不复用**对话的粘性或手动钉定，
+`PUT /api/slots` 维护。槽位请求按槽位自己的策略选择，**不复用**对话的自动粘性，
 不改写对话绑定。保存主渠道或模型仍保留未带出的 `pool` / `strategy` / `dropTools`；
 清空备池必须明确传 `pool: []`。Codex 槽位界面暂不提供后备池。
 
-**会话级 Key 与槽位覆盖**:控制台「会话 → 当前绑定 → 配置 Key / 槽位」逐槽编辑渠道、模型与 Key,
-也可复制未覆盖的全局渠道/模型到草稿(不含备池),保存只影响该会话。普通请求的渠道钉定
-在同列「普通请求渠道」展开设置。`sessions.json` 的会话记录里可存 `routing: {keys, slots}`,
-只引用渠道内已有的 **Key ID**,**不重复存 Key 明文**。命令行同样**不接受 Key 明文**
-(接 Key ID)。每次写入都是读-改-写并带 `expected_revision`,版本冲突直接拒绝。
-**显式配置过的会话不被空闲 TTL 剪掉**;继承靠删除条目(`--inherit` / `clear-slot` / `reset`)。
-**同身份子请求的边界**:只有传来同一会话身份的请求才继承覆盖,换了 `session_id` 的子代理
-按自己的身份解析。Key 不可用时返回 `provider_key_unavailable_error`,不会悄悄换账号。
+`./mixctl sessions` 列出活跃会话、最近实际渠道和完整会话键。控制台「会话」可以查看一条会话的历史日志，或删除该条活动记录。
 
-- **解除钉定**只清掉手动绑定的渠道,保留该会话的 Key / 槽位覆盖;
-  **删除会话**(`DELETE /api/sessions/:key`,控制台「解绑」按钮)会连同覆盖一起删除。
-  控制台在删除前会确认。
 - 会话标签(工作目录 / 首条用户消息片段)存在 `sessions.json` 的会话记录里,
   **不写进请求日志或 `/api/metrics`**,但 `sessions.json` 本身是敏感文件,
   不要提交或外发。`MIXR_SESSION_LABEL=0` 可关闭标签采集。

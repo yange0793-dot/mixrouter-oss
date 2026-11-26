@@ -239,14 +239,19 @@ async function harness(data = fixture(), opts = {}) {
       if (claudeSpeedRoute && options.method === 'POST') {
         const prov = data.providers.claude.find(item => item.id === claudeSpeedRoute[1]);
         if (!prov) return { ok: false, status: 404, json: async () => ({ error: '渠道不存在' }) };
-        const allowed = { fast: ['gpt-5.6-sol', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6-astra', 'gpt-6.1-sol'],
-          ultrafast: ['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6-astra', 'gpt-6.1-sol'] };
         const mode = body.mode === 'fast' || body.mode === 'ultrafast' ? body.mode : '';
-        if (mode && !(allowed[mode] || []).some(model => (prov.models || []).includes(model)))
-          return { ok: false, status: 400, json: async () => ({ error: '该档位没有官方支持的 GPT 模型' }) };
         if (mode) prov.claude_speed_mode = mode; else delete prov.claude_speed_mode;
         return { ok: true, json: async () => ({ ok: true, mode, speed_mode: mode,
           ...(mode ? { warnings: ['上游是否支持该速度档需以实际请求为准'] } : {}) }) };
+      }
+      const speedRoute = /^\/api\/providers\/([^/]+)\/speed$/.exec(url);
+      if (speedRoute && options.method === 'POST') {
+        const prov = data.providers.codex.find(item => item.id === speedRoute[1]);
+        if (!prov) return { ok: false, status: 404, json: async () => ({ error: '渠道不存在' }) };
+        if (body.mode === '') delete prov.speed_tiers;
+        else prov.speed_tiers = body.mode === 'ultrafast' ? ['fast', 'ultrafast'] : ['fast'];
+        return { ok: true, json: async () => ({ ok: true, mode: body.mode, declared: prov.speed_tiers || [],
+          restart_required: data.live.codex.direct_provider_id === prov.id, provider_id: prov.id }) };
       }
       if (url === '/api/codex/config') {
         if (options.method === 'POST') {
@@ -867,6 +872,21 @@ test('绕过出站代理读取并提交布尔值，不触碰客户端配置', as
   assert.equal(h.requests.some(r => /^\/api\/(switch|router)\//.test(r.url)), false);
 });
 
+test('渠道卡片可一键同步到另一组，请求打到 /sync 并保留当前页', async () => {
+  const h = await harness();
+  h.run("view = 'providers'; renderProviders()");
+  const cards = h.get('prov-grid').innerHTML;
+  assert.match(cards, /data-action="sync" data-provider="a1"[^>]*title="同步到 Codex/);
+  assert.match(cards, /data-action="sync" data-provider="a2"/, '停用渠道也能同步');
+  await h.run("syncProvider('a1')");
+  const req = h.requests.findLast(r => r.url === '/api/providers/a1/sync');
+  assert.equal(req?.method, 'POST');
+  assert.match(h.get('toast').textContent, /已同步 Codex 渠道「Alpha」/);
+  // 反向:Codex 卡片同步回 Claude Code
+  h.run("setApp('codex'); view = 'providers'; renderProviders()");
+  assert.match(h.get('prov-grid').innerHTML, /data-action="sync" data-provider="o1"[^>]*title="同步到 Claude Code/);
+});
+
 test('失败分类筛选独立于状态，清空时同时移除 err_class', async () => {
   const h = await harness();
   h.get('f-errclass').value = 'stream_aborted';
@@ -1069,21 +1089,16 @@ test('日志页进入与五秒自动刷新都读取分槽统计，关闭刷新�
   assert.match(h.get('slot-stats-body').innerHTML, /subagent<\/th><td>29<\/td>/);
 });
 
-test('会话短 ID 相同时标签仍关联本行选择器,重绘与筛选不改变关联', async () => {
+test('会话短 ID 相同时筛选与删除按完整 ID 定位', async () => {
   const data = fixture();
   data.sessions[1].short = data.sessions[0].short;
   const h = await harness(data);
   h.run("view = 'sessions'; renderSessions()");
   assert.doesNotMatch(h.get('sess-body').innerHTML, /1970-01-01/, '没有活动记录不显示 Unix 起点');
-  const selectors = () => [...h.get('sess-body').innerHTML.matchAll(/<select id="([^"]+)" class="pin-sel"/g)].map(m => m[1]);
-  const ids = selectors();
-  assert.equal(ids.length, 3);
-  assert.equal(new Set(ids).size, 3, '完整会话键不同,短 ID 相同也不能生成重复 id');
-  for (const id of ids) assert.ok(h.get('sess-body').innerHTML.includes(`for="${id}"`));
-  h.run('renderSessions()');
-  assert.deepEqual(selectors(), ids);
+  const rows = () => [...h.get('sess-body').innerHTML.matchAll(/data-session-key="([^"]+)"/g)].map(m => m[1]);
+  assert.equal(new Set(rows()).size, 3);
   h.run('setSessQuery("重构压缩")');
-  assert.deepEqual(selectors(), [ids[1]], '筛选后仍指向同一会话,不能按显示序号重编号');
+  assert.deepEqual(rows(), [data.sessions[1].key]);
 });
 
 test('诊断表合并指标列后仍保留缓存读数、命中率与完整实际模型', async () => {
@@ -1413,7 +1428,7 @@ function codexDirectFixture() {
     ...data.live.codex, provider: 'external-provider', router: false, match: false,
     connection_mode: 'direct', direct_provider_id: 'o1', direct_provider_name: 'Beta',
     base_url: data.providers.codex[0].base_url, model: 'gpt-test', review_model: 'gpt-review',
-    model_reasoning_effort: 'xhigh', service_tier: 'fast',
+    model_reasoning_effort: 'xhigh', service_tier: 'fast', fast_mode: true, ultrafast_mode: false,
   };
   return data;
 }
@@ -1422,7 +1437,8 @@ test('Codex reads the actual direct provider despite a stale library selection',
   const h = await harness(codexDirectFixture());
   h.run("setApp('codex')");
   const summary = h.get('liveinfo').innerHTML;
-  for (const expected of ['Beta', 'gpt-test', 'xhigh', 'Fast']) assert.ok(summary.includes(expected), expected);
+  for (const expected of ['Beta', 'gpt-test', 'xhigh']) assert.ok(summary.includes(expected), expected);
+  assert.doesNotMatch(summary, /codex-speed-|Ultra Fast/, '速度档只留在渠道卡片上，不在摘要里重复一组按钮');
   assert.equal(h.get('drift-banner').classList.contains('show'), false);
   const card = h.get('prov-grid').innerHTML.match(/<article\b[^>]*data-provider="o1"[^>]*>[\s\S]*?<\/article>/)?.[0];
   assert.ok(card, 'actual direct provider is present');
@@ -1448,34 +1464,64 @@ test('Codex direct main and reviewer selectors show real names and save independ
   assert.equal(h.requests.some(r => r.url === '/api/slots' && r.method !== 'GET'), false);
 });
 
-test('Claude 翻译渠道用黄/紫闪电设置默认上游速度档,仅限 GPT Astra/Sol,原生 Anthropic 与 DeepSeek 不显示', async () => {
+test('Codex 闪电仅读写本卡，另一张卡即使是同名模型也能单独开关', async () => {
+  const data = codexDirectFixture();
+  data.providers.codex.push({ ...data.providers.codex[0], id: 'neighbor', speed_tiers: ['fast'] });
+  const h = await harness(data);
+  h.run("setApp('codex')");
+  const pressed = tier => new RegExp(`id="provider-speed-o1-${tier}"[^>]*aria-pressed="true"`)
+    .test(h.get('prov-grid').innerHTML);
+  assert.equal(pressed('fast'), false);
+  assert.equal(pressed('ultrafast'), false);
+  h.get('provider-speed-o1-ultrafast').focus();
+  await h.run("declareProviderSpeed('o1','ultrafast')");
+  assert.deepEqual(h.requests.findLast(r => r.method === 'POST').body,
+    { mode: 'ultrafast' });
+  assert.equal(pressed('fast'), false, '一次只亮当前档');
+  assert.equal(pressed('ultrafast'), true);
+  assert.deepEqual([...h.run('state.providers.codex.find(p => p.id === "neighbor").speed_tiers')], ['fast']);
+  assert.doesNotMatch(h.get('prov-grid').innerHTML, /同名模型的其他渠道共享|设为默认速度|全局配置/);
+  h.run("savingSpeed.add('o1'); renderProviders()");
+  await h.run("declareProviderSpeed('neighbor','fast')");
+  assert.equal(pressed('ultrafast'), true);
+  assert.equal(h.run('state.providers.codex.find(p => p.id === "neighbor").speed_tiers'), undefined);
+  h.run("savingSpeed.delete('o1')");
+  await h.run("declareProviderSpeed('o1','ultrafast')");
+  assert.deepEqual(h.requests.findLast(r => r.method === 'POST').body,
+    { mode: '' }, '再点一次关闭');
+  assert.equal(pressed('ultrafast'), false, '关闭后光消失');
+  assert.equal(h.run('state.providers.codex.find(p => p.id === "o1").speed_tiers'), undefined);
+  await h.run("declareProviderSpeed('o1','fast')");
+  assert.equal(pressed('fast'), true);
+  assert.equal(h.run('state.live.codex.ultrafast_mode'), false);
+  assert.equal(h.run('state.live.codex.model'), 'gpt-test');
+  assert.equal(h.run('state.live.codex.model_reasoning_effort'), 'xhigh');
+  const count = h.requests.length;
+  h.run('online = false; renderProviders()');
+  await h.run("declareProviderSpeed('o1','ultrafast')");
+  assert.equal(h.requests.length, count, '离线时不发声明请求');
+});
+
+test('Claude 翻译渠道用黄/紫闪电设置默认上游速度档，原生 Anthropic 渠道不显示', async () => {
   const data = fixture();
   data.providers.claude.push(
-    { id: 'c-conv', name: 'Claude via Responses', base_url: 'https://conv.example', models: ['gpt-6.2-astra'], wire_api: 'responses', enabled: true },
-    { id: 'c-chat', name: 'Claude via Chat', base_url: 'https://chat-conv.example', models: ['gpt-6.2-sol'], wire_api: 'chat', enabled: true },
-    { id: 'c-56', name: 'GPT-5.6 Sol', base_url: 'https://gpt56.example', models: ['gpt-5.6-sol'], wire_api: 'responses', enabled: true },
-    { id: 'c-ds', name: 'DeepSeek', base_url: 'https://deepseek.example', models: ['deepseek-v4.1-flash'], wire_api: 'responses', enabled: true },
-    { id: 'c-gpt4', name: 'Other GPT', base_url: 'https://gpt4.example', models: ['gpt-4o'], wire_api: 'responses', enabled: true },
+    { id: 'c-conv', name: 'Claude via Responses', base_url: 'https://conv.example', models: ['claude-conv'], wire_api: 'responses', enabled: true },
+    { id: 'c-chat', name: 'Claude via Chat', base_url: 'https://chat-conv.example', models: ['claude-chat'], wire_api: 'chat', enabled: true },
   );
   const h = await harness(data);
   h.run("setApp('claude')");
   const grid = () => h.get('prov-grid').innerHTML;
   const pressed = (id, tier) => new RegExp(`id="provider-speed-${id}-${tier}"[^>]*aria-pressed="true"`).test(grid());
-  // GPT-6.2 Astra/Sol 的 responses 与 chat 两种翻译渠道都显示两档。
+  // responses 与 chat 两种翻译渠道都显示两档;原生 Anthropic 渠道（a1/a2）不显示。
   for (const id of ['c-conv', 'c-chat']) {
     assert.match(grid(), new RegExp(`id="provider-speed-${id}-fast"`), id + ' Fast');
     assert.match(grid(), new RegExp(`id="provider-speed-${id}-ultrafast"`), id + ' Ultra Fast');
   }
-  // GPT-5.6 Sol 官方只有 Fast,不能显示 Ultra Fast。
-  assert.match(grid(), /id="provider-speed-c-56-fast"/);
-  assert.doesNotMatch(grid(), /id="provider-speed-c-56-ultrafast"/);
-  // 原生 Anthropic、DeepSeek、以及不在支持列表里的 gpt-4o 都不显示。
-  for (const id of ['a1', 'a2', 'c-ds', 'c-gpt4']) {
-    assert.doesNotMatch(grid(), new RegExp(`id="provider-speed-${id}-`), id + ' 不应有速度档');
-  }
-  // 提示与无障碍文案说清语义、模型范围、上游支持条件和费用,不承诺已执行、不要求重启。
+  assert.doesNotMatch(grid(), /id="provider-speed-a1-/);
+  assert.doesNotMatch(grid(), /id="provider-speed-a2-/);
+  // 提示与无障碍文案说清语义、上游支持条件和费用,不承诺已执行、不要求重启。
   const button = grid().match(/<button[^>]*id="provider-speed-c-conv-fast"[^>]*>/)?.[0] || '';
-  for (const text of ['翻译后的 GPT 请求', 'service_tier=fast', '需上游支持该档', '可能产生更高费用']) assert.ok(button.includes(text), text);
+  for (const text of ['翻译后的 Claude 请求', 'service_tier=fast', '需上游支持该档', '可能产生更高费用']) assert.ok(button.includes(text), text);
   assert.doesNotMatch(button, /已确认|重启/);
   // Fast 开启:只提交 {mode},点亮 Fast,状态落到 claude_speed_mode。
   await h.run("declareClaudeProviderSpeed('c-conv','fast')");
@@ -1484,7 +1530,7 @@ test('Claude 翻译渠道用黄/紫闪电设置默认上游速度档,仅限 GPT 
   assert.equal(pressed('c-conv', 'ultrafast'), false);
   assert.equal(h.run('state.providers.claude.find(p => p.id === "c-conv").claude_speed_mode'), 'fast');
   const onToast = h.get('toast').textContent;
-  for (const text of ['下一次请求', '翻译后 GPT 请求', '需上游支持该档', '可能产生更高费用']) assert.ok(onToast.includes(text), text);
+  for (const text of ['下一次请求', '需上游支持该档', '可能产生更高费用']) assert.ok(onToast.includes(text), text);
   assert.doesNotMatch(onToast, /已确认|重启/);
   // 切到 Ultra Fast:同一时间只亮当前档。
   await h.run("declareClaudeProviderSpeed('c-conv','ultrafast')");
@@ -1498,11 +1544,11 @@ test('Claude 翻译渠道用黄/紫闪电设置默认上游速度档,仅限 GPT 
   assert.equal(h.run('state.providers.claude.find(p => p.id === "c-conv").claude_speed_mode'), undefined);
   // 保存中与离线都不发请求,按钮同时停用。
   const count = h.requests.length;
-  h.run('savingClaudeSpeed = true; renderProviders()');
+  h.run("savingSpeed.add('c-conv'); renderProviders()");
   assert.equal(h.get('provider-speed-c-conv-fast').disabled, true);
   await h.run("declareClaudeProviderSpeed('c-conv','fast')");
   assert.equal(h.requests.length, count, '保存中不重复发请求');
-  h.run('savingClaudeSpeed = false; online = false; renderProviders()');
+  h.run("savingSpeed.delete('c-conv'); online = false; renderProviders()");
   assert.equal(h.get('provider-speed-c-conv-fast').disabled, true);
   await h.run("declareClaudeProviderSpeed('c-conv','fast')");
   assert.equal(h.requests.length, count, '离线时不发请求');
@@ -2676,10 +2722,10 @@ test('概览的需处理事项:有问题时逐条列出并给跳转,没问题时
   assert.doesNotMatch(todo, /渠道冷却中/, '不再展示冷却状态');
   assert.match(todo, /槽位里有失效引用/, '僵尸引用要报');
   assert.match(todo, /pmu48wblh75h6/, '要把那个 id 露出来');
-  assert.match(todo, /1 个会话的 Key \/ 槽位覆盖里存在已失效的引用/, '会话失效覆盖要报总数');
+  assert.doesNotMatch(todo, /会话的 Key \/ 槽位覆盖/);
   // 每条都带一个跳到管它那一页的按钮,且只调 showView
   const jumps = [...todo.matchAll(/data-jump="([^"]+)"/g)].map(m => m[1]).sort();
-  assert.deepEqual(jumps, ['providers', 'providers', 'providers', 'sessions']);
+  assert.deepEqual(jumps, ['providers', 'providers', 'providers']);
   const before = h.requests.filter(r => r.method !== 'GET').length;
   h.run("showView('compact')");
   assert.equal(h.run('view'), 'compact', '跳转按钮只切视图');
@@ -2708,6 +2754,36 @@ test('概览:版本/修订/进程/运行时长/客户端接入三行/接入地�
   // 接入地址:"我在哪里填什么"
   const endpoints = h.get('overview-endpoints').innerHTML;
   assert.match(endpoints, /http:\/\/127\.0\.0\.1:8787\/v1/, 'codex_base 要摆出来');
+});
+
+test('概览里的模型设置直达对应客户端，浏览两个面板不写配置', async () => {
+  const h = await harness();
+  const starts = h.requests.filter(r => r.method !== 'GET').length;
+  h.run("overviewOpenClient('claude', 'models')");
+  assert.equal(h.run('view'), 'providers');
+  assert.equal(h.run('curApp'), 'claude');
+  assert.equal(h.get('provider-library-pane').hidden, true);
+  assert.equal(h.get('provider-models-pane').hidden, false);
+  assert.equal(h.get('slots-details').open, true);
+  h.run("overviewOpenClient('codex')");
+  assert.equal(h.run('curApp'), 'codex');
+  assert.equal(h.get('provider-library-pane').hidden, false);
+  assert.equal(h.get('provider-show-library').getAttribute('aria-pressed'), 'true');
+  assert.equal(h.get('provider-models-pane').hidden, true);
+  assert.equal(h.requests.filter(r => r.method !== 'GET').length, starts);
+});
+
+test('槽位引用筛选包含主渠道与后备渠道，并且只读取当前客户端槽位', async () => {
+  const data = fixture();
+  data.slots.claude[0].provider = 'a1';
+  data.slots.claude[0].pool = [{ provider: 'a2' }];
+  const h = await harness(data);
+  h.get('provider-filter').value = 'slots';
+  h.run("setApp('claude')");
+  const rows = h.get('prov-grid').innerHTML;
+  assert.ok(rows.includes('data-provider="a1"') && rows.includes('data-provider="a2"'));
+  h.run("setApp('codex')");
+  assert.equal(h.get('prov-grid').innerHTML, '');
 });
 
 test('概览与渠道页共用 liveFacts 的口径:离线时都降级成「待确认」,不各自判一套', async () => {
@@ -3056,7 +3132,7 @@ test('今日请求:exact 才是全天数;否则注明计数起点,title 写清�
   assert.doesNotMatch(html, /只统计内存里最近 500 条/, '静态说明不再写死内存窗口容量');
 });
 
-test('离线时会话表的改绑、配置与解绑一并禁用;改绑失败后下拉回到服务端绑定', async () => {
+test('离线时禁用会话删除，重连后恢复', async () => {
   const h = await harness();
   h.run("view = 'sessions'; renderSessions()");
   h.element('outside-sessions').focus();
@@ -3064,24 +3140,10 @@ test('离线时会话表的改绑、配置与解绑一并禁用;改绑失败后�
   h.disconnect();
   await h.run('refresh()');
   const offline = h.get('sess-body').innerHTML;
-  for (const control of [/class="pin-sel"[^>]*\bdisabled\b/, /class="small sess-config"[^>]*\bdisabled\b/, /onclick="unbindSession\([^"]*\)"\s+disabled/]) {
-    assert.match(offline, control, '离线后轮询失败也要把会话表重画成禁用');
-  }
+  assert.match(offline, /onclick="deleteSession\([^"]*\)"\s+disabled/);
   h.disconnect(false);
   await h.run('refresh()');
   assert.doesNotMatch(h.get('sess-body').innerHTML, /\bdisabled\b/, '恢复连接后控件重新可用');
-  // 改绑失败:下拉的值不在 HTML 字符串里,缓存必须作废,下一次渲染才会把下拉复位到服务端的绑定。
-  h.run(`globalThis.__uiPinFetch = fetch;
-    fetch = async (url, o) => /\\/api\\/sessions\\/.+\\/pin$/.test(url) ? { ok: false, status: 500, json: async () => ({ error: 'pin failed' }) } : __uiPinFetch(url, o);`);
-  const select = h.get(h.run("domIdOf('sess-ui-alpha-0000000000000001')"));
-  select.value = 'a2'; select.focus();
-  await h.run("pinSession('sess-ui-alpha-0000000000000001', 'a2')");
-  assert.equal(select.value, 'a1', '失败后立即恢复已保存的渠道,不等待焦点离开后的轮询');
-  assert.equal(h.document.activeElement, select, '恢复选择时保留焦点');
-  assert.equal(h.run('lastSessHtml'), null, '改绑失败后会话表缓存作废');
-  const writes = h.get('sess-body').htmlWrites;
-  h.run('renderSessions()');
-  assert.ok(h.get('sess-body').htmlWrites > writes, '缓存作废后下一次渲染一定重写,下拉回到服务端绑定');
 });
 
 // ---------------------------------------------------------------- 概览失败聚合

@@ -44,7 +44,6 @@ const { createResponder } = require('../lib/proxy/response');
 const { upstreamErrorText } = require('../lib/upstream-error-text');
 const errText = require('../lib/observability/err-text');
 const headersLib = require('../lib/routing/headers');
-const sessionConfig = require('../lib/routing/session-config');
 const compactLib = require('../lib/routing/compact');
 const toolFilter = require('../lib/tool-filter');
 const { createResponseArchive } = require('../lib/observability/response-archive');
@@ -105,7 +104,7 @@ function attemptDepsFixture() {
     http, https,
     storeOf: () => { throw new Error('probe must not read the injected provider store'); },
     slotMapOf: () => { throw new Error('probe must not read the injected slot map'); },
-    sessionConfig, compactLib,
+    compactLib,
     wireOf: router.wireOf,
     upstreamPathOf: router.upstreamPathOf,
     joinUpstreamPath: router.joinUpstreamPath,

@@ -126,6 +126,24 @@ test('停用的 Key 不会被选为生效 Key,显式指定也会回退', async (
   assert.equal(diskProvider(id).api_key, 'sk-two');
 });
 
+for (const app of ['claude', 'codex']) {
+  test(`removing the last ${app} account clears the mirror unless a new single Key is explicitly supplied`, async () => {
+    const id = await createProvider({ app, model: 'fixture-model', keys: [{ id: 'last', key: 'fixture-revoked' }] });
+    const stored = () => JSON.parse(fs.readFileSync(PROVIDERS_FILE, 'utf8'))[app].find(p => p.id === id);
+    const saved = await request(`/api/providers/${id}`, 'PUT', { keys: [], api_key: '' });
+    assert.equal(saved.status, 200, saved.text);
+    assert.equal(stored().api_key, '');
+    assert.equal(activeKeyId(stored()), '');
+    assert.equal(activeKeyId(mod._state.store[app].find(p => p.id === id)), '');
+    assert.equal(resolveKey(stored(), 'klegacy'), null);
+    assert.equal((await request(`/api/providers/${id}`, 'PUT', { note: 'keep removed' })).status, 200);
+    assert.equal(stored().api_key, '');
+    const replaced = await request(`/api/providers/${id}`, 'PUT', { keys: [], api_key: 'fixture-new' });
+    assert.equal(replaced.status, 200, replaced.text);
+    assert.equal(resolveKey(stored(), 'klegacy').key, 'fixture-new');
+  });
+}
+
 test('slug 校验、持久化与清除', async () => {
   const id = await createProvider({ api_key: 'sk-slug', slug: '  MiXr.Main_1 ' });
   assert.equal((await stateProvider(id)).slug, 'mixr.main_1', 'trim 后转小写');
@@ -149,4 +167,18 @@ test('slug 校验、持久化与清除', async () => {
 
   assert.equal((await request(`/api/providers/${id}`, 'PUT', { slug: '' })).status, 200);
   assert.equal(Object.hasOwn(diskProvider(id), 'slug'), false, '空串表示不设,不留下空字段');
+});
+
+test('duplicate Key IDs are rejected before creating or updating a channel', async () => {
+  const keys = [{ id: 'same', key: 'fixture-one' }, { id: 'same', key: 'fixture-two' }];
+  const created = await request('/api/providers', 'POST', {
+    name: 'duplicate IDs', base_url: 'http://127.0.0.1:1', keys,
+  });
+  assert.equal(created.status, 400);
+  assert.match(created.json.error, /id/);
+  const id = await createProvider({ api_key: 'fixture-original' });
+  const before = diskProvider(id);
+  const updated = await request(`/api/providers/${id}`, 'PUT', { keys });
+  assert.equal(updated.status, 400);
+  assert.deepEqual(diskProvider(id), before);
 });

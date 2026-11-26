@@ -1,7 +1,7 @@
 'use strict';
 // 控制台 API 模块(lib/http/console.js 的 createConsoleHandler)的独立回归。
 //
-// 为什么单开一份,而不是并进 ui.test.js / session-routing.test.js:
+// 为什么单开一份,而不是并进 ui.test.js / session-binding-removal.test.js:
 //   · ui.test.js 验的是**面板**(DOM、草稿、轮询),不碰服务端装配。
 //   · session-routing / compact-* / slots / audit-fixes 各验自己那条业务,装配方式是"用主入口的 apiHandler"。
 //   本文件要钉的是**装配契约本身** —— 模块被抽成显式 deps 的工厂之后,这三件事还能不能成立:
@@ -180,63 +180,45 @@ test('a successful write publishes the created record through the live store, no
 });
 
 // ---------------------------------------------------------------- async boundary
-test('a slow session-routing PUT is judged against the revision read after the body arrived', async () => {
-  // 装配契约的硬要求(见模块头注释):PUT/POST 先 await readObject(),**读完**再取现值。
-  // 若在请求开场就把 revision 快照成局部变量,下面这次慢 PUT 会拿旧 revision 通过校验,
-  // 把别人刚存好的配置覆盖掉 —— 而且是静默覆盖,HTTP 200。
-  const key = 'cc:slow-routing';
-  mod._state.sessions.set(key, { providerId: '', model: '', ruleId: '', label: '慢请求', kind: 'header', app: 'claude',
-    created: Date.now(), lastUsed: Date.now(), reqs: 0, inTok: 0, outTok: 0, pinned: false, routing: { keys: {}, slots: {} } });
-  const route = `/api/sessions/${encodeURIComponent(key)}/routing`;
-  const original = (await api(route)).json;
-  assert.equal(typeof original.revision, 'string');
-
-  // 慢 PUT:先只发一个字节,等服务端进到这条路由、停在 await 读体上;此时另存一份新配置
-  // (revision 因此变化),再把这个 PUT 的体补完。
-  const body = JSON.stringify({ routing: { keys: {}, slots: {} }, expected_revision: original.revision });
-  let finish;
-  const arrived = new Promise(resolve => {
-    const listener = req => {
-      if (!req.url.endsWith('/routing') || req.method !== 'PUT') return;
-      ui.removeListener('request', listener);
-      resolve();
-    };
-    ui.on('request', listener);
-  });
-  const pending = new Promise((resolve, reject) => {
-    const req = http.request({ hostname: '127.0.0.1', port: uiPort, path: route, method: 'PUT',
-      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } }, res => {
-      const chunks = [];
-      res.on('data', c => chunks.push(c));
-      res.on('error', reject);
-      res.on('end', () => resolve({ status: res.statusCode, text: Buffer.concat(chunks).toString() }));
+test('provider edits read the current store after the request body arrives', async () => {
+  const data = JSON.stringify({ name: 'saved-after-import' });
+  let received;
+  const bodyStarted = new Promise(resolve => { received = resolve; });
+  ui.once('request', () => setImmediate(received));
+  let pending;
+  const response = new Promise((resolve, reject) => {
+    pending = http.request({ hostname: '127.0.0.1', port: uiPort, path: '/api/providers/pa', method: 'PUT',
+      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, res => {
+      res.resume();
+      res.once('end', () => resolve(res.statusCode));
     });
-    req.setTimeout(5000, () => req.destroy(new Error('fixture slow PUT timed out')));
-    req.on('error', reject);
-    req.write(body.slice(0, 1));
-    let done = false;
-    finish = () => { if (!done) { done = true; req.end(body.slice(1)); } };
+    pending.on('error', reject);
+    pending.write(data.slice(0, -1));
   });
-
-  await arrived;
-  // 别人在这期间存了一份新配置:revision 变了
-  const saved = await api(route, 'PUT', { routing: { keys: {}, slots: { subagent: { provider: 'pa' } } },
-    expected_revision: original.revision });
-  assert.equal(saved.status, 200, saved.text);
-  assert.notEqual(saved.json.revision, original.revision, '夹具:第二次保存必须真的改了 revision');
-
-  finish();
-  const result = await pending;
-  assert.equal(result.status, 409, `慢 PUT 必须按读体后的最新 revision 判为冲突,实得 ${result.status} ${result.text}`);
-  assert.match(JSON.parse(result.text).error, /会话配置已变化/);
-
-  // 而且要能证明"最新那份配置没被旧请求盖掉"
-  const final = (await api(route)).json;
-  assert.deepEqual(final.routing, saved.json.routing, '已保存的配置不许被慢 PUT 覆盖');
-  assert.equal(final.revision, saved.json.revision);
+  await bodyStarted;
+  mod._state.store = structuredClone(mod._state.store);
+  pending.end(data.slice(-1));
+  assert.equal(await response, 200);
+  assert.equal(mod._state.store.claude.find(p => p.id === 'pa').name, 'saved-after-import');
+  const disk = JSON.parse(fs.readFileSync(path.join(TMP, 'providers.json'), 'utf8'));
+  assert.equal(disk.claude.find(p => p.id === 'pa').name, 'saved-after-import');
 });
 
+
 // ---------------------------------------------------------------- rollback
+test('a failed Codex credential edit rolls back both the active value and the key ring', async () => {
+  mod._state.store.codex = [provider('cx', {
+    api_key: 'old-fixture', active_key: 'k', keys: [{ id: 'k', key: 'old-fixture' }],
+  })];
+  const before = structuredClone(mod._state.store);
+  fs.chmodSync(TMP, 0o500);
+  let failed;
+  try { failed = await api('/api/providers/cx', 'PUT', { api_key: 'new-fixture' }); }
+  finally { fs.chmodSync(TMP, 0o700); }
+  assert.equal(failed.status, 500, failed.text);
+  assert.deepEqual(mod._state.store, before);
+});
+
 test('a failed slots write keeps memory on the old value instead of the rejected new one', async () => {
   mod._state.slotMap = { claude: { main: { provider: 'pa', model: 'ORIGINAL' } }, codex: {} };
   const ok = await api('/api/slots', 'PUT', { claude: { main: { provider: 'pa', model: 'ORIGINAL' } } });

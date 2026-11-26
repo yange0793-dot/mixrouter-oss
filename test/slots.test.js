@@ -98,7 +98,7 @@ test('槽位 CRUD:校验、部分更新、null 删除、落盘 slots.json', asyn
   assert.ok(st.claude.haiku && !st.claude.opus);
 });
 
-test('Claude uses updated global slots in the same session while explicit session slots remain authoritative', async () => {
+test('Claude uses updated global slots in the same session on subsequent requests', async () => {
   const id = '628bc894-89ca-4f20-84d2-1623f1ddc028', key = 'cc:' + id;
   const send = (model = 'mixr-main') => request(`http://127.0.0.1:${proxyPort()}/v1/messages`, 'POST',
     { model, max_tokens: 32, messages: [{ role: 'user', content: 'fixture' }] },
@@ -115,17 +115,9 @@ test('Claude uses updated global slots in the same session while explicit sessio
   assert.equal(switched.status, 200);
   assert.equal(switched.headers['x-mixrouter-model'], 'new-main');
   assert.equal(hits.at(-1).headers['x-api-key'], 'key-b');
-  assert.equal((await api('/api/sessions/' + encodeURIComponent(key) + '/pin', { provider: 'pa' })).status, 200);
-  assert.equal((await send()).headers['x-mixrouter-model'], 'new-main', 'explicit slot aliases still take precedence over the ordinary-model pin');
-  assert.equal(mod._state.sessions.get(key).pinned, true, 'slot requests do not rewrite the separate manual pin');
   assert.equal(mod._state.sessions.get(key).providerId, 'pa');
-  const endpoint = '/api/sessions/' + encodeURIComponent(key) + '/routing';
-  const existing = await api(endpoint, undefined, 'GET');
-  const override = await api(endpoint, { expected_revision: existing.data.revision,
-    routing: { keys: {}, slots: { main: { provider: 'pa', model: 'session-model' } } } }, 'PUT');
-  assert.equal(override.status, 200, override.text);
   await put({ provider: 'pb', model: 'latest-global' });
-  assert.equal((await send()).headers['x-mixrouter-model'], 'session-model');
+  assert.equal((await send()).headers['x-mixrouter-model'], 'latest-global');
 });
 
 test('Codex 独立模型:保存、冷启动重载、同会话双槽转发保留各自落点', async () => {

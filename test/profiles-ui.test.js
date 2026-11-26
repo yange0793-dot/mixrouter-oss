@@ -457,7 +457,7 @@ test('切换:必须二次确认;取消不发 POST;确认后带两个 revision,�
   assert.equal(h.confirmations.length, 1);
   assert.match(h.confirmations[0][1], /只影响后续新请求/);
   assert.match(h.confirmations[0][1], /在途请求不会迁移/);
-  assert.match(h.confirmations[0][1], /会话级槽位覆盖仍然优先/);
+  assert.doesNotMatch(h.confirmations[0][1], /会话级槽位覆盖/);
 
   h.confirm(true);
   await h.run('profilesApply()');

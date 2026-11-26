@@ -208,7 +208,7 @@ function profilesRenderPreview() {
         : '<p class="hint">方案与当前所选协议组的槽位一致，没有差异；应用不会改变槽位。</p>';
       body.innerHTML = `<p class="hint">方案「${profilesEsc(preview.name || '—')}」覆盖 ${profilesEsc(profilesAppsText(apps))}，共 ${changes.length} 处差异。应用会替换所选协议组的整张全局槽位表；未选的协议组原样保留。</p>
         ${warningHtml}${diffHtml}
-        <p class="hint">槽位外的内容不会随方案变化：渠道 Key、生效账号、客户端配置、推理强度、压缩、Bots 与会话覆盖都保持原样。</p>`;
+        <p class="hint">槽位外的内容不会随方案变化：渠道 Key、生效账号、客户端配置、推理强度、压缩、Bots都保持原样。</p>`;
     }
   }
   const apply = profilesEl('profiles-apply');
@@ -427,7 +427,7 @@ async function profilesApply() {
   const confirmed = typeof askConfirm === 'function'
     ? await askConfirm('切换模型方案',
       `将把 ${appText} 的全局槽位替换为方案「${preview.name}」（${changes.length} 处差异）。`
-      + '只影响后续新请求：在途请求不会迁移，已有会话级槽位覆盖仍然优先；不改客户端配置、模型选择器或推理强度。',
+      + '只影响后续新请求：在途请求不会迁移；不改客户端配置、模型选择器或推理强度。',
       '确认切换')
     : false;
   if (!confirmed) return;
@@ -458,7 +458,7 @@ async function profilesApply() {
   profilesState.previewOpen = false;
   profilesState.preview = null;
   await profilesLoad(false);
-  profilesSetListStatus(`已切换到「${preview.name}」。后续新请求使用新槽位；在途请求不迁移，会话级覆盖仍然优先；客户端配置与推理强度未改动。`, 'ok');
+  profilesSetListStatus(`已切换到「${preview.name}」。后续新请求使用新槽位；在途请求不迁移；客户端配置与推理强度未改动。`, 'ok');
   profilesRender();
 }
 

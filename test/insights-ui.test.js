@@ -39,6 +39,7 @@ const MODELS = {
       app: 'claude', provider: 'p1', provider_name: 'Alpha', model: 'claude-x',
       capabilities: {
         context_window: { value: 200000, source: 'manual' },
+        max_input_tokens: { value: 180000, source: 'manual' },
         max_output_tokens: { value: 64000, source: 'manual' },
         vision: { value: true, source: 'manual' },
         reasoning_levels: { value: ['low', 'high'], source: 'manual' },
@@ -49,6 +50,7 @@ const MODELS = {
       app: 'codex', provider: 'p2', provider_name: 'Beta', model: 'gpt-y',
       capabilities: {
         context_window: { value: null, source: 'unknown' },
+        max_input_tokens: { value: null, source: 'unknown' },
         max_output_tokens: { value: null, source: 'unknown' },
         vision: { value: null, source: 'unknown' },
         reasoning_levels: { value: null, source: 'unknown' },
@@ -97,6 +99,7 @@ function applySpec(entry, spec) {
   const cap = (value, source) => ({ value, source: source ? 'manual' : 'unknown' });
   entry.capabilities = {
     context_window: cap(spec.context_window, spec.context_window != null),
+    max_input_tokens: cap(spec.max_input_tokens, spec.max_input_tokens != null),
     max_output_tokens: cap(spec.max_output_tokens, spec.max_output_tokens != null),
     vision: cap(spec.vision, spec.vision != null),
     reasoning_levels: cap(spec.reasoning_levels, spec.reasoning_levels != null),
@@ -104,12 +107,12 @@ function applySpec(entry, spec) {
   return entry;
 }
 
-function defaultResponder(url, options = {}) {
-  if (url === '/api/insights/models' && (options.method || 'GET') === 'GET') return plain(MODELS);
+function defaultResponder(url, options = {}, modelData = MODELS) {
+  if (url === '/api/insights/models' && (options.method || 'GET') === 'GET') return plain(modelData);
   if (url === '/api/insights/models' && options.method === 'PUT') {
     const body = JSON.parse(options.body);
-    const models = plain(MODELS.models).map(entry => (
-      entry.app === body.app && entry.provider === body.provider && entry.model === body.model
+    const models = plain(modelData.models).map(entry => (
+      entry.model === body.model
         ? applySpec(entry, body.spec) : entry));
     return { revision: 'rev-2', models };
   }
@@ -128,7 +131,7 @@ function harness({ online = true, models = MODELS, requests = REQUESTS } = {}) {
   let responder = (url, options) => {
     if (url === '/api/insights/models' && (options.method || 'GET') === 'GET') return plain(models);
     if (url === '/api/insights/requests?limit=100') return plain(requests);
-    return defaultResponder(url, options);
+    return defaultResponder(url, options, models);
   };
   let confirmResult = true;
   const context = vm.createContext({
@@ -246,11 +249,12 @@ test('HTTP 200 但中断的请求不能显示为成功', async () => {
   assert.doesNotMatch(row, />成功</);
 });
 
-test('模型表:手工值、来源、视觉与推理档位;未登记字段显式未知', async () => {
+test('模型表:上下文、输入、输出、来源、视觉与推理档位;未登记字段显式未知', async () => {
   const h = await loaded();
   const rows = h.get('insights-models-rows').innerHTML;
   // token 数缩写显示(与用量、诊断同一套 fmtTok),完整千分位进 title。
   assert.ok(rows.includes(`<span class="insights-value" title="200,000">${h.run('fmtTok(200000)')}</span>`));
+  assert.ok(rows.includes(`<span class="insights-value" title="180,000">${h.run('fmtTok(180000)')}</span>`));
   assert.ok(rows.includes(`<span class="insights-value" title="64,000">${h.run('fmtTok(64000)')}</span>`));
   assert.match(rows, /支持/);
   assert.match(rows, /low, high/);
@@ -269,14 +273,23 @@ test('模型表:手工值、来源、视觉与推理档位;未登记字段显式
   assert.ok(rows.includes('<span class="insights-group-name" title="渠道 ID：p1">Alpha</span><span class="insights-group-meta">Anthropic · 1 个模型</span>'));
   assert.ok(rows.includes('<span class="insights-group-name" title="渠道 ID：p2">Beta</span><span class="insights-group-meta">OpenAI · 1 个模型</span>'));
   assert.doesNotMatch(rows, /<td>Anthropic<\/td>/, '协议组不再单占一列');
-  assert.match(rows, /colspan="7"/, '有登记值时是完整布局:模型 + 四个能力列 + 自报 + 操作');
+  assert.match(rows, /colspan="8"/, '有登记值时是完整布局:模型 + 五个能力列 + 自报 + 操作');
   assert.equal(h.get('insights-models-table').getAttribute('data-layout'), 'full');
   assert.equal(h.get('insights-models-grid').hidden, true, '有任一登记能力就保留完整表格');
-  assert.match(h.get('insights-models-table').thead.innerHTML, /上下文窗口.*最大输出.*视觉.*推理档位.*最近上游自报/);
+  assert.match(h.get('insights-models-table').thead.innerHTML, /上下文窗口.*最大输入.*最大输出.*视觉.*推理档位.*最近上游自报/);
   assert.doesNotMatch(h.get('insights-models-table').thead.innerHTML, /协议组|渠道/);
   assert.doesNotMatch(rows, /0 tokens/, '未知不能渲染成 0');
   assert.match(rows, /onclick="insightsSelectModel\(0\)"/);
   assert.match(rows, /onclick="insightsSelectModel\(1\)"/);
+});
+
+test('默认的图片输入显示多模态标签，编辑其它字段时不会把默认值存成手动', async () => {
+  const h = await loaded({ models: { revision: 'r', models: [{ app: 'codex', provider: 'new', model: 'new-model',
+    capabilities: { vision: { value: true, source: 'default' } } }] } });
+  assert.match(h.get('insights-models-grid').innerHTML, /默认支持图片输入">多模态</);
+  assert.equal(h.run('insightsCapInputValue(insightsState.models[0],"vision")'), '');
+  h.run('insightsSelectModel(0);insightsEditModel()');
+  assert.match(h.get('insights-model-detail').innerHTML, /value="" selected>默认：支持图片输入/);
 });
 
 test('请求表:三列模型名分开;缺失的自报与上下文显式未知/未采集;0 缓存读照实显示', async () => {
@@ -324,10 +337,13 @@ test('上下文详情:六类字节、合计、估算 token 与真实用量分开
   assert.match(missing, /这不是 0 字节/);
 });
 
-test('能力保存:带 expected_revision 与 null 清空;成功后 revision 更新', async () => {
-  const h = await loaded();
+test('能力保存:同名跨渠道同步，带 expected_revision 与 null 清空', async () => {
+  const shared = plain(MODELS);
+  shared.models.push({ ...plain(MODELS.models[0]), app: 'codex', provider: 'p3', provider_name: 'Gamma' });
+  const h = await loaded({ models: shared });
   h.run('insightsSelectModel(0); insightsEditModel()');
   h.get('insights-cap-context').value = '300000';
+  h.get('insights-cap-maxinput').value = '250000';
   h.get('insights-cap-maxout').value = '';
   h.get('insights-cap-vision').value = 'false';
   h.get('insights-cap-reasoning').value = 'low, medium, low';
@@ -336,7 +352,8 @@ test('能力保存:带 expected_revision 与 null 清空;成功后 revision 更�
   assert.equal(put.url, '/api/insights/models');
   assert.deepEqual(JSON.parse(put.options.body), {
     app: 'claude', provider: 'p1', model: 'claude-x', expected_revision: 'rev-1',
-    spec: { context_window: 300000, max_output_tokens: null, vision: false, reasoning_levels: ['low', 'medium'] },
+    spec: { context_window: 300000, max_input_tokens: 250000, max_output_tokens: null,
+      vision: false, reasoning_levels: ['low', 'medium'] },
   });
   assert.equal(h.run('insightsState.modelsRevision'), 'rev-2');
   assert.equal(h.run('insightsState.editingModel'), false);
@@ -344,6 +361,9 @@ test('能力保存:带 expected_revision 与 null 清空;成功后 revision 更�
   const rows = h.get('insights-models-rows').innerHTML;
   assert.match(rows, /不支持/);
   assert.match(rows, /300,000/);
+  assert.match(rows, /250,000/);
+  assert.equal((rows.match(/250,000/g) || []).length, 2, '同名模型的另一渠道行也更新');
+  assert.match(h.get('insights-model-detail').innerHTML, /250,000/);
   assert.doesNotMatch(rows, /64,000/, '清空后的最大输出不再显示旧值');
 });
 
@@ -444,7 +464,7 @@ test('恶意模型/渠道/自报/会话名一律转义', async () => {
 // #11:一个能力都没登记时按渠道网格显示,不铺四列未知;登记索引与上游自报仍保留。
 test('模型表:全部未登记时按渠道网格,保留登记与真实上游自报', async () => {
   const blank = { value: null, source: 'unknown' };
-  const caps = { context_window: blank, max_output_tokens: blank, vision: blank, reasoning_levels: blank };
+  const caps = { context_window: blank, max_input_tokens: blank, max_output_tokens: blank, vision: blank, reasoning_levels: blank };
   const models = { revision: 'rev-u', models: [
     { app: 'claude', provider: 'p1', provider_name: 'Alpha', model: 'm-1', capabilities: caps, observation: null },
     { app: 'claude', provider: 'p1', provider_name: 'Alpha', model: 'm-2', capabilities: caps,

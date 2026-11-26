@@ -14,6 +14,17 @@ const injected = [
   '<System-Reminder source="hook">通告</System-Reminder>',
 ];
 
+test('non-string text blocks cannot break session identity or labels', () => {
+  for (const text of [42, true, {}, [], null]) {
+    const body = { messages: [{ role: 'user', content: [
+      { type: 'text', text }, { type: 'text', text: 'valid text' },
+    ] }] };
+    assert.equal(firstUserText(body), 'valid text');
+    assert.equal(sessionLabel(body), 'valid text');
+    assert.doesNotThrow(() => sessionIdentity({ headers: {} }, body));
+  }
+});
+
 test('sessionLabel(Codex):跳过已知注入前缀后保留包裹提问正文', () => {
   const body = { input: [...injected.map(codexMessage), codexMessage('<session>  帮我看下这个   问题 </session>'), codexMessage('后续提问')] };
   assert.equal(sessionLabel(body, 'codex'), '帮我看下这个 问题');

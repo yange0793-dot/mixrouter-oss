@@ -5,14 +5,53 @@
 
 ## [未发布]
 
-#### 新增
+#### 改进
 
-- Claude Code 的 Responses / Chat 转换渠道新增黄／紫闪电速度档：开启 Fast / Ultra Fast 后，
-  只为该渠道后续翻译请求写入上游 `service_tier`，再次点击当前档关闭，无需重启客户端。
-  按档位限定官方支持该档的 GPT 模型：Fast 为 GPT-5.6 Sol、GPT-6.2 Astra/Sol、GPT-6 Astra、
-  GPT-6.1 Sol；Ultra Fast 为 GPT-6.2 Astra/Sol、GPT-6 Astra、GPT-6.1 Sol。DeepSeek、GLM、
-  Qwen 等未支持该字段的渠道不显示入口也拒绝 API 设置，原生 Anthropic 与 Codex 配置不受影响；
-  实际出站模型不在白名单时逐请求跳过。上游须支持对应档位，可能产生额外费用。
+- 新增 Gemini 原生端点 `POST /v1beta/models/<model>:generateContent`、
+  `:streamGenerateContent` 与 `:countTokens`：按 Claude 组的模型登记路由，用渠道 Key 出站，
+  SSE 与整包 JSON 原样透传，用量按 `usageMetadata` 记账。客户端带来的 `?key=` 不转发；
+  渠道的 `wire_api` 描述 Claude/Codex 流量，不影响该端点（Antigravity CLI 的 Gemini API key
+  模式通过 `GOOGLE_GEMINI_BASE_URL` 指向这里即可）。
+- 核心按配置、转发、日志与用量、模型清单拆分，控制台概览与 CLI 子命令独立；无需迁移配置或安装依赖。
+  会话文件 JSON 损坏时保留原件并报告，命令行能正确读取跨网络分块的中文响应。
+- 移除按对话固定渠道、槽位和 Key 的设置、接口与命令。升级时自动清理旧设置。会话活动页保留实际渠道、模型、用量和历史日志入口。
+- 渠道跨组同步：渠道卡片的同步按钮把渠道复制到另一组（Claude ↔ Codex），
+  地址、Key 清单、模型、备注与出站代理一起过去，`/v1` 按目标端习惯增删；
+  目标组已有同址渠道时就地更新，保留目标端的启用状态、槽位分配与接入方式。
+- 渠道出站代理支持 `system`：`proxy_url` 写 `system` 时按 macOS 当前系统代理动态出站，
+  10 秒缓存，VPN 开关与端口变化自动适应；非 macOS 或读取失败回直连，PAC 不解析。
+- 历史图片精简：在「设置与备份」开启，发送前把较早的内联图片替换为文字占位，
+  覆盖 Codex Responses、Chat Completions 与 Claude Messages，不改本地会话与原图。
+- Codex 渠道卡片独立保存速度档：黄闪电开启 Fast，紫闪电开启 Ultra Fast，再点恢复标准。
+  路由按实际落点发档位；直连切换时带入所选卡片的设置。同名模型的卡片不共享选择。
+- Claude Code 的 Responses / Chat 转换渠道复用黄／紫闪电：开启 Fast / Ultra Fast 后，
+  只为该渠道的后续 Claude 请求设置上游 `service_tier`；再次点击当前档关闭，无需重启客户端。
+  原生 Anthropic 与 Codex 配置不受影响；上游须支持对应档位，可能产生额外费用。
+- 按用户要求停用右下角浮动提示卡片（含备份池轮换提示），避免它遮挡渠道卡片动作；
+  页面内已有的状态/错误说明与日志不受影响。
+
+#### 修复
+
+- Codex 配置读写兼容 CRLF 换行；`features`/`memories` 已用点号键或内联表定义时，
+  不再追加同名表头（会产出重复表定义，Codex 拒绝加载）。
+- Codex 流式翻译在 `output_index` 只在部分事件出现时，不再重复下发正文或同一次工具调用。
+- 原始模型目录或 sidecar 指向的文件被删除后，渠道保存与同步不再抛 ENOENT；
+  单条地址非法的渠道不再让整份 Codex 状态读取失败。
+- 系统代理解析不再把下一行的键名当成主机名；`proxy_url: "system"` 在系统代理关闭时
+  按文档回到直连，而不是回落到全局隧道；渠道诊断接受 `system`。
+- 数据目录迁移与部署备份包含 `image-slim.json`。
+- `image-slim.json` 损坏时服务照常启动并在设置页说明原因；转换线 `count_tokens`
+  按精简后的出站体积估算；带 `tool_result` 的用户消息不再被当成新回合提前精简图片。
+- 跨组同步在同一上游有多条账号渠道时，按 Key 或名称认领；都对不上就另建，
+  不再覆盖另一份账号的 Key 清单；源端没填的出站代理与多账号清单保留目标端原值。
+- 钉定会话换了模型时按本次请求的模型转发；会话改绑到另一条 Codex 渠道时，旧模型没在目标渠道
+  登记就改用目标渠道的模型，不再把上一条渠道的模型名发过去；压缩专用 Key 成功后不再被写成会话粘性 Key；
+  槽位在 Claude 渠道只有 `model` 时用它兜底，不把别名当模型名发给上游。
+- 导入自家 `providers.json` 时保留 Codex 候选模型列表；非法 Base URL 的渠道按本渠道失败并
+  换到池内其它渠道，畸形 URL 编码按 400 收尾；请求日志里的模型名限长。
+- 会话配置在草稿未改但服务端版本变化时也显示冲突条；导入预览在编辑文本后作废；
+  Codex 配置详情不再被每轮轮询重写；设置页加载中按钮正确禁用；用量「清除筛选」不再被
+  搜索防抖覆盖；压缩保存不再把「渠道没有可用 Key」误报为服务端未确认。
 
 ## [3.12.0] - 2026-11-15
 

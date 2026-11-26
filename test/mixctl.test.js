@@ -4,11 +4,23 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
-const { spawn } = require('node:child_process');
+const { spawn, execFileSync } = require('node:child_process');
 const path = require('node:path');
 const { codeRevision } = require('../lib/runtime-code');
-const { deployLedgerWarning } = require('../lib/cli/deploy-ledger');
+const { deployLedgerWarning, currentHead } = require('../lib/cli/deploy-ledger');
 const { runDataDirCmd } = require('../lib/cli/data-dir');
+
+test('deployment ledger treats shell syntax in repository paths literally', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mixr-ledger-path-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const repo = path.join(root, 'repo-$(printf altered)');
+  fs.mkdirSync(repo);
+  execFileSync('git', ['init', '-q', repo]);
+  execFileSync('git', ['-C', repo, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+    'commit', '--allow-empty', '-qm', 'fixture']);
+  const head = execFileSync('git', ['-C', repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  assert.equal(currentHead(repo), head);
+});
 
 function run(args, port, extraEnv = {}) {
   return new Promise((resolve, reject) => {

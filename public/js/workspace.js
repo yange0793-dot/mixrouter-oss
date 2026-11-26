@@ -538,7 +538,7 @@
     { view: 'overview', label: '概览', hint: '状态、待办与客户端接入' },
     { view: 'providers', label: '渠道与 Key', hint: '上游渠道与客户端接入', keywords: 'provider key' },
     { view: 'compact', label: '压缩设置', hint: '压缩模型与三层压缩窗口', keywords: 'compact window 压缩' },
-    { view: 'sessions', label: '会话绑定', hint: '按会话配置渠道与 Key', keywords: 'session' },
+    { view: 'sessions', label: '会话活动', hint: '查看最近渠道、模型和请求用量', keywords: 'session 对话 请求 日志' },
     { view: 'usage', label: '用量统计', hint: '请求、tokens 与缓存命中', keywords: 'usage token' },
     { view: 'diagnostics', label: '诊断', hint: '请求日志与分槽用量', keywords: 'log logs' },
     { view: 'insights', label: '模型与上下文', hint: '模型能力、上游自报与上下文字节', keywords: 'insights model context upstream tokens 模型 上下文 能力' },

@@ -112,10 +112,27 @@ const replyOk = (entry, res) => {
   res.end(JSON.stringify({ type: 'message', role: 'assistant', content: [{ type: 'text', text: 'pong' }] }));
 };
 
+test('Gemini probe uses native generation endpoint, credential and body', async t => {
+  await withUpstream(t, (entry, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.end(`data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: 'OK' }] }, finishReason: 'STOP' }] })}\n\n`);
+  }, async up => {
+    const result = await probeModel({
+      provider: { base_url: urlOf(up, '/v1beta'), wire_api: 'gemini' }, model: 'gemini-4-neon', key: KEY,
+    });
+    assert.equal(result.ok, true);
+    const hit = up.requests[0];
+    assert.equal(hit.url, '/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse');
+    assert.equal(hit.headers['x-goog-api-key'], KEY);
+    assert.equal(hit.body.model, undefined);
+    assert.equal(hit.body.contents[0].role, 'user');
+  });
+});
+
 // ---------------------------------------------------------------- 常量与 wire 判定
 
-test('导出的常量与 wire 判定:缺省 anthropic,只认 responses/chat', () => {
-  assert.deepEqual(WIRES, ['anthropic', 'responses', 'chat']);
+test('导出的常量与 wire 判定:缺省 anthropic,支持 responses/chat/gemini', () => {
+  assert.deepEqual(WIRES, ['anthropic', 'responses', 'chat', 'gemini']);
   // 判活预算不是"越小越好":推理型模型(deepseek-v4.1-flash)会把 token 全吃在思考上,
   // 预算给到 16 时上游回 500 empty response,一个可用的模型被判成故障。请求体用的**就是**
   // 这个导出值(下面三种协议逐一对齐),所以这里钉的是"够不够",而不是某个魔数。

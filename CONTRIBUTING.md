@@ -41,7 +41,7 @@ npm start                      # = node mixrouter.js,前台起服务
 按改动范围跑受影响的文件即可,提交前跑一次全量:
 
 ```bash
-node scripts/run-tests.js test/proxy.test.js test/session-routing.test.js   # 只跑受影响的部分
+node scripts/run-tests.js test/proxy.test.js test/session-binding-removal.test.js   # 只跑受影响的部分
 npm test                                                                   # 全量
 ```
 

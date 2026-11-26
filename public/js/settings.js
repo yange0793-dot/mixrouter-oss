@@ -1,11 +1,11 @@
 'use strict';
-// ---------------- 设置与备份(只读) ----------------
-// 这一页把后端早就存在、前端此前零引用的四个端点接出来。四条都是**只读**:
+// ---------------- 设置与备份 ----------------
+// 图片精简设置通过 /api/image-slim 读写,其余四条端点只读:
 //   /api/backups        备份清点(只有文件名/大小/时间/摘要,响应里没有任何配置正文或密钥)
 //   /api/health         渠道可用性与超时、重试配置(cooldown_* 是兼容旧客户端的恒 0 字段)
 //   /api/routing/preview 路由解释(预测,不消耗游标、不写绑定)
 //   /api/metrics        Prometheus 文本,可导出
-// 全部走 api(),不新增任何写请求。这里没有任何"恢复"入口:真正的恢复写入不在本期。
+// 图片精简保存只提交配置字段,不提交统计。这里没有备份恢复入口。
 //
 // 显示口径:重新读取时保留上一次的结果、只改状态行;读失败也不清空,而是标明"下面是几点的结果"。
 // 时间点、计数、时长与字节一律走 app.js 的 fmtWhen / fmtCount / fmtTtfb / fmtBytes,不在这里另写一套。
@@ -18,11 +18,91 @@ function settingsStatus(box, text, tone = '') {
   box.classList.toggle('is-err', tone === 'err');
 }
 // 读取进行中:数据区标 aria-busy,对应的顶栏按钮禁用。顶栏按钮没有 id,按它调用的函数找。
+// 外壳会把 .head > .actions 搬进 #topbar-page-actions,不能再限定在 #view-settings 里。
 function settingsBusy(areaId, fn, busy) {
   $(areaId)?.setAttribute('aria-busy', busy ? 'true' : 'false');
-  const button = document.querySelector(`#view-settings button[onclick="${fn}()"]`);
+  const button = document.querySelector(`button[onclick="${fn}()"]`);
   if (button) button.disabled = busy;
 }
+const imageSlimFields = {
+  enabled: 'image-slim-enabled', keep_last_turns: 'image-slim-keep-turns',
+  keep_last: 'image-slim-keep-last', min_bytes: 'image-slim-min-bytes', attachments: 'image-slim-attachments',
+};
+let imageSlimSettings = null, imageSlimDirty = false, imageSlimBusy = false, imageSlimReadAt = null;
+function imageSlimValues() {
+  return Object.fromEntries(Object.entries(imageSlimFields).map(([key, id]) => {
+    const input = $(id);
+    return [key, input.type === 'checkbox' ? input.checked : input.valueAsNumber];
+  }));
+}
+function updateImageSlimControls() {
+  $('image-slim-form').setAttribute('aria-busy', String(imageSlimBusy));
+  $('image-slim-fields').disabled = imageSlimBusy || !imageSlimSettings;
+  $('image-slim-save').disabled = imageSlimBusy || !imageSlimSettings || !imageSlimDirty;
+  $('image-slim-reload').disabled = imageSlimBusy;
+}
+function markImageSlimDirty() {
+  if (!imageSlimSettings) return;
+  imageSlimDirty = Object.entries(imageSlimValues()).some(([key, value]) => value !== imageSlimSettings[key]);
+  settingsStatus($('image-slim-status'), imageSlimDirty ? '有未保存修改' : `未修改 · ${fmtWhen(imageSlimReadAt)}`);
+  updateImageSlimControls();
+}
+function renderImageSlim(res, keepDraft = false) {
+  if (!keepDraft) {
+    for (const [key, id] of Object.entries(imageSlimFields)) {
+      const input = $(id);
+      if (input.type === 'checkbox') input.checked = res.settings[key];
+      else input.value = res.settings[key];
+    }
+    imageSlimSettings = res.settings;
+    imageSlimDirty = false;
+  }
+  $('image-slim-requests').textContent = fmtCount(res.stats.requests);
+  $('image-slim-images').textContent = fmtCount(res.stats.images_removed);
+  $('image-slim-bytes').textContent = fmtBytes(res.stats.bytes_saved);
+  $('image-slim-bytes').title = `${fmtCount(res.stats.bytes_saved)} 字节`;
+  $('image-slim-stats').classList.remove('is-stale');
+  imageSlimReadAt = new Date();
+}
+async function loadImageSlim(discardDraft = false) {
+  if (imageSlimBusy) return;
+  if (discardDraft && imageSlimDirty && !await askConfirm('重新读取图片精简设置', '丢弃未保存的修改，读取当前设置？', '重新读取')) return;
+  const keepDraft = imageSlimDirty && !discardDraft, box = $('image-slim-status');
+  imageSlimBusy = true; updateImageSlimControls();
+  settingsStatus(box, '正在读取…');
+  try {
+    const res = await api('/api/image-slim');
+    renderImageSlim(res, keepDraft);
+    // 设置文件坏掉时服务端按默认值启动并带回 error:不能显示成"已读取正常设置",
+    // 否则用户改一项再保存就会把原文件覆盖掉,还不知道自己为什么丢设置。
+    if (res.error) settingsStatus(box, `${res.error}。当前按默认值显示；保存会覆盖该文件。`, 'err');
+    else settingsStatus(box, keepDraft ? '已更新统计；有未保存修改' : `已读取 · ${fmtWhen(imageSlimReadAt)}`);
+  } catch (e) {
+    $('image-slim-stats').classList.toggle('is-stale', !!imageSlimReadAt);
+    settingsStatus(box, `读取失败：${e.message}。${imageSlimDirty ? '草稿已保留；' : ''}${imageSlimReadAt ? `统计停在 ${fmtWhen(imageSlimReadAt)}；` : ''}请重新读取。`, imageSlimReadAt ? 'stale' : 'err');
+  } finally { imageSlimBusy = false; updateImageSlimControls(); }
+}
+async function saveImageSlim() {
+  if (imageSlimBusy || !imageSlimSettings || !imageSlimDirty) return;
+  const box = $('image-slim-status');
+  if (!$('image-slim-form').reportValidity()) {
+    settingsStatus(box, '请填写范围内的整数。', 'err');
+    return;
+  }
+  const patch = Object.fromEntries(Object.entries(imageSlimValues()).filter(([key, value]) => value !== imageSlimSettings[key]));
+  imageSlimBusy = true; updateImageSlimControls();
+  settingsStatus(box, '正在保存…');
+  try {
+    const res = await api('/api/image-slim', { method: 'PUT', body: JSON.stringify(patch) });
+    renderImageSlim(res);
+    settingsStatus(box, `已保存并生效 · ${fmtWhen(imageSlimReadAt)}`);
+  } catch (e) {
+    settingsStatus(box, `保存失败：${e.message}。修改未保存，可重试。`, 'err');
+  } finally { imageSlimBusy = false; updateImageSlimControls(); }
+}
+window.addEventListener('beforeunload', e => {
+  if (imageSlimDirty) { e.preventDefault(); e.returnValue = ''; }
+});
 async function loadBackups() {
   if (backupsBusy) return;
   const box = $('backup-status');
@@ -152,7 +232,7 @@ function previewBody(res) {
     : labels[value] ? `${labels[value]} <span class="mono">${esc(value)}</span>` : `<span class="mono">${esc(value)}</span>`;
   const via = { compact: '压缩标记', slot: '槽位别名', model: '模型名' };
   const strategy = { priority: '主备顺序', round_robin: '轮询', weighted: '按权重', least_used: '最少使用', random: '随机' };
-  const wire = { anthropic: 'Anthropic Messages', responses: 'Responses', chat: 'Chat Completions' };
+  const wire = { anthropic: 'Anthropic Messages', responses: 'Responses', chat: 'Chat Completions', gemini: 'Gemini GenerateContent' };
   return `<dl class="config-facts">
         <div><dt>命中方式</dt><dd>${labelled(via, m.via, '未提供')}</dd></div>
         <div><dt>命中规则</dt><dd>${m.ruleId ? `<span class="mono">${esc(m.ruleId)}</span>` : '未命中(没有可走的规则)'}</dd></div>

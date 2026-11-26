@@ -354,7 +354,7 @@ test('resource recovery observes existing zero remaining call budget', async () 
       refreshed++; assert.equal(app, 'codex'); assert.equal(plan.app, 'codex');
       return { ...provider, wire_api: 'responses', api_key: 'refreshed-key' };
     }, slotMapOf: () => ({}),
-    sessionConfig: { selectSessionKey: provider => ({ provider, key_id: 'original' }) }, compactLib: {},
+    compactLib: {},
     wireOf: provider => { assert.equal(provider.api_key, 'refreshed-key'); return provider.wire_api; }, upstreamPathOf: () => '/v1/responses', joinUpstreamPath: (base, endpoint) => base + endpoint,
     buildOpenAiHeaders: () => ({ 'Content-Type': 'application/json' }), hasCtlChar: () => false,
     transportAgent: () => false, safeHeader: x => x, wireResponses: require('../lib/wire-responses'),

@@ -259,8 +259,9 @@ for (const [host, mode] of [[HOSTS[0], 'raw-json-sse-mime'], [HOSTS[1], 'data-on
     const body = freeze(history()), original = structuredClone(body), logCount = logs().length;
     reply = (_req, res) => {
       if (seen.length > 1) return answer(res);
-      // Live credential changes cannot change the native recovery's frozen binding.
-      mod._state.store.codex[0].api_key = 'synthetic-changed-key'; mod._state.store.codex[0].keys = [];
+      // Switching the default account preserves the still-enabled original account.
+      const provider = mod._state.store.codex[0];
+      provider.api_key = provider.keys[1].key; provider.active_key = provider.keys[1].id;
       answer(res, mode === 'raw-json-sse-mime' ? JSON.stringify(genericError()) : created + plainErrorFrame(), 400);
     };
     const result = await ask(body);
@@ -278,6 +279,18 @@ for (const [host, mode] of [[HOSTS[0], 'raw-json-sse-mime'], [HOSTS[1], 'data-on
     assert.equal((result.text.match(/event: response\.function_call_arguments\.delta\n/g) || []).length, 1);
   });
 }
+
+test('generic400 history replay stops when the original account is deleted', async () => {
+  reply = (_req, res) => {
+    const provider = mod._state.store.codex[0];
+    provider.keys = provider.keys.slice(1);
+    provider.api_key = provider.keys[0].key; provider.active_key = provider.keys[0].id;
+    answer(res, JSON.stringify(genericError()), 400);
+  };
+  const result = await ask(history());
+  assert.equal(result.status, 503, result.text); assert.equal(seen.length, 1);
+  assert.equal(lastLog().err_class, 'provider_key_unavailable');
+});
 
 test('nonstream native JSON generic400 follows the same safe projection and success-byte contract', async () => {
   const body = history(); body.stream = false; const original = structuredClone(body);

@@ -96,6 +96,30 @@ const providerAt = (up, extra = {}) => ({
 });
 const pathOf = url => new URL(url, 'http://fixture.invalid').pathname;
 
+test('Gemini model discovery uses native auth, names and pagination', async t => {
+  await withUpstream(t, (req, res, entry, count) => json(res, count === 1
+    ? { models: [{ name: 'models/gemini-4-neon' }], nextPageToken: 'next/page' }
+    : { models: [{ name: 'models/gemini-4-carbon' }] }), async up => {
+    const models = await fetchProviderModels(providerAt(up, {
+      base_url: `http://127.0.0.1:${up.server.address().port}/prefix/v1beta`, wire_api: 'gemini',
+    }));
+    assert.deepEqual(models.models, ['gemini-4-neon', 'gemini-4-carbon']);
+    assert.deepEqual(up.requests.map(r => r.url), ['/prefix/v1beta/models', '/prefix/v1beta/models?pageToken=next%2Fpage']);
+    assert.equal(up.requests[0].headers['x-goog-api-key'], 'sk-fixture-secret-0001');
+    assert.equal(up.requests[0].headers.authorization, undefined);
+  });
+});
+
+test('Gemini gateways with a 404 native catalog use the OpenAI catalog on the same host', async t => {
+  await withUpstream(t, (req, res) => json(res, req.url === '/v1beta/models'
+    ? { error: 'not found' } : { data: [{ id: 'gemini-4-neon' }] }, req.url === '/v1beta/models' ? 404 : 200), async up => {
+    const result = await fetchProviderModels(providerAt(up, { wire_api: 'gemini' }));
+    assert.deepEqual(result.models, ['gemini-4-neon']);
+    assert.deepEqual(up.requests.map(r => r.url), ['/v1beta/models', '/v1/models']);
+    assert.equal(up.requests[1].headers.authorization, 'Bearer sk-fixture-secret-0001');
+  });
+});
+
 async function rejected(fn, label) {
   try { await fn(); }
   catch (e) { return e; }

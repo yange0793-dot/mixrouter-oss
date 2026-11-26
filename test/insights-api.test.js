@@ -52,7 +52,7 @@ after(async () => { await Promise.all([server, proxy, upstream].map(close)); fs.
 test('模型目录只读和声明保存不修改核心配置', async () => {
   const initial = await api('GET', '/api/insights/models');
   assert.equal(initial.status, 200);
-  assert.equal(initial.json.models[0].capabilities.vision.source, 'unknown');
+  assert.deepEqual(initial.json.models[0].capabilities.vision, { value: true, source: 'default' });
   assert.equal(fs.existsSync(path.join(dir, 'model-specs.json')), false);
   const before = JSON.stringify([mod._state.store, mod._state.routes, mod._state.slotMap]);
   const saved = await api('PUT', '/api/insights/models', { app: 'claude', provider: 'pa', model: 'requested-model',
@@ -64,6 +64,31 @@ test('模型目录只读和声明保存不修改核心配置', async () => {
   for (const file of ['providers.json', 'routes.json', 'slots.json', 'settings.json', 'config.toml'])
     assert.equal(fs.existsSync(path.join(dir, file)), false, `${file} 不应被声明保存写入`);
   assert.ok(!saved.text.includes('FAKE-insights-key'));
+});
+
+test('新增渠道及追加的模型无需逐个登记，两个协议组均默认支持图片', async () => {
+  for (const app of ['claude', 'codex']) {
+    const name = `new-${app}`, model = `${app}-first`, extra = `${app}-later`;
+    const created = await api('POST', '/api/providers', { app, name, base_url: 'https://fixture.invalid',
+      ...(app === 'codex' ? { model } : {}), models: [model, `${app}-second`] });
+    assert.equal(created.status, 200, created.text);
+    const id = created.json.id;
+    const check = async expected => {
+      const insights = (await api('GET', '/api/insights/models')).json.models.filter(row => row.provider === id);
+      assert.deepEqual(insights.map(row => row.model).sort(), [...expected].sort());
+      for (const row of insights) assert.deepEqual(row.capabilities.vision, { value: true, source: 'default' });
+      if (app === 'codex') {
+        const items = (await request(proxy, 'GET', '/v1/models')).json.data.filter(row => row.owned_by === name);
+        assert.deepEqual(items.map(row => row.id).sort(), [...expected].sort());
+        for (const row of items) assert.deepEqual(row.input_modalities, ['text', 'image']);
+      }
+    };
+    await check([model, `${app}-second`]);
+    const models = [model, `${app}-second`, extra];
+    const updated = await api('PUT', `/api/providers/${id}`, { models });
+    assert.equal(updated.status, 200, updated.text);
+    await check(models);
+  }
 });
 
 test('真实代理接线上下文统计：无正文、无合成用量，三种模型名分开', async () => {

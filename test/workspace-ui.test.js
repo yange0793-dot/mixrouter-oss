@@ -7,7 +7,7 @@
 //   · 存储被拒(隐私模式)时整页照常工作
 //   · hash 深链与前进/后退,且自身写 hash 不会递归
 //   · 主题选择与快速跳转的纯行为(含 activeDialog 保护)
-// 这里不重复测 app.js 的渲染:那是 ui.test.js / session-routing-ui.test.js 的范围。
+// 这里不重复测 app.js 的渲染:那是 ui.test.js / session-activity-ui.test.js 的范围。
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -1045,6 +1045,7 @@ function setupOverview() {
   }
   Object.assign(h.context, { Date: ClockDate, AbortController, fetch: async () => { throw new Error('unexpected fetch'); }, setInterval: () => 1, clearInterval() {} });
   vm.runInContext(APP, h.context, { filename: 'public/js/app.js' });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/js/overview.js'), 'utf8'), h.context, { filename: 'public/js/overview.js' });
   h.run("online = true; state = {stats:{reqs:4,inTok:100,outTok:20,exact:true},sessions:[]};");
   const fixture = {
     scope: { source: 'disk+memory', bucket: 'hour' },
@@ -1062,9 +1063,10 @@ function setupOverview() {
 test('概览仪表盘:四个关键指标、运行信息降小字、只请求与Tokens有真实小时图', async () => {
   const overview = INDEX.slice(INDEX.indexOf('<section id="view-overview"'), INDEX.indexOf('<section id="view-usage"'));
   for (const label of ['今日请求', '今日 Tokens', '成功率', '活跃会话']) assert.ok(overview.includes(label));
+  const metrics = overview.slice(overview.indexOf('class="metrics overview-metrics"'), overview.indexOf('class="ov-hourly-details"'));
+  assert.match(metrics, /id="ov-metric-reqs"/, '指标区必须实际存在');
   for (const id of ['ov-version', 'ov-uptime', 'ov-revision', 'ov-pid']) {
-    const metricBlock = overview.slice(overview.indexOf('class="metrics"'), overview.indexOf('class="ov-runtime"'));
-    assert.equal(metricBlock.includes(`id="${id}"`), false, `${id} 不能再占大指标卡`);
+    assert.equal(metrics.includes(`id="${id}"`), false, `${id} 不能再占大指标卡`);
   }
   assert.equal([...overview.matchAll(/class="ov-trend"/g)].length, 2, '后端只提供请求/Tokens小时历史');
   assert.doesNotMatch(overview, /<input\b|<select\b|<textarea\b/, '概览仍只有只读数据和跳转入口');

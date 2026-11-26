@@ -181,23 +181,16 @@ test('two channels registering the same model fail explicitly with 409, never pi
   assert.equal(entry.rule, '');
 });
 
-test('an explicit session pin resolves the ambiguity without writing a new binding', async () => {
+test('an old session cannot disambiguate a model or send upstream traffic', async () => {
   mod._state.store.claude.push({ id: 'claude-b', name: 'Claude mock B', enabled: true, base_url: base,
     api_key: 'route-error-provider-key-BBBB', models: ['claude-target'] });
   mod._state.sessions.set('cc:pinned-ambiguous', { app: 'claude', providerId: 'claude-b', model: 'claude-target',
     pinned: true, lastUsed: Date.now(), label: '', kind: 'header', created: Date.now(), reqs: 0, inTok: 0, outTok: 0 });
-  // 只比对**绑定相关**字段:reqs/用量/actual 是这次成功请求正常累加的,不是"改写绑定"。
-  const bindingOf = () => {
-    const v = mod._state.sessions.get('cc:pinned-ambiguous') || {};
-    return { providerId: v.providerId, model: v.model, pinned: v.pinned, ruleId: v.ruleId };
-  };
-  const before = bindingOf();
+  const before = mock.requests.length;
   const r = await request(proxy, '/v1/messages', { ...claudeBody('claude-target'), stream: false },
     { 'x-claude-code-session-id': 'pinned-ambiguous' });
-  assert.equal(r.status, 200, r.text);
-  assert.equal(mock.requests.at(-1).headers['x-api-key'], 'route-error-provider-key-BBBB',
-    '钉定指向哪个渠道就必须打哪个渠道');
-  assert.deepEqual(bindingOf(), before, '钉定解析不得改写绑定字段');
+  assert.equal(r.status, 409, r.text);
+  assert.equal(mock.requests.length, before);
 });
 
 for (const app of ['claude', 'codex']) test(`disabled ${app} target records the local error, not an invented upstream attempt`, async () => {

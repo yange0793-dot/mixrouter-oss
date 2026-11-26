@@ -3,7 +3,7 @@
 // 只声明本页自己的变量与函数,不重复声明 $ / esc / api / view / online 和 app.js 的 fmt* 格式函数。
 //
 // 只做三件事,都不改路由或客户端配置:
-//   1) 显示本机渠道库的模型能力声明(没有声明就是未知,不按名字推断);
+//   1) 显示本机渠道库的模型能力声明(视觉默认支持，其它未登记字段保持未知);
 //   2) 显示上游响应自报的模型名(缺失就是未知,绝不用请求模型补位);
 //   3) 显示最近内存请求的三列模型名、真实用量,以及只保存数字的上下文分类。
 //
@@ -125,10 +125,11 @@ function insightsCapability(entry, field) {
   const cap = entry && entry.capabilities && typeof entry.capabilities === 'object'
     ? entry.capabilities[field] : null;
   const value = cap && Object.hasOwn(cap, 'value') ? cap.value : null;
-  return { value, source: cap && cap.source === 'manual' ? 'manual' : 'unknown' };
+  return { value, source: ['manual', 'default'].includes(cap?.source) ? cap.source : 'unknown' };
 }
 
 function insightsSourceBadge(source) {
+  if (source === 'default') return ' <span class="badge insights-src" title="MixRouter 默认声明图片输入">默认</span>';
   return source === 'manual' ? ' <span class="badge info insights-src" title="手工登记的能力声明">手动</span>' : '';
 }
 
@@ -137,7 +138,7 @@ function insightsCapCell(entry, field, full = false) {
   const { value, source } = insightsCapability(entry, field);
   const badge = insightsSourceBadge(source);
   const unknown = insightsUnknown('未知：没有登记，不按模型名推断');
-  if (field === 'context_window' || field === 'max_output_tokens') {
+  if (['context_window', 'max_input_tokens', 'max_output_tokens'].includes(field)) {
     if (value === null || value === undefined || value === '') return unknown;
     const n = Number(value);
     if (!Number.isFinite(n)) return unknown;
@@ -165,23 +166,29 @@ function insightsObservationHtml(observation) {
     + `<span class="insights-sub">发出 ${insightsEsc(observation.requested_model || '—')} · ${insightsWhenHtml(observation.ts)}</span>`;
 }
 
-const INSIGHTS_CAP_FIELDS = ['context_window', 'max_output_tokens', 'vision', 'reasoning_levels'];
-// 表头随布局变:full = 四个能力列 + 上游自报;compact = 一个也没登记时,四列全是「—」没有信息量,
+const INSIGHTS_CAP_FIELDS = ['context_window', 'max_input_tokens', 'max_output_tokens', 'vision', 'reasoning_levels'];
+// 表头随布局变:full = 五个能力列 + 上游自报;compact = 一个也没登记时,五列全是「—」没有信息量,
 // 折成一列「能力」。协议组与渠道不再每行重复,改成分组行(见 insightsRenderModels)。
 const INSIGHTS_MODEL_HEAD = {
   full: ['<th scope="col" class="ins-model">模型</th>', '<th scope="col" class="num">上下文窗口</th>',
-    '<th scope="col" class="num">最大输出</th>', '<th scope="col">视觉</th>', '<th scope="col">推理档位</th>',
+    '<th scope="col" class="num">最大输入</th>', '<th scope="col" class="num">最大输出</th>',
+    '<th scope="col">视觉</th>', '<th scope="col">推理档位</th>',
     '<th scope="col">最近上游自报</th>', '<th scope="col" class="ins-act"><span class="sr-only">操作</span></th>'],
   compact: ['<th scope="col" class="ins-model">模型</th>',
-    '<th scope="col" title="上下文窗口、最大输出、视觉、推理档位;没有登记就是未知,不按模型名推断">能力</th>',
+    '<th scope="col" title="上下文窗口、最大输入、最大输出、视觉、推理档位;没有登记就是未知">能力</th>',
     '<th scope="col" class="ins-act"><span class="sr-only">操作</span></th>'],
 };
 
 function insightsHasCapability(entry) {
   return INSIGHTS_CAP_FIELDS.some(field => {
-    const { value } = insightsCapability(entry, field);
-    return value !== null && value !== undefined && value !== '' && !(Array.isArray(value) && !value.length);
+    const { value, source } = insightsCapability(entry, field);
+    return source !== 'default' && value !== null && value !== undefined && value !== '' && !(Array.isArray(value) && !value.length);
   });
+}
+
+function insightsDefaultVisionBadge(entry) {
+  return insightsCapability(entry, 'vision').source === 'default'
+    ? '<span class="badge info insights-cap" title="MixRouter 默认支持图片输入">多模态</span>' : '';
 }
 
 function insightsModelRow(entry, index, layout) {
@@ -189,14 +196,15 @@ function insightsModelRow(entry, index, layout) {
   if (layout === 'compact') {
     // 没登记时操作直接是「登记」,打开编辑表单;有上游自报就跟在「未登记」下面,没有就只在 title 里说。
     const obs = entry.observation && typeof entry.observation === 'object' ? insightsObservationHtml(entry.observation) : '';
-    const title = obs ? '没有登记上下文窗口、最大输出、视觉与推理档位' : '没有登记上下文窗口、最大输出、视觉与推理档位;也还没有成功请求的上游自报';
+    const title = obs ? '没有登记上下文窗口、最大输入、最大输出、视觉与推理档位' : '没有登记能力;也还没有成功请求的上游自报';
     return `<tr>${name}
-    <td><span class="insights-unknown insights-unreg" title="${title}">未登记</span>${obs}</td>
+    <td>${insightsDefaultVisionBadge(entry) || `<span class="insights-unknown insights-unreg" title="${title}">未登记</span>`}${obs}</td>
     <td class="ins-act"><button class="small quiet" type="button" onclick="insightsSelectModel(${index});insightsEditModel()">登记</button></td>
   </tr>`;
   }
   return `<tr>${name}
     <td class="num">${insightsCapCell(entry, 'context_window')}</td>
+    <td class="num">${insightsCapCell(entry, 'max_input_tokens')}</td>
     <td class="num">${insightsCapCell(entry, 'max_output_tokens')}</td>
     <td>${insightsCapCell(entry, 'vision')}</td>
     <td>${insightsCapCell(entry, 'reasoning_levels')}</td>
@@ -247,6 +255,7 @@ function insightsModelDetail(entry) {
       <div><dt>协议组</dt><dd>${insightsEsc(insightsAppLabel(entry.app))}</dd></div>
       <div><dt>渠道</dt><dd>${insightsEsc(entry.provider_name || entry.provider || '—')}</dd></div>
       <div><dt>上下文窗口</dt><dd>${insightsCapCell(entry, 'context_window', true)}</dd></div>
+      <div><dt>最大输入 tokens</dt><dd>${insightsCapCell(entry, 'max_input_tokens', true)}</dd></div>
       <div><dt>最大输出 tokens</dt><dd>${insightsCapCell(entry, 'max_output_tokens', true)}</dd></div>
       <div><dt>视觉</dt><dd>${insightsCapCell(entry, 'vision', true)}</dd></div>
       <div><dt>推理档位</dt><dd>${insightsCapCell(entry, 'reasoning_levels', true)}</dd></div>
@@ -258,7 +267,8 @@ function insightsModelDetail(entry) {
 }
 
 function insightsCapInputValue(entry, field) {
-  const { value } = insightsCapability(entry, field);
+  const { value, source } = insightsCapability(entry, field);
+  if (source === 'default') return '';
   if (field === 'vision') return value === true ? 'true' : value === false ? 'false' : '';
   if (field === 'reasoning_levels') return Array.isArray(value) ? value.join(', ') : '';
   return value === null || value === undefined ? '' : String(value);
@@ -269,14 +279,17 @@ function insightsCapForm(entry) {
   const visionOption = (value, label) => `<option value="${value}"${vision === value ? ' selected' : ''}>${label}</option>`;
   return `<div class="insights-detail-head"><h3>编辑能力：${insightsEsc(entry.model || '—')}</h3>
       <button class="small" type="button" onclick="insightsCancelEdit()">取消</button></div>
+    <p class="hint">同名模型共用这份声明，修改会同步到所有渠道。</p>
     <form id="insights-cap-form" onsubmit="event.preventDefault();insightsSaveModel()">
       <div class="insights-cap-grid">
         <label class="field" for="insights-cap-context">上下文窗口 tokens
           <input id="insights-cap-context" type="text" inputmode="numeric" value="${insightsEsc(insightsCapInputValue(entry, 'context_window'))}" placeholder="留空表示未知" autocomplete="off" spellcheck="false"></label>
+        <label class="field" for="insights-cap-maxinput">最大输入 tokens
+          <input id="insights-cap-maxinput" type="text" inputmode="numeric" value="${insightsEsc(insightsCapInputValue(entry, 'max_input_tokens'))}" placeholder="留空表示未单独公布" autocomplete="off" spellcheck="false"></label>
         <label class="field" for="insights-cap-maxout">最大输出 tokens
           <input id="insights-cap-maxout" type="text" inputmode="numeric" value="${insightsEsc(insightsCapInputValue(entry, 'max_output_tokens'))}" placeholder="留空表示未知" autocomplete="off" spellcheck="false"></label>
         <label class="field" for="insights-cap-vision">视觉能力
-          <select id="insights-cap-vision">${visionOption('', '未知')}${visionOption('true', '支持')}${visionOption('false', '不支持')}</select></label>
+          <select id="insights-cap-vision">${visionOption('', '默认：支持图片输入')}${visionOption('true', '支持')}${visionOption('false', '不支持')}</select></label>
         <label class="field" for="insights-cap-reasoning">推理档位（逗号分隔）
           <input id="insights-cap-reasoning" type="text" value="${insightsEsc(insightsCapInputValue(entry, 'reasoning_levels'))}" placeholder="如 low, medium, high；留空未知" autocomplete="off" spellcheck="false"></label>
       </div>
@@ -304,7 +317,7 @@ function insightsRenderModelDetail() {
 function insightsUpdateControls() {
   const busy = insightsState.modelsLoading || insightsState.savingModel;
   for (const id of ['insights-refresh-models', 'insights-cap-save', 'insights-cap-context',
-    'insights-cap-maxout', 'insights-cap-vision', 'insights-cap-reasoning']) {
+    'insights-cap-maxinput', 'insights-cap-maxout', 'insights-cap-vision', 'insights-cap-reasoning']) {
     const node = insightsEl(id);
     if (node) node.disabled = busy || !insightsOnline();
   }
@@ -331,12 +344,12 @@ function insightsModelCard(group, models) {
     const observation = model.observation && typeof model.observation === 'object' ? model.observation : null;
     const observed = observation && observation.upstream_model
       ? `<span class="insights-sub" title="上游响应自报,不是身份认证">自报 ${insightsEsc(observation.upstream_model)}</span>` : '';
-    return `<li><span class="ins-model"><span class="insights-model-name" title="${insightsEsc(model.model || '—')}">${insightsEsc(model.model || '—')}</span>${observed}</span>`
+    return `<li><span class="ins-model"><span class="insights-model-name" title="${insightsEsc(model.model || '—')}">${insightsEsc(model.model || '—')}</span> ${insightsDefaultVisionBadge(model)}${observed}</span>`
       + `<button class="small quiet" type="button" title="未登记;登记能力只影响本页显示,不改路由或客户端配置" onclick="insightsSelectModel(${index});insightsEditModel()">登记</button></li>`;
   }).join('');
   return `<section class="insights-model-card"><div class="insights-model-card-head"><span class="insights-group-name" title="渠道 ID：${insightsEsc(entry.provider || '—')}">${insightsEsc(name)}</span>`
     + `<span class="insights-group-meta">${insightsEsc(insightsAppLabel(entry.app))} · ${fmtCount(group.rows.length)} 个模型</span></div>`
-    + `<p class="insights-unregistered" title="上下文窗口、最大输出、视觉与推理档位均未登记;没有登记就是未知,不按模型名推断">能力未登记</p><ul>${rows}</ul></section>`;
+    + `<p class="insights-unregistered" title="尚未手工登记能力">${insightsCapability(entry, 'vision').source === 'default' ? '其他能力未登记' : '能力未登记'}</p><ul>${rows}</ul></section>`;
 }
 function insightsRenderModels() {
   const status = insightsEl('insights-models-status');
@@ -414,6 +427,7 @@ function insightsParseCapForm() {
   }
   return {
     context_window: numberOrNull(raw('insights-cap-context'), '上下文窗口'),
+    max_input_tokens: numberOrNull(raw('insights-cap-maxinput'), '最大输入'),
     max_output_tokens: numberOrNull(raw('insights-cap-maxout'), '最大输出'),
     vision,
     reasoning_levels: reasoning,
@@ -427,6 +441,7 @@ function insightsFormDirty(entry) {
   const cap = field => insightsCapability(entry, field).value;
   const levels = value => Array.isArray(value) ? value : null;
   return (cap('context_window') ?? null) !== spec.context_window
+    || (cap('max_input_tokens') ?? null) !== spec.max_input_tokens
     || (cap('max_output_tokens') ?? null) !== spec.max_output_tokens
     || (cap('vision') ?? null) !== spec.vision
     || JSON.stringify(levels(cap('reasoning_levels'))) !== JSON.stringify(spec.reasoning_levels);

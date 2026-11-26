@@ -45,10 +45,13 @@ function configure({ pinned = false, other = false, wire = 'responses' } = {}) {
     ...(!pinned && other ? { pool: ['secondary'] } : {}) } } };
   mod._state.routes = { rules: [] };
 }
-function ask({ stream = true, session = 'retry-fixture' } = {}, onResponse) {
-  return new Promise((resolve, reject) => {
+let requestSequence = 0;
+async function ask({ stream = true, session = 'retry-fixture' } = {}, onResponse) {
+  // 日志只留前八位。按本次请求等终态，不把上一条的 attempts 当成本次结果。
+  const short = String(++requestSequence).padStart(8, '0');
+  const result = await new Promise((resolve, reject) => {
     const req = http.request({ hostname: '127.0.0.1', port: proxy.address().port, method: 'POST', path: '/v1/responses',
-      agent: false, headers: { 'Content-Type': 'application/json', 'session-id': session, Connection: 'close' } }, res => {
+      agent: false, headers: { 'Content-Type': 'application/json', 'session-id': `${short}-${session}`, Connection: 'close' } }, res => {
       if (onResponse) onResponse(req, res);
       const chunks = [];
       res.on('data', chunk => chunks.push(chunk));
@@ -59,9 +62,12 @@ function ask({ stream = true, session = 'retry-fixture' } = {}, onResponse) {
     req.setTimeout(2500, () => req.destroy(new Error('fixture timeout')));
     req.end(JSON.stringify({ model: SLOT, stream, input: 'fixture' }));
   });
+  await waitFor(() => lastLog()?.session === short, { label: `请求 ${short} 的终态日志` });
+  return result;
 }
 function lastLog() {
   const file = path.join(root, 'logs', 'requests.jsonl');
+  if (!fs.existsSync(file)) return null;
   return JSON.parse(fs.readFileSync(file, 'utf8').trim().split('\n').at(-1));
 }
 function assertSuccess(result, calls) {

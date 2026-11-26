@@ -93,7 +93,7 @@ test('两条会话各自粘性;槽位请求不污染主对话绑定', async () =
     const bound = row.bound || { provider: row.provider };
     assert.equal(bound.provider, 'a', `会话 ${row.key} 应当仍绑在登记渠道上`);
     assert.equal(bound.model, 'up-a', '槽位请求不得把主对话的落点模型改掉');
-    assert.equal(bound.pinned, false, '自动粘性不是手动钉定');
+    assert.equal(bound.source, 'auto');
   }
 });
 

@@ -1,8 +1,6 @@
-/* Usage page (#view-usage): sync cluster, filter bar, metric cards, heatmap, detail tables.
-   Owned by the usage page; overrides the frozen "Usage page: …" sections of base.css.
-   Every selector is scoped to #view-usage, or to #topbar-page-actions for the sync cluster the
-   shell moves into the top bar, so these rules win over base.css at every breakpoint. This page's
-   media queries live at the bottom of this file. Colors come only from base.css tokens. */
+/* Usage workspace: global filters, a summary strip, and a detail ledger.
+   The shell moves the sync controls to #topbar-page-actions; keep their styles in both places.
+   Colors come from the shared theme, including the calendar's separate heat ramp. */
 
 /* Line icons (18×18, stroke 1.5) used as CSS masks: only the alpha channel counts, so the stroke
    color inside the SVG is irrelevant and the icon always paints in the element's own token. */
@@ -748,4 +746,115 @@ body[data-view="usage"] { --bg: var(--surface); }
   #view-usage .heatmap-legend [data-coverage="outside"] { background-image: none; }
   #view-usage .usage-apps button[aria-pressed="true"],
   #view-usage .usage-detail-tabs button[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+
+/* ---- Filter workspace ------------------------------------------------------- */
+#view-usage .usage-filter-panel {
+  min-width: 0; padding: 18px 20px 16px; margin: 0 0 18px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-lg);
+  box-shadow: none;
+}
+#view-usage .usage-panel-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 14px; }
+#view-usage .usage-panel-head h2 { flex: 0 0 auto; font-size: 15px; font-weight: 600; letter-spacing: 0; }
+#view-usage .usage-panel-head .usage-intro { flex: 1 1 340px; max-width: 84ch; margin: 0; font-size: 12.5px; line-height: 1.55; }
+#view-usage .usage-filter-panel > .usage-source { margin: 0 0 12px; padding: 0 0 12px; background: transparent; border: 0; border-bottom: 1px solid var(--border-soft); border-radius: 0; box-shadow: none; }
+#view-usage .usage-filter-panel > .usage-source h2 { margin: 0 0 4px; font-size: 13px; }
+#view-usage .usage-filter-panel > .usage-source .hint { margin: 0; }
+#view-usage .usage-bar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start;
+  gap: 8px 12px; margin: 0;
+}
+#view-usage .usage-date-filter { flex: 0 0 auto; }
+#view-usage .usage-date-filter > span:not(.sr-only),
+#view-usage .usage-query-bar .usage-filter > span:not(.sr-only) {
+  padding: 0 2px 0 0; font-size: 11px; line-height: 1.2; white-space: nowrap;
+}
+#view-usage .usage-filters { flex: 1 1 360px; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 8px; margin: 0; }
+#view-usage .usage-filter { flex-shrink: 1; }
+#view-usage .usage-filter-panel > .usage-custom-range { margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--border-soft); }
+#view-usage .usage-custom-range input { background-color: var(--input); }
+#view-usage #usage-date-error { padding-top: 0; }
+#view-usage .usage-query-bar {
+  display: flex; flex-wrap: wrap; align-items: end; gap: 8px 10px;
+  min-width: 0; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border);
+}
+#view-usage .usage-query-bar .usage-search { flex: 1 1 300px; width: auto; min-width: min(100%, 230px); max-width: 520px; height: var(--control-h); }
+#view-usage .usage-query-bar .usage-filter { flex: 0 1 auto; }
+#view-usage .usage-query-bar .usage-filter select { max-width: 100%; min-height: var(--control-h); font-size: 12px; }
+#view-usage .usage-filter-panel > #usage-status { margin: 12px 0 0; }
+
+/* ---- Metrics + detail ledger ----------------------------------------------- */
+#view-usage .usage-grid {
+  grid-template-columns: 1fr 1.5fr 1fr 1fr; gap: 0; margin: 0 0 20px; padding: 4px 0 20px;
+  border-bottom: 1px solid var(--border);
+}
+#view-usage .usage-grid .metric { padding-top: 4px; padding-bottom: 0; }
+#view-usage .usage-detail-head {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px 16px; margin: 0; padding: 0 16px; border-bottom: 1px solid var(--border);
+}
+#view-usage .usage-detail-tabs { flex: 0 1 auto; min-width: 0; }
+#view-usage .usage-detail-tabs button[aria-selected="true"] { border-bottom-color: var(--accent); }
+#view-usage .usage-table-tools { flex: 0 0 auto; gap: 8px; padding: 0; }
+#view-usage .usage-table-tools #usage-export { min-height: 32px; }
+#view-usage .usage-columns > summary { width: auto; min-width: 32px; gap: 5px; padding: 0 7px; border: 1px solid var(--border-soft); font-size: 12px; white-space: nowrap; }
+#view-usage .usage-records-window { padding: 10px 16px; }
+#view-usage .usage-records-window .hint { flex: 1 1 280px; }
+#view-usage .usage-table {
+  max-height: min(62vh, 720px); border: 0; border-bottom: 1px solid var(--border);
+  border-radius: 0; background: var(--surface);
+}
+#view-usage .usage-table table { min-width: 100%; }
+#view-usage .usage-pagination { gap: 10px 16px; margin: 0; padding: 10px 16px 12px; }
+#view-usage .usage-pagination #usage-count { margin-right: auto; }
+#view-usage .usage-pagination .usage-page-size { margin-right: auto; }
+#view-usage .usage-pagination .usage-page-controls { margin-left: auto; }
+#view-usage .usage-analytics { margin-top: 14px; }
+
+@media (max-width: 1100px) {
+  #view-usage .usage-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 16px; }
+  #view-usage .usage-grid .metric:nth-child(2) { border-right: 0; }
+  #view-usage .usage-grid .metric:nth-child(3) { padding-left: 0; }
+  #view-usage .usage-detail-head { align-items: center; }
+  #view-usage .usage-detail-tabs { gap: 16px; }
+  #view-usage .usage-table-tools { justify-content: flex-end; }
+}
+@media (max-width: 860px) {
+  #view-usage .usage-filter-panel { padding: 16px; }
+  #view-usage .usage-panel-head { align-items: flex-start; flex-direction: column; gap: 4px; }
+  #view-usage .usage-panel-head .usage-intro { flex: none; }
+  #view-usage .usage-bar { gap: 8px; }
+  #view-usage .usage-apps { flex: 1 1 220px; width: auto; }
+  #view-usage .usage-apps button { flex: 1 1 auto; }
+  #view-usage .usage-filters { flex: 1 1 100%; width: 100%; gap: 8px; }
+  #view-usage .usage-filters .usage-filter { flex: 1 1 180px; }
+  #view-usage .usage-filters #usage-clear-filters { margin-left: auto; }
+  #view-usage #usage-clear-filters[data-empty="true"] { display: none; }
+  #view-usage #usage-status-filter, #view-usage #usage-status-code { width: 100%; }
+  #view-usage .usage-detail-head { gap: 0 8px; padding: 0 12px; }
+  #view-usage .usage-detail-tabs { width: 100%; height: 42px; gap: 18px; }
+  #view-usage .usage-table-tools { justify-content: flex-end; padding: 0; }
+  #view-usage .usage-query-bar { gap: 8px; padding: 10px 0; }
+  #view-usage .usage-query-bar .usage-search { flex: 1 1 100%; width: 100%; max-width: none; height: 36px; }
+  #view-usage .usage-query-bar .usage-filter { flex: 1 1 150px; }
+  #view-usage .usage-records-window { padding: 8px 12px; }
+  #view-usage .usage-pagination { flex-wrap: wrap; padding: 10px 12px 12px; }
+  #view-usage .usage-pagination .usage-page-size { margin-right: 0; }
+  #view-usage .usage-pagination #usage-count { flex: 1 1 220px; margin-right: 0; }
+  #view-usage .usage-pagination .usage-page-controls { margin-left: auto; }
+}
+@media (max-width: 560px) {
+  #view-usage .usage-filter-panel { padding: 14px 12px; }
+  #view-usage .usage-date-filter { flex: 0 0 auto; }
+  #view-usage .usage-apps { flex: 1 1 150px; min-width: 0; height: 36px; }
+  #view-usage .usage-apps button { min-width: 0; padding: 0 6px; font-size: 12px; }
+  #view-usage .usage-filters .usage-filter { flex: 1 1 140px; }
+  #view-usage .usage-query-bar .usage-filter { flex: 1 1 100%; }
+  #view-usage .usage-detail-tabs { gap: 12px; }
+  #view-usage .usage-detail-tabs button { flex: 0 1 auto; padding: 0 1px; font-size: 12px; }
+  #view-usage .usage-detail-tabs .usage-tab-count { padding: 2px 4px; }
+  #view-usage .usage-table-tools { width: 100%; justify-content: flex-end; padding: 6px 0; }
+  #view-usage .usage-pagination .usage-page-size { margin-right: auto; }
+  #view-usage .usage-pagination #usage-count { order: 3; flex: 1 1 100%; }
+  #view-usage .usage-pagination .usage-page-controls { order: 4; width: 100%; margin-left: 0; justify-content: flex-end; }
 }

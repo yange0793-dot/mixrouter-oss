@@ -258,11 +258,11 @@ test('路由诊断:固定快照与真实转发的直接对照', async t => {
     await compare({ expected: 'a', source: 'strategy', session: 'cc:rebound', model: 'a-out' });
     assert.equal(mod._state.sessions.get('cc:rebound').providerId, 'a', '候选外的绑定应被改成真实落点');
   });
-  await t.test('手动钉定可以选候选外渠道并保持绑定模型', async () => {
+  await t.test('旧会话数据不能选择候选外渠道或覆盖模型', async () => {
     reset({ slot: false });
     mod._state.sessions.set('cc:pinned', binding('b', { pinned: true, model: 'pinned-model' }));
-    const result = await compare({ expected: 'b', source: 'pinned', session: 'cc:pinned', model: 'a-out' });
-    assert.equal(result.selection.predicted.model, 'pinned-model');
+    const result = await compare({ expected: 'a', source: 'strategy', session: 'cc:pinned', model: 'a-out' });
+    assert.equal(result.selection.predicted.model, 'a-out');
   });
   await t.test('钉定渠道停用后不再强行预测它', async () => {
     reset({ slot: false });
@@ -270,11 +270,11 @@ test('路由诊断:固定快照与真实转发的直接对照', async t => {
     mod._state.sessions.set('cc:disabled', binding('b', { pinned: true }));
     await compare({ expected: 'a', session: 'cc:disabled', model: 'a-out' });
   });
-  await t.test('旧冷却表不影响渠道钉定', async () => {
+  await t.test('旧冷却表不影响唯一登记模型', async () => {
     reset({ slot: false });
     mod._state.cooldowns.b = Date.now() + 600000;
     mod._state.sessions.set('cc:cooldown', binding('b', { pinned: true, model: 'pinned-model' }));
-    await compare({ expected: 'b', source: 'pinned', session: 'cc:cooldown', model: 'a-out' });
+    await compare({ expected: 'a', source: 'strategy', session: 'cc:cooldown', model: 'a-out' });
   });
   await t.test('槽位请求不被会话钉定劫持', async () => {
     reset();
@@ -301,12 +301,10 @@ test('路由诊断:固定快照与真实转发的直接对照', async t => {
     // 绑定指向的正是候选渠道:不剪枝就会给 sticky,剪了才是 strategy
     await compare({ expected: 'a', source: 'strategy', session: 'cc:expired', model: 'a-out' });
   });
-  await t.test('已过 TTL 的**手动钉定**不再被 TTL 回收,预览与实跑都继续粘它', async () => {
-    // 手动配置(钉定/Key 槽位覆盖)不是自动记录:闲置再久也不能被静默丢掉。
-    // 预览侧与实跑侧共用 session-config 的 explicitConfig,两处口径必须一致。
+  await t.test('旧手动设置与普通会话使用相同 TTL', async () => {
     reset({ slot: false });
     mod._state.sessions.set('cc:pinned-stale', binding('b', { pinned: true, model: 'b-out', lastUsed: Date.now() - 120000 }));
-    await compare({ expected: 'b', source: 'pinned', session: 'cc:pinned-stale', model: 'a-out' });
+    await compare({ expected: 'a', source: 'strategy', session: 'cc:pinned-stale', model: 'a-out' });
   });
   await t.test('least_used 计数先在快照里应用 TTL', async () => {
     reset({ strategy: 'least_used', pool: members('b', 'a') });

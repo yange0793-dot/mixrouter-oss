@@ -124,7 +124,7 @@ test('预览:槽位备池不复用对话粘性或钉定,与真实 session store 
     assert.equal(result.ok, true);
     assert.equal(result.selection.source, 'strategy');
     assert.equal(result.selection.predicted.providerId, 'pa');
-    assert.match(result.selection.note, /不复用对话钉定或粘性/);
+    assert.match(result.selection.note, /不复用普通请求的渠道粘性/);
     assert.equal(JSON.stringify([...bindings]), snapshot);
   }
 });

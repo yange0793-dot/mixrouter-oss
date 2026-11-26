@@ -87,10 +87,8 @@ test('preview API 返回 explainRoute 本体,含首选来源和默认 kind', asy
 });
 
 test('preview API 注入真实 sessionSnapshot,不剪枝、不 touch、不写盘、不发上游', async () => {
-  // 夹具的"过期"必须用**自动绑定**(没有 routing、没有 pinned)来表示:
-  // 手动配置(钉定/Key 槽位覆盖)从第二期起不再被 TTL 回收,用 pinned 造过期夹具会变成"它本来就该留下"。
   const stale = Object.freeze({ providerId: 'pa', lastUsed: 0 });
-  const live = Object.freeze({ providerId: 'outside', lastUsed: Date.now(), pinned: true, model: 'pinned-model', reqs: 7 });
+  const live = Object.freeze({ providerId: 'pa', lastUsed: Date.now(), reqs: 7 });
   mod._state.sessions = new Map([['cc:stale', stale], ['cc:full-key', live]]);
   mod._state.cooldowns = { pa: 0 };
   const before = JSON.stringify({ sessions: [...mod._state.sessions], cooldowns: mod._state.cooldowns, pools: mod._state.pools });
@@ -99,9 +97,9 @@ test('preview API 注入真实 sessionSnapshot,不剪枝、不 touch、不写盘
   for (let i = 0; i < 3; i++) {
     const r = await post(input);
     assert.equal(r.status, 200, r.text);
-    assert.equal(r.json.selection.source, 'pinned');
-    assert.equal(r.json.selection.predicted.providerId, 'outside');
-    assert.equal(r.json.selection.predicted.model, 'pinned-model');
+    assert.equal(r.json.selection.source, 'sticky');
+    assert.equal(r.json.selection.predicted.providerId, 'pa');
+    assert.equal(r.json.selection.predicted.model, 'm-pa');
     assert.equal(r.json.warnings.some(w => w.code === 'session_snapshot_unavailable'), false);
   }
   const expired = await post({ ...input, context: { session: 'cc:stale' } });
@@ -131,10 +129,7 @@ test('preview API 按 slotMap 判断未绑定与不存在,不把内置槽名猜�
   assert.equal(upstreamHits, 0);
 });
 
-test('selection.candidates 在四个分支都列完整候选池,不因有首选就缩成单元素', async () => {
-  // candidates 是候选池,不是最终落点:compact / sticky / pinned / strategy 四个分支给同一份
-  // kind 过滤后的有效成员。钉定可以选池外渠道,那时 predicted 故意不在 candidates 里。
-  // 池里有两个成员的只有压缩规则这一路(唯一登记模型的候选恒为 1),所以候选池宽度直接从它核。
+test('selection.candidates 在三个分支都列完整候选池,不因有首选就缩成单元素', async () => {
   const binding = (providerId, extra = {}) => ({ providerId, lastUsed: Date.now(), pinned: false, ...extra });
   mod._state.routes = { rules: [compactRule({ provider: 'pa', pool: [
     { provider: 'pa', model: 'm-pa' }, { provider: 'pb', model: 'm-pb' }] })] };
@@ -149,12 +144,6 @@ test('selection.candidates 在四个分支都列完整候选池,不因有首选�
   assert.equal(sticky.json.selection.source, 'sticky');
   assert.deepEqual(sticky.json.selection.candidates, ['pa']);
 
-  mod._state.sessions = new Map([['cc:pinned', binding('outside', { pinned: true, model: 'pinned-model' })]]);
-  const pinned = await post({ app: 'claude', model: 'm-pa', context: { session: 'cc:pinned' } });
-  assert.equal(pinned.json.selection.source, 'pinned');
-  assert.equal(pinned.json.selection.predicted.providerId, 'outside', '钉定故意选池外');
-  assert.deepEqual(pinned.json.selection.candidates, ['pa'], '钉定可以选池外,候选池不因此变宽');
-
   mod._state.sessions = new Map();
   const content = await post({ app: 'claude', model: 'm-pa', context: compactContext() });
   assert.equal(content.json.selection.source, 'compact');
@@ -165,7 +154,7 @@ test('selection.candidates 在四个分支都列完整候选池,不因有首选�
   assert.equal(content.json.effective.length, 2);
   assert.deepEqual(content.json.limits.arrays['matched.rule.pool'], { total: 2, shown: 2, omitted: 0 });
 
-  for (const [name, r] of [['strategy', strategy], ['sticky', sticky], ['pinned', pinned], ['compact', content]]) {
+  for (const [name, r] of [['strategy', strategy], ['sticky', sticky], ['compact', content]]) {
     assert.deepEqual(r.json.limits.arrays['selection.candidates'],
       { total: r.json.selection.candidates.length, shown: r.json.selection.candidates.length, omitted: 0 },
       `${name} 分支丢了候选池总数`);
@@ -228,7 +217,7 @@ test('preview API 三种已解析错误按 error.httpStatus 返回,且元数据�
   assert.equal(upstreamHits, 0);
 });
 
-test('preview API 对多渠道登记同一模型明确 409,会话钉定可解歧义', async () => {
+test('preview API 对多渠道登记同一模型明确 409,旧会话与新会话一致', async () => {
   mod._state.store.claude.push(provider('pa2', { models: ['m-pa'] }));
   const ambiguous = await post({ app: 'claude', model: 'm-pa' });
   assert.equal(ambiguous.status, 409, ambiguous.text);
@@ -239,9 +228,8 @@ test('preview API 对多渠道登记同一模型明确 409,会话钉定可解歧
   mod._state.sessions = new Map([['cc:pin-shared', { app: 'claude', providerId: 'pa2', model: 'm-pa',
     pinned: true, lastUsed: Date.now() }]]);
   const pinned = await post({ app: 'claude', model: 'm-pa', context: { session: 'cc:pin-shared' } });
-  assert.equal(pinned.status, 200, pinned.text);
-  assert.equal(pinned.json.selection.source, 'pinned');
-  assert.equal(pinned.json.selection.predicted.providerId, 'pa2');
+  assert.equal(pinned.status, 409);
+  assert.equal(pinned.json.error.code, 'model_ambiguous_error');
   assert.equal(upstreamHits, 0);
 });
 
@@ -284,7 +272,7 @@ test('preview API 保留诊断字段,但凭据与请求正文不回显', async (
   assert.equal(upstreamHits, 0);
 });
 
-test('会话覆盖预览使用相同槽位解析和固定 Key，过期配置保留且不改变状态', async () => {
+test('旧会话配置的预览只使用全局槽位和渠道生效 Key', async () => {
   mod._state.slotMap = { claude: { opus: { provider: 'pa', model: 'global-model' } }, codex: {} };
   const routing = { keys: { outside: 'key' }, slots: { opus: { provider: 'outside', model: 'session-model' } } };
   mod._state.sessions = new Map([['cc:configured', { app: 'claude', lastUsed: 0, routing }]]);
@@ -294,22 +282,22 @@ test('会话覆盖预览使用相同槽位解析和固定 Key，过期配置保�
   assert.equal(r.json.matched.via, 'slot');
   assert.equal(r.json.matched.slot, 'opus');
   assert.equal(r.json.matched.ruleId, 'slot:claude/opus');
-  assert.equal(r.json.selection.predicted.providerId, 'outside');
-  assert.equal(r.json.selection.predicted.model, 'session-model');
-  assert.equal(r.json.selection.key_id, 'key');
-  assert.equal(r.json.selection.key_pinned, true);
+  assert.equal(r.json.selection.predicted.providerId, 'pa');
+  assert.equal(r.json.selection.predicted.model, 'global-model');
+  assert.equal(r.json.selection.key_source, 'provider_active');
+  assert.equal(r.json.selection.key_pinned, false);
   assert.equal(r.text.includes('FAKE-KEY-SECRET'), false);
   assert.equal(JSON.stringify([...mod._state.sessions]), before);
   assert.equal(upstreamHits, 0);
 });
 
-test('会话固定 Key 失效时预览拒绝而非回退默认账号', async () => {
+test('旧会话里被删除的 Key 不影响预览', async () => {
   mod._state.slotMap = { claude: { opus: { provider: 'pa', model: 'global-model' } }, codex: {} };
   mod._state.sessions = new Map([['cc:configured', { app: 'claude', lastUsed: Date.now(),
     routing: { keys: { pa: 'deleted' }, slots: {} } }]]);
   const r = await post({ app: 'claude', model: 'mixr-opus', context: { session: 'cc:configured' } });
-  assert.equal(r.status, 503, r.text);
-  assert.equal(r.json.error.code, 'provider_key_unavailable_error');
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.selection.key_source, 'provider_active');
   assert.equal(upstreamHits, 0);
 });
 
@@ -333,18 +321,13 @@ const pinnedKindCase = (model, sessionKey) => {
   return post({ app: 'codex', model, kind: 'chat/completions', context: { session: sessionKey } });
 };
 
-test('钉定到池外 responses 渠道时不被 chat 过滤挡住,候选池仍只列过滤后的池', async () => {
+test('chat 预览只选择协议兼容的候选渠道', async () => {
   // 命中的唯一登记模型在 chat 渠道上,kind 过滤后池里只剩它;钉定指向池外 responses 渠道。
   const r = await pinnedKindCase('m-pchat', 'cx:pinned-kind');
   assert.equal(r.status, 200, r.text);
-  assert.equal(r.json.selection.source, 'pinned');
-  assert.equal(r.json.selection.predicted.providerId, 'presp');
-  assert.equal(r.json.selection.predicted.model, 'resp-pinned-model', '沿用钉定时绑定的模型');
-  assert.equal(r.json.selection.predicted.wire, 'responses');
-  assert.equal(r.json.selection.deterministic, true);
-  assert.deepEqual(r.json.selection.candidates, ['pchat'], '候选池是 kind 过滤后的池');
-  assert.equal(r.json.selection.candidates.includes('presp'), false, '钉定可以选池外,候选池不因此变宽');
-  assert.equal(r.json.limits.arrays['selection.candidates'].total, 1);
+  assert.equal(r.json.selection.predicted.providerId, 'pchat');
+  assert.equal(r.json.selection.predicted.wire, 'chat');
+  assert.deepEqual(r.json.selection.candidates, ['pchat']);
   assert.equal(upstreamHits, 0);
 });
 

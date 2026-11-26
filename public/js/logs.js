@@ -157,7 +157,9 @@ function renderLogRows() {
   const logs = logsRows, shown = logs.slice(0, logsShown), rest = logs.length - shown.length;
   const html = shown.map(l => {
     const sess = l.session
-      ? `<span class="sess-tag" title="${esc(l.session_kind || '')}">${esc(l.session)}</span>`
+      ? l.app === 'codex' || l.app === 'claude'
+        ? `<button type="button" class="sess-tag" onclick="gotoSessionFromLog(${handlerArg(l.app)},${handlerArg(l.session)},${handlerArg(l.slot || '')})" title="查找这个短 ID 对应的会话" aria-label="查找会话 ${esc(l.session)}">${esc(l.session)}</button>`
+        : `<span class="sess-tag">${esc(l.session)}</span>`
       : '<span class="dim">—</span>';
     const fo = l.failover ? ' <span class="cool" title="首选渠道失败,已转移到当前渠道">已转移</span>' : '';
     const tr = l.wire === 'chat' && (l.kind === 'responses') ? ' <span class="cool" title="responses→chat 协议翻译">协议翻译</span>' : '';
@@ -188,9 +190,12 @@ function renderLogRows() {
   // 5 秒自动刷新内容没变就不重写:整表重写会清掉用户正在选中复制的文字(错误文本、模型名)。
   if (html !== lastLogsHtml) { $('logs-body').innerHTML = html; lastLogsHtml = html; }
 }
-function clearFilters() {
+function resetLogFilters() {
   $('f-app').value = ''; $('f-provider').value = ''; $('f-model').value = ''; $('f-session').value = ''; $('f-status').value = ''; $('f-errclass').value = '';
   $('f-since').value = ''; $('f-until').value = '';
+}
+function clearFilters() {
+  resetLogFilters();
   return loadLogs();
 }
 function restartLogsTimer() { clearInterval(logsTimer); logsTimer = setInterval(() => { if ($('logs-auto').checked && $('f-scope').value !== 'history') { loadLogs(); loadStats(); } }, 5000); }

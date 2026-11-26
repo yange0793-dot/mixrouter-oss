@@ -50,9 +50,9 @@ function bind(h, index, provider, model, key) {
 
 test('Claude 页面显式面板、Codex 隐藏；classic 入口与应用切换接线', async () => {
   assert.match(html, /id="bots-title">Bots 模型/);
-  // 第 2 轮 #16:槽位折叠区在客户端状态之后、渠道库之前(与 Codex 页同序),Bots 面板留在渠道库之后。
+  // 渠道库默认先显示，模型设置包含槽位和 Bots。
   const at = id => html.indexOf(`id="${id}"`);
-  assert.ok(at('liveinfo') < at('slots-details') && at('slots-details') < at('prov-grid') && at('prov-grid') < at('bots-panel'));
+  assert.ok(at('liveinfo') < at('prov-grid') && at('prov-grid') < at('provider-models-pane') && at('provider-models-pane') < at('slots-details') && at('slots-details') < at('bots-panel'));
   assert.match(html, /<script src="\/js\/bots.js"><\/script>/);
   assert.match(html, /href="\/styles\/bots.css"/);
   assert.match(appSource, /function renderProviders\(\) \{[\s\S]*?typeof renderBotsModels === 'function'/);
@@ -68,7 +68,7 @@ test('Claude 页面显式面板、Codex 隐藏；classic 入口与应用切换�
   const switchSource = appSource.slice(appSource.indexOf('function setApp(app)'), appSource.indexOf("document.querySelector('.apptabs')"));
   let renders = 0, loads = 0;
   const stub = { classList: { toggle() {} }, setAttribute() {} };
-  const ctx = vm.createContext({ APPS: { claude: {}, codex: {} }, curApp: 'codex', $: () => stub, syncViewNav() {}, renderSlots() {}, renderProviders() { renders++; }, loadBotsModels(manual) { assert.equal(manual, false); loads++; } });
+  const ctx = vm.createContext({ showProviderPane(pane) { assert.equal(pane, 'library'); }, APPS: { claude: {}, codex: {} }, curApp: 'codex', $: () => stub, syncViewNav() {}, renderSlots() {}, renderProviders() { renders++; }, loadBotsModels(manual) { assert.equal(manual, false); loads++; } });
   vm.runInContext(switchSource + ";setApp('claude')", ctx);
   assert.equal(renders, 1); assert.equal(loads, 1);
 });

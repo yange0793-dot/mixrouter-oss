@@ -136,15 +136,13 @@ test('前缀层的 [1m] 后缀:请求与登记两侧都剥掉再比,大小写不
   }
 });
 
-test('同名歧义可由会话钉定解开;钉到不匹配的渠道仍报不唯一', () => {
+test('旧 pin 参数不改变同名渠道前缀歧义', () => {
   const { resolveRoute } = stubResolver({ claude: [
     P('a1', ['x'], { name: 'AgentRouter' }),
     P('a2', ['x'], { name: 'AgentRouter' }),
   ] });
   const pinned = resolveRoute('agentrouter/x', { pin: 'a2' });
-  assert.equal(pinned.error, undefined);
-  assert.equal(pinned.provider.id, 'a2');
-  assert.equal(pinned.rule.via, 'prefix');
+  assert.equal(pinned.error.type, 'no_route_error');
   const elsewhere = resolveRoute('agentrouter/x', { pin: 'ghost' });
   assert.equal(elsewhere.error.type, 'no_route_error');
   assert.match(elsewhere.error.message, /不存在或不唯一/);
@@ -204,11 +202,7 @@ test('字面模型名被多个渠道登记时仍是 409,不被前缀回退救成
   assert.equal(r.error.type, 'model_ambiguous_error');
   assert.equal(r.error.status, 409);
   assert.deepEqual(r.candidates, ['l1', 'l2']);
-  // 歧义仍按既有 pin 语义解开,不会退到前缀层
-  const pinned = resolveRoute('moonshotai/kimi-k3', { pin: 'l2' });
-  assert.equal(pinned.error, undefined);
-  assert.equal(pinned.provider.id, 'l2');
-  assert.equal(pinned.rule.via, undefined);
+  assert.equal(resolveRoute('moonshotai/kimi-k3', { pin: 'l2' }).error.status, 409);
 });
 
 test('不带斜杠的模型名不受前缀层影响(既有语义保持)', () => {

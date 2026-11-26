@@ -703,19 +703,17 @@ test('Claude 速度档:responses 转换后写 service_tier,日志记实际值,�
   assert.strictEqual(lastRequestLog().service_tier, undefined);
 });
 
-test('Claude 速度档不串模型/渠道:DeepSeek、同组另一个无档位渠道与原生 anthropic 都不带 service_tier', async t => {
+test('Claude 速度档不串渠道:同组另一个 responses 渠道与原生 anthropic 都不带 service_tier', async t => {
   const base = mod._state.store.claude.find(p => p.id === 'p1');
   const other = { ...structuredClone(base), id: 'p2', name: 'other', claude_speed_mode: undefined };
   delete other.claude_speed_mode;
   const native = { ...structuredClone(base), id: 'p3', name: 'native', models: ['claude-native'],
     claude_speed_mode: 'fast' };
   delete native.wire_api; // 原生 Anthropic 上游:没有 service_tier 这个概念
-  const deepseek = { ...structuredClone(base), id: 'p4', name: 'deepseek', models: ['deepseek-v4.1-flash'],
-    claude_speed_mode: 'fast' };
-  mod._state.store.claude.push(other, native, deepseek);
+  mod._state.store.claude.push(other, native);
   const prevSlots = structuredClone(mod._state.slotMap);
   t.after(() => {
-    mod._state.store.claude = mod._state.store.claude.filter(p => !['p2', 'p3', 'p4'].includes(p.id));
+    mod._state.store.claude = mod._state.store.claude.filter(p => p.id !== 'p2' && p.id !== 'p3');
     mod._state.slotMap = prevSlots;
   });
   const body = { model: 'mixr-main', max_tokens: 64, messages: [{ role: 'user', content: 'hi' }] };
@@ -744,17 +742,6 @@ test('Claude 速度档不串模型/渠道:DeepSeek、同组另一个无档位渠
   seen = up.requests[before];
   assert.strictEqual(seen.url, '/v1/messages');
   assert.strictEqual(Object.hasOwn(seen.body, 'service_tier'), false, '原生 anthropic 上游没有 service_tier');
-
-  // DeepSeek 渠道不认识 GPT 的 service_tier:即使存量里有档位也不得写进出站请求,
-  // 日志也不能记成"发过一个上游没见过的档"。
-  mod._state.slotMap = { claude: { main: { provider: 'p4', model: 'deepseek-v4.1-flash' } }, codex: {} };
-  before = up.requests.length;
-  r = await rawRequest(proxyPort, 'POST', '/v1/messages', { body });
-  assert.strictEqual(r.status, 200, r.text);
-  seen = up.requests[before];
-  assert.strictEqual(seen.url, '/v1/responses');
-  assert.strictEqual(Object.hasOwn(seen.body, 'service_tier'), false, 'DeepSeek 上游不能收到 GPT 速度档');
-  assert.strictEqual(lastRequestLog().service_tier, undefined);
 });
 
 test('Claude 速度档 failover:第二渠道没有档位时出站与终态日志都不留旧 tier', async t => {

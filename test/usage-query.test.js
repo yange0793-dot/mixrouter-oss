@@ -15,6 +15,18 @@ const rows = [
 const summary = records => createUsageSummary({ memoryEntries: () => records || rows, now: () => now });
 const query = { range: 'today', dashboard: '1' };
 
+test('native Gemini cache is a subset of input while converted and normalized input is already exclusive', async () => {
+  for (const record of [
+    { app: 'gemini', wire: 'gemini', in: 11 },
+    { app: 'claude', wire: 'gemini', in: 7 },
+    { app: 'gemini', wire: 'gemini', in: 7, usage_normalized: true },
+  ]) {
+    const result = await summary([{ ...rows[0], ...record, out: 3, cache_read: 4 }]).summarize(query);
+    assert.equal(result.totals.tokens_in, 7);
+    assert.equal(result.totals.tokens_total, 14);
+  }
+});
+
 test('搜索在分页前匹配模型、别名、渠道、请求 ID 与会话；全部统计一致', async () => {
   for (const [search, expected] of [['model-a', 2], ['MIXR-MAIN', 1], ['primary', 2], ['provider-two', 2], ['REQ-ALPHA', 1], ['session-one', 2]]) {
     const result = await summary().summarize({ ...query, search, limit: 1 });

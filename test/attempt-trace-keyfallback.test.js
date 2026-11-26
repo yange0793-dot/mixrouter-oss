@@ -271,30 +271,7 @@ test('未开启 key_fallback:行为逐字不变(401 一次都不重试)', async 
   await useKey('off', 'a', true);   // 还原开关
 });
 
-test('钉死的 Key 不换号:会话点名 pinned-a 时即使 401 也不自动切换', async () => {
-  await useKey('pinned');
-  perKey.clear(); seen.length = 0;
-  // ① 先发一次**成功**的请求,让这条会话出现在会话表里(会话键是按内容算的,
-  //    所以后面用同一段 prompt 就还是同一条会话)。
-  assert.strictEqual((await ask('m-ok-pinned', 'session-pinned')).status, 200);
-  const sessions = JSON.parse((await ui('GET', '/api/sessions')).text).sessions;
-  const mine = sessions.find(x => String(x.key || '').length);
-  assert.ok(mine, '先要有一条会话记录,才能给它配 Key');
 
-  // ② 把这条会话的 Key 钉到 pinned-a(与「会话」页保存 Key 是同一条写入路径)
-  // 写入是乐观锁:先读当前 revision,再带着它保存(与控制台保存同一套语义)。
-  const current = JSON.parse((await ui('GET', `/api/sessions/${encodeURIComponent(mine.key)}/routing`)).text);
-  const put = await ui('PUT', `/api/sessions/${encodeURIComponent(mine.key)}/routing`,
-    { routing: { keys: { [providerIdOf('pinned')]: 'pinned-a' } }, expected_revision: current.revision });
-  assert.strictEqual(put.status, 200, `钉定会话 Key 失败: ${put.text}`);
-
-  // ③ 现在让 pinned-a 401:钉死就必须如实失败,不静默换成 pinned-b
-  perKey.clear(); seen.length = 0;
-  perKey.set(PAIRS.pinned[0], 401);
-  const r = await ask('m-401-pinned', 'session-pinned');
-  assert.strictEqual(r.status, 401, `钉定的账号失败就失败,不静默换号(实际 ${r.status}: ${r.text.slice(0, 160)})`);
-  assert.deepStrictEqual(seen.map(s => s.key), [PAIRS.pinned[0]], '钉定账号不得被换掉');
-});
 
 test('粘性按完整会话键:一条会话换到的账号不会漏给另一条会话', async () => {
   await useKey('server500');

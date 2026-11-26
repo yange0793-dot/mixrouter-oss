@@ -117,6 +117,9 @@ npm run upgrade -- --version vX.Y.Z --download --apply --yes   # 显式执行
 Claude 主模型和子代理的编辑入口在渠道库下方「模型槽位配置」,展开后配置与应用。
 Codex 渠道编辑框可保存「Codex 直连」或「Mixrouter 路由」接入方式。
 保存渠道只更新渠道库;点击渠道上的「应用直连」或「应用路由」才写入客户端配置。
+同一个上游要在 Claude 与 Codex 两组使用时,点渠道卡片上的同步按钮即可复制到另一组:
+地址、Key 清单、模型、备注与出站代理一起过去,`/v1` 按目标端习惯增删;目标组已有同址
+渠道时就地更新,不重复创建,并保留那边的启用状态、槽位分配与接入方式。
 直连时 Codex 自己请求上游,Mixrouter 只管理配置;路由模式由 Mixrouter 转发请求。
 直连时主模型和 reviewer 审查模型可独立选择真实模型名,也可填写自定义模型名;
 reviewer 可设为跟随主模型。保存主模型后会同步到同一渠道、仍沿用原默认模型的活动主会话,
@@ -154,7 +157,7 @@ Codex 页的「自动压缩阈值」可填 token 数、`250k` 或 `0.5m`,确认�
 | `api_key` | Claude 组可后补 | 含换行或控制字符会被拒(400) |
 | `models` | 否 | 模型名数组;Claude 组第一项是主模型,支持 `[1M]` 后缀;Codex 组是可选的登记候选列表 |
 | `model` | **Codex 组必填** | Codex 渠道默认模型名,独立于候选列表与槽位落点,不填直接 400 |
-| `wire_api` | 否 | Claude 组:`anthropic` / `responses` / `chat`;Codex 组:`responses` / `chat` |
+| `wire_api` | 否 | Claude 组:`anthropic` / `responses` / `chat` / `gemini`;Codex 组:`responses` / `chat` |
 | `codex_mode` | 否 | 仅 Codex:`direct` 客户端直连 / `router` 本地路由;未设置时 Responses 默认直连,Chat 默认路由 |
 | `ua` | 否 | 渠道级 User-Agent,压过客户端自己的 UA |
 | `direct` | 否 | `true` = Mixrouter 请求该渠道时绕过出站代理;与 Codex 客户端直连是两个独立设置 |
@@ -183,6 +186,8 @@ Codex 页的「自动压缩阈值」可填 token 数、`250k` 或 `0.5m`,确认�
 - 模型只挂在 Codex/Responses 型通道上(网关不提供 `/v1/messages`)→ Claude 组渠道标
   `responses`,代理在自己进程内翻译 Anthropic ↔ Responses。
 - 网关只开 `/v1/chat/completions`(GLM 一类)→ 标 `chat`。
+- Gemini 原生 GenerateContent 网关 → 在 Claude 组标 `gemini`,使用路由模式后,
+  `claude --model <已登记的 Gemini 模型名>` 即可调用;工具调用与响应由本机转换。
 - Codex 组:绝大多数网关是 `responses`(原样转发);只有 `/v1/chat/completions` 的网关才标 `chat`。
 
 配错的表现是 `wire_api_mismatch_error`,不会静默降级。
@@ -198,7 +203,7 @@ Codex 的「路由器检测」和模型测活由 Mixrouter 发起。对于只接
 
 想让一把 Key 失效时**自动换到同渠道的另一把**,在「渠道与 Key」页渠道网格下方的
 「多 Key 自动备用」面板里按渠道开启(`key_fallback`,默认关闭)。它只影响这一条请求用哪把 Key,
-不改 `active_key`、不改模型、不删 Key;会话固定 Key 与压缩专用 Key 永不换号。
+不改 `active_key`、不改模型、不删 Key;压缩专用 Key 永不换号。
 语义见[路由与会话](routing-and-sessions.md)§5。
 
 ---
@@ -209,7 +214,7 @@ Codex 的「路由器检测」和模型测活由 Mixrouter 发起。对于只接
 (完整定义见 [`routing-and-sessions.md`](routing-and-sessions.md)§1):
 
 1. 已知压缩请求 → 「压缩设置」里的渠道/模型/Key;
-2. 模型名精确等于 `mixr-<槽名>` → 该槽位(含会话槽位覆盖与槽位后备池);
+2. 模型名精确等于 `mixr-<槽名>` → 该槽位(含槽位后备池);
 3. 模型名与某个**已登记**模型名相同(忽略大小写、去掉末尾 `[1M]`),且**恰好一个**
    启用且有效的渠道登记了它 → 该渠道。
 
@@ -227,7 +232,7 @@ Codex 的「路由器检测」和模型测活由 Mixrouter 发起。对于只接
 | 现象 | 原因 | 处置 |
 | --- | --- | --- |
 | `no_route_error` | 模型名没有精确登记,或槽位绑定的渠道已删除 | 去渠道库登记该模型,或修好槽位 |
-| `model_ambiguous_error`(HTTP 409) | 多个启用且有效的渠道登记了同一模型名 | 改用槽位别名指定目标、停用/删除多余登记,或把本对话钉定到其中一个 |
+| `model_ambiguous_error`(HTTP 409) | 多个启用且有效的渠道登记了同一模型名 | 改用槽位别名指定目标、停用/删除多余登记,或使用 `渠道ID/模型名` |
 | `provider_disabled_error` | 命中的渠道被停用 | 在渠道卡片上重新启用 |
 
 旧版 `routes.json` 的 `match` / `when` / `priority` / `rules` / `default` 字段**不再执行**,
@@ -248,7 +253,7 @@ Codex 的「路由器检测」和模型测活由 Mixrouter 发起。对于只接
   `.claude/settings.local.json` 三层,项目层要填项目绝对路径,取值 `100k`–`1M` 或 `auto`。
   字段含义、阈值与生效边界与之前完全一致。
 
-> 会话身份、槽位与后备池、会话覆盖、压缩判据的细节见 [`routing-and-sessions.md`](routing-and-sessions.md)。
+> 会话身份、槽位与后备池、压缩判据的细节见 [`routing-and-sessions.md`](routing-and-sessions.md)。
 
 ---
 

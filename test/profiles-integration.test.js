@@ -97,13 +97,7 @@ test('真实 API 保存/预览/应用，选中组完整恢复，现有配置及�
   assert.equal(stale.status, 409);
 });
 
-test('方案切换保留会话槽位覆盖；Codex 方案不回写客户端配置', async () => {
-  const routingPath = '/api/sessions/' + encodeURIComponent('cc:profile-inflight-fixture') + '/routing';
-  const routing = await api('GET', routingPath);
-  assert.equal(routing.status, 200);
-  const override = { keys: {}, slots: { main: { provider: 'pb', model: 'model-b' } } };
-  const configured = await api('PUT', routingPath, { expected_revision: routing.json.revision, routing: override });
-  assert.equal(configured.status, 200, JSON.stringify(configured.json));
+test('已有会话跟随方案切换；Codex 方案不回写客户端配置', async () => {
   mod._state.slotMap = { ...mod._state.slotMap, claude: { main: { provider: 'pb', model: 'model-b' } } };
   const saved = (await api('GET', '/api/profiles')).json;
   const preview = (await api('POST', `/api/profiles/${saved.profiles[0].id}/preview`, {})).json;
@@ -112,10 +106,9 @@ test('方案切换保留会话槽位覆盖；Codex 方案不回写客户端配�
   });
   assert.equal(applied.status, 200);
   assert.deepEqual(mod._state.slotMap.claude, scoped.claude);
-  assert.deepEqual((await api('GET', routingPath)).json.routing, override);
   const next = await req(proxy, 'POST', '/v1/messages', { model: 'mixr-main', max_tokens: 16,
-    messages: [{ role: 'user', content: 'session override stays' }] });
-  assert.equal(next.json.model, 'model-b', '会话覆盖优先于方案切换后的全局槽位');
+    messages: [{ role: 'user', content: 'follow global profile' }] });
+  assert.equal(next.json.model, 'model-a', '已有会话按新方案的全局槽位转发');
 
   const codexBefore = structuredClone(mod._state.slotMap.codex);
   const create = await api('POST', '/api/profiles', { name: 'Codex fixture', apps: ['codex'], expected_revision: saved.revision });

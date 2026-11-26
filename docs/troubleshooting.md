@@ -48,6 +48,29 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8788/
 
 ---
 
+## Codex 直连正常,经本机路由却返回空正文 502
+
+如果 Codex 报 `502 Bad Gateway: Unknown error`，响应只有 `Connection: close`、
+`Content-Length: 0`，而 Mixrouter 日志没有对应请求，先检查客户端到本机的连接。
+这类 502 可能来自系统代理，请求尚未到达 Mixrouter。
+
+macOS 上可用 `scutil --proxy` 检查当前代理，再查看代理客户端日志是否出现
+`127.0.0.1:8787` / `127.0.0.1:8788 using GLOBAL`。LLG 的绕过列表曾将多个地址
+拼成一条分号字符串；即使修正为独立条目，原生 Codex 也可能没有采用系统绕过规则。
+通过进程环境显式排除本机地址可以修复这条路径：
+
+```sh
+export NO_PROXY="${NO_PROXY:+$NO_PROXY,}${no_proxy:+$no_proxy,}localhost,127.0.0.1,::1"
+export no_proxy="$NO_PROXY"
+codex
+```
+
+将本机绕过保存在统一客户端启动入口，覆盖普通启动、resume、exec 和子进程。
+它不依赖渠道名，也不改变远端渠道原有的代理出口。已启动进程需重新启动才能继承环境。
+
+切换渠道还应核对 `[memories]` 中的模型。跟随原主模型的审核与记忆模型会随切换更新；
+独立指定的模型保留，直连渠道未登记的记忆模型会显示在 Codex 配置警告中。
+
 ## Azure 资源绑定错误
 
 看到 `The requested item was created under a different Azure OpenAI resource` 时,不是本机
@@ -82,9 +105,9 @@ AgentRouter 明确端点上的特定 HTTP 400 `Upstream rejected the request as 
 | 错误码 | 常见原因 | 怎么查 |
 | --- | --- | --- |
 | `no_route_error` | 模型名没有任何渠道精确登记;或命中的槽位/渠道已删除(503) | `./mixctl explain <claude\|codex> <模型>`;错误文案会指出是缺登记还是失效引用 |
-| `model_ambiguous_error` | 多个启用且有效的渠道登记了同一模型名,且这个对话没有钉定在其中一条上(409) | 错误文案列出候选渠道;改用槽位别名、停用/删除多余登记,或把本对话钉定到其中一个 |
+| `model_ambiguous_error` | 多个启用且有效的渠道登记了同一模型名(409) | 错误文案列出候选渠道;改用槽位别名、停用/删除多余登记,或使用 `渠道ID/模型名` |
 | `provider_disabled_error` | 命中的渠道被停用(`enabled: false`) | `./mixctl ls`,渠道名后带 `(停用)` |
-| `provider_key_unavailable_error` | 覆盖 / 压缩设置点名的 Key 被删、停用、重复或为空 | 控制台「渠道与 Key」页看失效 Key;`./mixctl sessions config <完整会话键>` |
+| `provider_key_unavailable_error` | 压缩专用 Key 或自动备用使用的账号已失效 | 核对「渠道与 Key」及「压缩设置」中的账号 |
 | `wire_api_mismatch_error` | 命中的全是 `responses` 渠道,而客户端说的是 chat(或反过来) | `./mixctl ls` 看每个渠道的 `(responses)` / `(chat)` |
 
 路由准备阶段的拒绝会在返回错误前同步写入脱敏请求日志:`attempts: 0`、`provider`、
@@ -114,9 +137,9 @@ Codex 的 `no_route_error` 日志 `err` 以固定诊断开头:
 
 - **模型名没有任何渠道登记** → `no_route_error`。在渠道的模型列表里补上准确模型名,或给它绑一个槽位别名;
 - **多个启用且有效的渠道登记了同一模型名** → `model_ambiguous_error`(HTTP 409),不会替你挑一个。
-  若本对话已**手动钉定**在其中一个候选渠道上,则按钉定落点、不报歧义;否则改用槽位别名指定唯一目标,
+  用 `渠道ID/模型名` 或槽位别名指定唯一目标,
   或停用/删除多余的登记;
-- **槽位或渠道已删除** → `no_route_error`,槽位规则、会话槽位覆盖或槽位后备池指向了不存在的渠道,
+- **槽位或渠道已删除** → `no_route_error`,槽位或槽位后备池指向了不存在的渠道,
   错误文案会指出是哪个槽位/哪条引用。到控制台重新选择槽位目标。
 
 旧 `routes.json` 里的 `rules` / `default` 即使还写着已删除的渠道,也**不再产生任何 503**:
@@ -128,7 +151,7 @@ Codex 的 `no_route_error` 日志 `err` 以固定诊断开头:
 ./mixctl ls        # [停用] 标记;渠道列表里没有它 = 已被删除
 ```
 
-停用只在控制台勾回 `enabled` 即可。删除会让引用它的槽位、槽位后备池与会话覆盖变成失效引用——上一条。
+停用只在控制台勾回 `enabled` 即可。删除会让引用它的槽位与后备池变成失效引用——上一条。
 
 ---
 
@@ -137,7 +160,7 @@ Codex 的 `no_route_error` 日志 `err` 以固定诊断开头:
 **症状**:某渠道短时间内所有请求都失败,或"主渠道明明好好的却不用它",或一次请求迟迟不返回。
 
 ```bash
-./mixctl sessions      # 查看会话路由
+./mixctl sessions      # 查看会话活动
 curl -s http://127.0.0.1:8788/api/health | python3 -m json.tool
 ```
 
@@ -152,13 +175,6 @@ curl -s http://127.0.0.1:8788/api/health | python3 -m json.tool
   每次重试前等待 `MIXR_RETRY_DELAY_MS`(默认 1000 毫秒)。渠道集中故障时,请求会按这个节奏
   重试到上限才失败;调小等待能更快拿到失败结果,调大则给上游更多恢复时间。
 - **端到端总预算优先**:`MIXR_TOTAL_DEADLINE_MS` 用尽后不再重试,即使次数没用完。
-
-**手动改绑**:控制台改绑 / `pin` 指定会话使用的渠道,无需清除冷却。
-
-如果怀疑是临时故障把**手动钉定**废掉了,看会话记录:钉定值应当保住,`actual` 记录真实新落点。
-当前实现的判据是"记录是钉定的就直接不许自动落点回写",所以渠道恢复后下一条会回到钉定的渠道;
-若行为不是这样,先把 `./mixctl sessions config <完整会话键>` 的输出与 `/api/logs` 里的
-`sticky` / `slot` 字段一起留证。
 
 ---
 
@@ -178,10 +194,12 @@ curl -sS -o /dev/null -w '%{http_code}\n' -x http://127.0.0.1:7890 https://<上�
 
 **"浏览器能上"不算数**:VPN 的系统代理模式下,只有主动读 macOS 代理设置的程序(浏览器)
 才走 VPN。mixrouter 的每条出站都显式传自己的 agent(`lib/upstream-proxy.js` 的
-`transportAgent`),系统代理对它无效;`NODE_USE_ENV_PROXY=1` 配 `https_proxy` 也一样——
+`transportAgent`),默认不读系统代理;`NODE_USE_ENV_PROXY=1` 配 `https_proxy` 也一样——
 实测不传 agent 时 200,显式传 agent 时握手失败,而 mixrouter 恰恰每条都传。两者是两条不同的路。
+例外是渠道显式写 `proxy_url: "system"`:每次出站前读 macOS 当前代理(10 秒缓存),
+VPN 开关与端口变化自动适应,读取失败回直连。
 
-处置:给这个渠道补 `proxy_url`,只改它的出口:
+处置:给这个渠道补 `proxy_url`,只改它的出口(`"system"` 表示跟随系统代理):
 
 ```bash
 curl -sS -X PUT http://127.0.0.1:8788/api/providers/<渠道ID> \
@@ -217,12 +235,9 @@ curl -sS -X PUT http://127.0.0.1:8788/api/providers/<渠道ID> \
 - **老式单 Key 渠道加第二把时把原 Key 挤掉**:渠道一旦有 `keys` 清单,弹窗顶栏那个单行 API Key
   就**不再参与保存**,清单是唯一真相。加第二把时留空的「账号1」会按原 Key 解析——若发现原账号
   没了,检查是不是把清单整体替换成了一行新的。
-- **会话覆盖 / 压缩固定 Key 点名的那把不可用**:这是**有意的硬失败**,不会降级到渠道当前 Key。
-  用 `./mixctl sessions config <完整会话键>` 看覆盖,`set-key … --inherit` 摘掉,或 `reset … --yes`
-  清空重配。压缩专用的固定 Key 在控制台左侧「压缩设置」里重选。
+- **压缩专用 Key 失效**会返回 `provider_key_unavailable_error`。在控制台「压缩设置」中重选账号。
 
 **Key 明文不在日志里**:日志只有 `key_id` / `key_source`;控制台只拿得到掩码(`key_masked`)。
-命令行 `sessions` 子命令也**不接受 Key 明文**(argv 会进 shell 历史与 `ps` 输出)。
 
 ---
 
@@ -234,7 +249,7 @@ curl -sS -X PUT http://127.0.0.1:8788/api/providers/<渠道ID> \
 
 ```bash
 ./mixctl sessions                       # 每行:分组 / 短 id / 渠道 / 请求数 / 对话标签
-                                        # 末尾另附**完整会话键**逐条列出(带覆盖的标 *)
+                                        # 末尾另附**完整会话键**逐条列出
 ./mixctl logs --session <会话> --limit 50
 ./mixctl logs --slot none --limit 50    # 未命中槽的请求
 ```
@@ -249,17 +264,11 @@ curl -sS -X PUT http://127.0.0.1:8788/api/providers/<渠道ID> \
 - **客户端没带会话头**(自定义客户端、中间有别的代理剥了头)→ 退到内容指纹 `fp:` / `cxf:`。
   此时"同内容即同对话";内容变了就是新对话,看起来就是"粘性丢了"。日志里的 `session_kind`
   会告诉你走的是哪一档。
-- **手动改绑压过自动落点**:被钉定的对话不会被固定顺序重新分配。`./mixctl sessions` 里带 `★钉定` 的就是它。
 - **会话过期**:空闲 `MIXR_SESSION_TTL_MIN`(默认 720 分钟 = 12 小时)后自动过期,下一条请求按固定选择顺序
   重新解析。粘性异常先看是不是超过了 12 小时。
 - **已知压缩请求不参与会话粘性**:它只代表"这一条请求"走压缩目标,不代表对话换了渠道。
   所以看到某一条请求落点不同,不一定是 bug——查那条请求的日志里的 `sticky` 字段。
-- **槽位请求不改对话绑定**:槽位(如 `mixr-haiku` 的标题生成)按槽位表直落,**不会**把对话重新绑到
-  槽位渠道。这是有意的:否则下一条主模型请求会跟着跑偏。反过来,被手动改绑过的对话也不会把槽位
-  请求拽到被钉定的渠道上。
-
-**低可信身份不能新建覆盖**:`fp:` / `cxf:` / `anon` 这类身份 `PUT /api/sessions/:key/routing`
-返回 400——内容指纹不足以当作稳定的配置对象。要配覆盖得先让客户端带上真实的会话 id。
+- **槽位请求**使用全局槽位及其后备渠道。普通请求仍按其模型选择渠道。
 
 ---
 
@@ -617,10 +626,10 @@ curl -s http://127.0.0.1:8788/api/keys/health | python3 -m json.tool
 - **开关默认关闭**,且按渠道单独开启。渠道只有 1 把可用 Key 时**选号结果与关闭时相同**,
   但仍会记录失败并在 `/api/keys/health` 里显示最近失败;不因 `Retry-After` 添加等待。
 - **控制台切换生效 Key 不会迁移已在粘性中的会话**:它们继续用上次成功那把,直到那把失败
-  (或粘性记录被容量上限淘汰)才重新按"生效 Key 优先"挑选。想立刻换号,用会话覆盖里的固定 Key。
+  (或粘性记录被容量上限淘汰)才重新按"生效 Key 优先"挑选。
   本请求全部 Key 已失败时不添加等待,使用本会话原本那把(标记 `all_failed`),模块本身不会
   拒绝普通请求。
-- **固定 Key 永不换**:会话级固定 Key、压缩专用 Key 属于显式配置,失败时直接报错,
+- **固定 Key 永不换**:压缩专用 Key 属于显式配置,失败时直接报错,
   不会自动换号。看到"明明有备用 Key 却没用",先确认这条请求是不是固定了 Key。
 - **5xx 与网络错误不换号**:它们与账号无关,不会禁用渠道或 Key。只有 401/402(账号级)
   与 403/404/429(模型级)会归因到 Key,完整表格见

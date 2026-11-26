@@ -52,3 +52,12 @@ test('malformed persisted configuration fails startup without replacing user dat
     /providers.json.*JSON/);
   assert.equal(fs.readFileSync(file, 'utf8'), original);
 });
+
+test('unreadable session bindings cannot be silently replaced by an empty map on shutdown', t => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'mixr-broken-sessions-'));
+  t.after(() => fs.rmSync(data, { recursive: true, force: true }));
+  const file = path.join(data, 'sessions.json'), bytes = '{"bindings":';
+  fs.writeFileSync(file, bytes);
+  assert.throws(() => createApplication({ root: data, version: 'test', home: data, env: { MIXR_DATA_DIR: data } }), /sessions.json.*JSON/);
+  assert.equal(fs.readFileSync(file, 'utf8'), bytes);
+});

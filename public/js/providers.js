@@ -4,7 +4,7 @@ function routerBase(app = curApp) {
   return app === 'claude' ? (r.claude_base || r.url || '') : (r.codex_base || r.url || '');
 }
 const connectionExpanded = {};
-let savingClaudeSpeed = false;
+const savingSpeed = new Set();
 // 已保存的接入偏好优先;旧渠道沿用实际接入方式,新 Responses 渠道默认直连。
 function codexProviderMode(provider) {
   if (provider?.wire_api === 'chat') return 'router';
@@ -66,7 +66,6 @@ function liveLine() {
   const directName = isCodex ? codexDirectProviderName(lv) : (lv?.match === true ? selected?.name || lv?.provider || '自定义上游' : lv?.provider || '自定义上游（配置未匹配）');
   const model = slot?.model || lv?.model || '未配置';
   const reasoning = isCodex ? String(lv?.model_reasoning_effort || '').trim() : '';
-  const fast = isCodex && ['fast', 'priority'].includes(lv?.service_tier) ? 'Fast' : '';
   // 两个客户端共用同一块「当前配置」摘要,口径一致(liveFacts 一处判定),
   // 接入细节默认收起、按客户端记住展开状态。
   // 详情里仍是那两张模式卡与配置行,离线时 liveFacts 会把它们降级成「待确认」,不冒充已写入。
@@ -74,40 +73,51 @@ function liveLine() {
     <div class="config-mode"><dt>接入方式</dt><dd><span class="mode-pill ${modeTone}">${modeLabel}</span></dd><small>${esc(lv?.wire_api || '')}</small></div>
     <div><dt>当前渠道</dt><dd title="${esc(configuredName)}">${esc(configuredName)}</dd><small>${esc(stateLabel)}</small></div>
     <div><dt>默认模型</dt><dd class="mono" title="${esc(model)}">${esc(model)}</dd>${slot ? `<small>槽位 ${esc(lv.model)}</small>` : ''}</div>
-    ${isCodex ? `<div><dt>推理强度</dt><dd>${esc(reasoning || '客户端默认')}</dd>${fast ? `<small><span class="badge on">${esc(fast)}</span></small>` : ''}</div>` : ''}
+    ${isCodex ? `<div><dt>推理强度</dt><dd>${esc(reasoning || '客户端默认')}</dd></div>` : ''}
     </dl><details class="connection-details"${connectionExpanded[curApp] ? ' open' : ''} ontoggle="connectionExpanded['${curApp}']=this.open"><summary>连接配置</summary><div class="mode-grid">
     <article class="mode-card ${direct ? 'selected' : ''}"><div class="top"><h2>${isCodex ? 'Codex 直连' : '直连渠道'}</h2>${modeBadge(direct)}</div><p>${direct ? esc(directName) : '客户端直接请求上游，不经过本地路由'}</p><p class="mono">${esc(direct && lv?.base_url ? lv.base_url : '从下方渠道卡片选择接入')}</p></article>
     <article class="mode-card ${inRouter ? 'selected' : ''}"><div class="top"><h2>${isCodex ? 'Mixrouter 路由' : '路由模式'}</h2>${modeBadge(inRouter)}</div><p>经本地代理按精确槽位与已登记模型分发，按会话保持渠道粘性</p><p class="mono">${esc(inRouter ? lv.base_url || routerBase() : routerBase() || '等待后端提供路由地址')}</p></article>
     </div><p class="config-line">${esc(APPS[curApp].cfg)} · ${stateLabel}${lv?.wire_api ? ' · 协议 ' + esc(lv.wire_api) : ''}${lv?.model ? ' · 配置模型 ' + esc(lv.model) : ''}${isCodex ? ' · 实际渠道 ' + esc(configuredName) : cur ? ' · 库内选中 ' + esc(cur === (state.router?.id || '@router') ? '路由模式' : selected?.name || cur) : ''}</p>
     <p class="integration-note">切换会写入客户端配置，原文件自动备份。${curApp === 'claude' ? 'Claude Code 需重启会话生效。' : '首次接入或切换直连需重新打开 Codex；路由槽位调整从下一次请求生效。'}</p></details>`;
 }
-// Claude 的 responses/chat 渠道把请求翻译后再发给上游,速度档就是翻译后请求的默认上游
-// service_tier。存在 provider.claude_speed_mode 里;原生 Anthropic 渠道没有这一档。
-// 能力边界与 lib/claude-speed.js 同口径,按档位分别判定:
-//   Fast      = GPT-5.6 Sol、GPT-6.2 Astra/Sol、GPT-6 Astra、GPT-6.1 Sol;
-//   Ultrafast = GPT-6.2 Astra/Sol、GPT-6 Astra、GPT-6.1 Sol(GPT-5.6 Sol 仅 Fast)。
-// DeepSeek/GLM/Qwen 等兼容网关不认识这个字段,不渲染速度按钮。
-const CLAUDE_SPEED_MODELS = {
-  fast: new Set(['gpt-5.6-sol', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6-astra', 'gpt-6.1-sol']),
-  ultrafast: new Set(['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6-astra', 'gpt-6.1-sol']),
-};
-const CLAUDE_SPEED_LABELS = { fast: 'Fast', ultrafast: 'Ultra Fast' };
-const claudeSpeedModel = (model, tier) => !!CLAUDE_SPEED_MODELS[tier] && CLAUDE_SPEED_MODELS[tier].has(
-  String(model || '').trim().replace(/\[[^\]]*\]\s*$/, '').toLowerCase());
-const providerClaudeSpeedTier = (provider, tier) =>
-  [provider?.model, ...(provider?.models || [])].some(model => claudeSpeedModel(model, tier));
-const providerClaudeSpeedModes = provider => Object.keys(CLAUDE_SPEED_MODELS)
-  .filter(tier => providerClaudeSpeedTier(provider, tier));
-const providerClaudeSpeedMode = provider => {
-  const mode = provider?.claude_speed_mode;
-  return (mode === 'fast' || mode === 'ultrafast') && providerClaudeSpeedTier(provider, mode) ? mode : '';
-};
+// 渠道 ID 是速度偏好的边界，同名模型和其他卡片互不影响。
+const providerSpeedMode = speedTiers => Array.isArray(speedTiers) && speedTiers.includes('ultrafast') ? 'ultrafast'
+  : Array.isArray(speedTiers) && speedTiers.includes('fast') ? 'fast' : '';
+// Claude 的 responses/chat 渠道把请求翻译后再发给上游,速度档就是翻译后请求的默认上游 service_tier。
+// 存在 provider.claude_speed_mode 里;原生 Anthropic 渠道没有这一档,不渲染这两个按钮。
+const providerClaudeSpeedMode = provider => provider?.claude_speed_mode === 'ultrafast' ? 'ultrafast'
+  : provider?.claude_speed_mode === 'fast' ? 'fast' : '';
+async function declareProviderSpeed(id, tier) {
+  const prov = (state?.providers?.codex || []).find(item => item.id === id);
+  if (!online || !prov || savingSpeed.has(id)) return;
+  const mode = providerSpeedMode(prov.speed_tiers) === tier ? '' : tier;
+  savingSpeed.add(id);
+  renderProviders();
+  try {
+    const result = await api('/api/providers/' + encodeURIComponent(id) + '/speed', { method: 'POST',
+      body: JSON.stringify({ mode }) });
+    const card = state.providers.codex.find(item => item.id === id);
+    if (card) {
+      if (result.declared.length) card.speed_tiers = result.declared;
+      else delete card.speed_tiers;
+    }
+    const label = result.mode === 'ultrafast' ? 'Ultra Fast' : result.mode === 'fast' ? 'Fast' : '标准';
+    toastWithBackupWarnings(`${prov.name}：${label}。${result.restart_required ? '重新打开 Codex 后用于直连。' : ''}`, result);
+  } catch (e) {
+    toast(`${prov.name} 的速度档未保存：${e.message}`, 'err');
+  } finally {
+    savingSpeed.delete(id);
+    renderProviders();
+  }
+}
+// Claude 的 responses/chat 渠道:同样的黄/紫闪电,设置的是翻译后请求的默认上游 service_tier。
+// 只是默认请求参数,上游是否接受该档由实际请求决定;下一次请求直接生效,不需要重启。
 async function declareClaudeProviderSpeed(id, tier) {
-  if (!online || savingClaudeSpeed) return;
+  if (!online || savingSpeed.has(id)) return;
   const prov = (state?.providers?.claude || []).find(item => item.id === id);
   if (!prov) return;
   const mode = providerClaudeSpeedMode(prov) === tier ? '' : tier;
-  savingClaudeSpeed = true;
+  savingSpeed.add(id);
   renderProviders();
   try {
     const result = await api('/api/providers/' + encodeURIComponent(id) + '/claude-speed', { method: 'POST',
@@ -115,14 +125,14 @@ async function declareClaudeProviderSpeed(id, tier) {
     const saved = result?.speed_mode === 'fast' || result?.speed_mode === 'ultrafast' ? result.speed_mode : '';
     if (saved) prov.claude_speed_mode = saved;
     else delete prov.claude_speed_mode;
-    const label = CLAUDE_SPEED_LABELS[tier] || tier;
+    const label = tier === 'ultrafast' ? 'Ultra Fast' : 'Fast';
     toastWithBackupWarnings(saved
-      ? `${label} 已设为翻译后 GPT 请求的默认上游速度档；下一次请求按此发送，需上游支持该档，可能产生更高费用。`
-      : `${label} 已关闭；翻译后的 GPT 请求不再设置该默认速度档。`, result);
+      ? `${label} 已设为翻译后 Claude 请求的默认上游速度档；下一次请求按此发送，需上游支持该档，可能产生更高费用。`
+      : `${label} 已关闭；翻译后的 Claude 请求不再设置该默认速度档。`, result);
   } catch (e) {
     toast('速度档未保存：' + e.message, 'err');
   } finally {
-    savingClaudeSpeed = false;
+    savingSpeed.delete(id);
     renderProviders();
   }
 }
@@ -133,6 +143,7 @@ function providerLayoutStore() {
   try { return window.localStorage || null; } catch { return null; }
 }
 let providerLayout = 'list';
+let renderedProviderRows = '';
 {
   const store = providerLayoutStore();
   if (store) {
@@ -157,28 +168,37 @@ function setProviderLayout(layout) {
   if (store) { try { store.setItem(PROVIDER_LAYOUT_KEY, providerLayout); } catch { /* 写失败不影响本次切换 */ } }
   applyProviderLayout();
 }
+function captureProviderViewport() {
+  const element = document.scrollingElement;
+  return element ? { element, top: element.scrollTop } : null;
+}
+function restoreProviderViewport(viewport) {
+  if (viewport && viewport.element.scrollTop !== viewport.top) viewport.element.scrollTop = viewport.top;
+}
 applyProviderLayout();   // 首帧就把记住的布局落到 #prov-grid,别等第一次进渠道页
-// 头像色相按渠道 id 定死(改名不变色):FNV-1a 再混一次位,相邻 id 也能落到相隔较远的色相上。
-function providerHue(id) {
-  let h = 2166136261;
-  for (const ch of String(id || '')) h = Math.imul(h ^ ch.codePointAt(0), 16777619);
-  h = Math.imul(h ^ (h >>> 15), 2246822507);
-  return ((h ^ (h >>> 13)) >>> 0) % 36 * 10;
+// 仅切换可见面板，模型草稿和渠道筛选留在原控件里。
+function showProviderPane(pane) {
+  for (const name of ['library', 'models']) {
+    $('provider-' + name + '-pane').hidden = name !== pane;
+    $('provider-show-' + name).setAttribute('aria-pressed', String(name === pane));
+  }
+  if (pane === 'models' && curApp === 'claude') $('slots-details').open = true;
 }
 function renderProviders() {
+  const grid = $('prov-grid'), group = providerGroup(), sameGroup = grid.dataset.providerGroup === group;
+  const viewport = view === 'providers' && !activeDialog && sameGroup ? captureProviderViewport() : null;
   document.body.dataset.client = curApp;
   if (typeof renderBotsModels === 'function') renderBotsModels();
   // 标题对所有客户端同一口径;大小写眉标与副标题由外壳按设计处理,这里不再按客户端藏。
   const title = $('providers-title'); if (title) title.textContent = '渠道与 Key';
   applyProviderLayout();
-  const group = providerGroup();
   const isCodexGroup = group === 'codex';
   const actualCodexMode = isCodexGroup ? codexConnectionMode() : '';
   document.body.dataset.codexMode = actualCodexMode;
   $('btn-router').textContent = '路由模式';
   $('btn-router').disabled = !online || !state;
   if (!state) {
-    if (!online && document.body.dataset.connection === 'offline') $('liveinfo').innerHTML = '<div class="empty"><b>无法读取客户端配置</b>请检查本地 Mixrouter 服务；连接恢复后会自动刷新。</div>';
+    if (!online && document.body.dataset.connection === 'offline') $('liveinfo').innerHTML = '<div class="empty"><b>渠道未加载</b>请检查本地 Mixrouter 服务；连接恢复后会自动刷新。</div>';
     return;
   }
   const ps = providers(group), query = $('provider-search').value.trim().toLowerCase(), filter = $('provider-filter').value;
@@ -189,13 +209,17 @@ function renderProviders() {
   const referenced = new Set(facts.inRouter ? slots.map(s => s.provider).filter(Boolean) : []);
   const rank = p => p.id === mainProvider ? 0 : referenced.has(p.id) ? 1 : p.enabled ? 2 : 3;
   // 只排显示副本,不改渠道库顺序;被槽位引用优先不等于客户端已经使用该槽。
-  const shown = ps.filter(p => (!query || [p.name, p.base_url, p.model, ...(p.models || []), ...Object.values(p.slots || {})].join(' ').toLowerCase().includes(query)) && (filter === 'all' || (filter === 'enabled' ? p.enabled : !p.enabled)))
+  const shown = ps.filter(p => {
+    if (filter === 'enabled' && !p.enabled || filter === 'disabled' && p.enabled) return false;
+    if (filter === 'slots' && !slots.some(s => s.provider === p.id || s.pool?.some(m => (m.provider || m) === p.id))) return false;
+    return !query || [p.name, p.base_url, p.model, ...(p.models || []), ...Object.values(p.slots || {})].join(' ').toLowerCase().includes(query);
+  })
     .sort((a, b) => rank(a) - rank(b));
   $('channel-heading').textContent = `${APPS[curApp].label} 渠道库`;
   $('channel-count').textContent = `显示 ${shown.length} / ${ps.length} 个渠道 · ${ps.filter(p => p.enabled).length} 个已启用`;
   $('prov-empty').hidden = shown.length > 0;
   $('empty-title').textContent = ps.length ? '没有匹配的渠道' : `${GROUPS[group]} 还没有渠道`;
-  $('empty-hint').textContent = ps.length ? '尝试其他名称、URL 或模型，或清除启用状态筛选。' : '新建一个渠道，填写上游地址与模型后即可配置直连或路由。';
+  $('empty-hint').textContent = ps.length ? '尝试其他名称、URL 或模型，或清除筛选。' : '新建一个渠道，填写上游地址与模型后即可配置直连或路由。';
   $('empty-action').textContent = ps.length ? '清除筛选' : '＋ 新建渠道';
   $('empty-action').onclick = ps.length ? () => { $('provider-search').value = ''; $('provider-filter').value = 'all'; renderProviders(); $('provider-search').focus(); } : () => openProvider();
   const liveHtml = liveLine();
@@ -266,9 +290,9 @@ function renderProviders() {
     }
     if (probeMismatch) pline += '<div class="probeline note">上游只接受 Codex 官方客户端；模型测活由 Mixrouter 发起，来源不匹配不代表 Codex 直连不可用。此项未验证客户端直连。</div>';
     const models = group === 'claude' ? (p.models || []) : [p.model].filter(Boolean);
-    const wire = group === 'claude' ? (p.wire_api === 'responses' ? 'responses（转换）' : p.wire_api === 'chat' ? 'chat（转换）' : 'anthropic') : p.wire_api || 'responses';
+    const wire = group === 'claude' ? (['responses', 'chat', 'gemini'].includes(p.wire_api) ? `${p.wire_api}（转换）` : 'anthropic') : p.wire_api || 'responses';
     // Claude 的 responses/chat 渠道不能直接写入客户端;Codex 的 Chat 渠道不能直连,但仍可应用路由。
-    const convOnly = group === 'claude' && (p.wire_api === 'responses' || p.wire_api === 'chat');
+    const convOnly = group === 'claude' && ['responses', 'chat', 'gemini'].includes(p.wire_api);
     const codexDirectOff = isCodexGroup && p.wire_api === 'chat';
     const arg = handlerArg(p.id), locked = !online || convOnly;
     // 失效(停用)的 Key:卡片上先给数量,展开的多 Key 清单里能逐把看出来是哪几把。
@@ -298,34 +322,39 @@ function renderProviders() {
     // 账号只露 label / 掩码,明文 Key 从不进入卡片(停用的 Key 也一样)。
     // 账号数紧跟在同一个下拉后面,不让它自己换行成第二处信息。
     const account = keys.length
-      ? `<select class="keypick" data-provider="${esc(p.id)}" data-action="key" aria-label="${esc(p.name)} 当前账号" onchange="setActiveKey(${arg},this.value)">${keys.map(k => `<option value="${esc(k.id)}" ${k.id === p.active_key ? 'selected' : ''}>${esc(k.label)} · ${esc(k.key_masked)}${k.enabled === false ? ' · 已停用' : ''}</option>`).join('')}</select><span class="muted keycount">${keys.length} 个账号${deadKeys.length ? ' · ' + deadKeys.length + ' 把已停用' : ''}</span>`
+      ? `<select class="keypick" data-provider="${esc(p.id)}" data-action="key" aria-label="${esc(p.name)} 当前账号" onchange="setActiveKey(${arg},this.value,this)">${keys.map(k => `<option value="${esc(k.id)}"${k.enabled === false ? ' disabled' : ''}${k.id === p.active_key ? ' selected' : ''}>${esc(k.label)} · ${esc(k.key_masked)}${k.enabled === false ? ' · 已停用' : ''}</option>`).join('')}</select><span class="muted keycount">${keys.length} 个账号${deadKeys.length ? ' · ' + deadKeys.length + ' 把已停用' : ''}</span>`
       : `<span class="key-masked">${esc(p.key_masked || '未配置')}</span>`;
     // Claude 的这个按钮只做一件事:把该渠道的地址/Key/模型写进 Claude 配置(switchClaude),
     // 路由模式下等于退出路由,mixr- 槽位别名一并清掉。文案按这个真实效果写。
     const claudeInRouter = !isCodexGroup && !!lv?.router;
     const switchLabel = claudeInRouter ? '改为直连' : isCur ? '重新写入' : '直连此渠道';
-    const switchTitle = convOnly ? '该渠道只挂 Codex 型通道，直连不可用：请用上方「路由模式」'
+    const switchTitle = convOnly ? '该渠道需要协议转换：请用上方「路由模式」'
       : claudeInRouter ? '把此渠道写入 Claude 配置并退出路由模式（清掉 mixr- 槽位别名），原文件自动备份'
       : isCur ? '把此渠道重新写入 Claude 配置，原文件自动备份'
       : '把此渠道写入 Claude 配置（直连），原文件自动备份';
-    // 手动速度档:黄闪电=Fast、紫闪电=Ultra Fast,只出现在 Claude 的 responses/chat 转换渠道,
-    // 且按档位分别校验:渠道要登记过官方支持该档的 GPT 模型才显示对应按钮。
-    // 设置的是翻译后请求的默认上游 service_tier,下一次请求直接生效、无需重启;
-    // 这只是默认请求参数,上游是否支持该档由实际请求决定。
-    const claudeSpeedModes = !isCodexGroup && convOnly ? providerClaudeSpeedModes(p) : [];
-    const speedMode = providerClaudeSpeedMode(p);
-    const speedLocked = !online || savingClaudeSpeed;
-    const speedControl = claudeSpeedModes.length ? `<span class="provider-speed-actions" role="group" aria-label="翻译渠道速度档">${claudeSpeedModes.map(tier => {
-      const label = CLAUDE_SPEED_LABELS[tier];
-      return `<button type="button" class="small provider-icon-action provider-speed-action ${tier}" id="provider-speed-${esc(p.id)}-${tier}" data-action="speed-${tier}" data-provider="${esc(p.id)}" aria-pressed="${speedMode === tier}" onclick="declareClaudeProviderSpeed(${arg},'${tier}')" ${speedLocked ? 'disabled' : ''} title="${speedMode === tier ? `点击关闭 ${label}：当前为翻译后的 GPT 请求设置默认上游 service_tier=${tier}；需上游支持该档，可能产生更高费用` : `点击开启 ${label}：为翻译后的 GPT 请求设置默认上游 service_tier=${tier}；下一次请求按此发送，需上游支持该档，可能产生更高费用。再次点击关闭`}" aria-label="${speedMode === tier ? `关闭 ${label}：当前设置翻译后 GPT 请求的默认上游 service_tier=${tier}；需上游支持该档，可能产生更高费用` : `开启 ${label}：设置翻译后 GPT 请求的默认上游 service_tier=${tier}；需上游支持该档，可能产生更高费用`}"><span class="icon" aria-hidden="true"><svg viewBox="0 0 20 20" fill="currentColor"><path d="M11 1 3 11h5l-1 8 8-10h-5z"/></svg></span><span class="sr-only">${speedMode === tier ? `关闭 ${label}` : `开启 ${label}`}</span></button>`;
-    }).join('')}</span>` : '';
+    const claudeSpeed = !isCodexGroup && convOnly && p.wire_api !== 'gemini';
+    const speedMode = isCodexGroup ? providerSpeedMode(p.speed_tiers) : claudeSpeed ? providerClaudeSpeedMode(p) : '';
+    const speedLocked = !online || savingSpeed.has(p.id);
+    const speedControl = isCodexGroup ? `<span class="provider-speed-actions" role="group" aria-label="${esc(p.name)} 的速度档">${[
+      ['fast', 'Fast'], ['ultrafast', 'Ultra Fast'],
+    ].map(([tier, label]) => `<button type="button" class="small provider-icon-action provider-speed-action ${tier}" id="provider-speed-${esc(p.id)}-${tier}" data-action="speed-${tier}" data-provider="${esc(p.id)}" aria-pressed="${speedMode === tier}" onclick="declareProviderSpeed(${arg},'${tier}')" ${speedLocked ? 'disabled' : ''} title="${esc(p.name)}：${speedMode === tier ? `关闭 ${label}，恢复标准速度` : `开启 ${label}`}（仅此渠道）" aria-label="${speedMode === tier ? `关闭 ${label}` : `开启 ${label}`}"><span class="icon" aria-hidden="true"><svg viewBox="0 0 20 20" fill="currentColor"><path d="M11 1 3 11h5l-1 8 8-10h-5z"/></svg></span><span class="sr-only">${speedMode === tier ? `关闭 ${label}` : `开启 ${label}`}</span></button>`).join('')}</span>`
+      : claudeSpeed ? `<span class="provider-speed-actions" role="group" aria-label="翻译渠道速度档">${[
+        ['fast', 'Fast'], ['ultrafast', 'Ultra Fast'],
+      ].map(([tier, label]) => `<button type="button" class="small provider-icon-action provider-speed-action ${tier}" id="provider-speed-${esc(p.id)}-${tier}" data-action="speed-${tier}" data-provider="${esc(p.id)}" aria-pressed="${speedMode === tier}" onclick="declareClaudeProviderSpeed(${arg},'${tier}')" ${speedLocked ? 'disabled' : ''} title="${speedMode === tier ? `点击关闭 ${label}：当前为翻译后的 Claude 请求设置默认上游 service_tier=${tier}；需上游支持该档，可能产生更高费用` : `点击开启 ${label}：为翻译后的 Claude 请求设置默认上游 service_tier=${tier}；下一次请求按此发送，需上游支持该档，可能产生更高费用。再次点击关闭`}" aria-label="${speedMode === tier ? `关闭 ${label}：当前设置翻译后 Claude 请求的默认上游 service_tier=${tier}；需上游支持该档，可能产生更高费用` : `开启 ${label}：设置翻译后 Claude 请求的默认上游 service_tier=${tier}；需上游支持该档，可能产生更高费用`}"><span class="icon" aria-hidden="true"><svg viewBox="0 0 20 20" fill="currentColor"><path d="M11 1 3 11h5l-1 8 8-10h-5z"/></svg></span><span class="sr-only">${speedMode === tier ? `关闭 ${label}` : `开启 ${label}`}</span></button>`).join('')}</span>` : '';
     // Codex 两种接入动作始终可见,不受保存偏好影响;当前状态只改变样式与说明。
     // 只能走路由的 Claude 渠道仍用说明标签,不摆一个禁用的主按钮。
     const switchControl = isCodexGroup
       ? `<span class="provider-connect-actions"><button class="small ${activeRouter ? 'cur' : actualCodexMode === 'router' ? '' : 'primary'}" data-action="switch-router" data-provider="${esc(p.id)}" onclick="switchProvider(${arg},'router')" ${!online ? 'disabled' : ''} title="${activeRouter ? '当前通过此渠道使用路由；再次写入路由配置，原文件自动备份' : '经 Mixrouter 路由使用此渠道，原文件自动备份'}">应用路由</button><button class="small ${verified ? 'cur' : actualCodexMode === 'router' ? '' : 'primary'}" data-action="switch-direct" data-provider="${esc(p.id)}" onclick="switchProvider(${arg},'direct')" ${!online || codexDirectOff ? 'disabled' : ''} title="${codexDirectOff ? 'Chat 渠道不能写入 Codex 直连；请用「应用路由」' : verified ? '当前直连此渠道；再次写入直连配置，原文件自动备份' : 'Codex 直接连接此渠道，不经过 Mixrouter，原文件自动备份'}">应用直连</button></span>`
       : convOnly ? `<span class="tag route-only-tag" title="${switchTitle}">仅路由可用</span>`
       : `<button class="small ${verified ? 'cur' : claudeInRouter ? '' : 'primary'}" data-action="switch" data-provider="${esc(p.id)}" onclick="switchProvider(${arg})" ${locked ? 'disabled' : ''} title="${switchTitle}">${switchLabel}</button>`;
-    return `<article class="card ${p.enabled ? '' : 'off'} ${verified || activeRouter || routedMain ? 'cur' : ''} ${isCur && !verified && !activeRouter ? 'sel' : ''}" data-provider="${esc(p.id)}" style="--avatar-h:${providerHue(p.id)}">
+    // 跨组同步:把这条渠道复制到另一组(Claude ↔ Codex)。同一台上游常在两处各填一遍,
+    // 点一下就带着地址、Key、模型、备注过去;同址渠道已存在时就地更新,不重复创建。
+    const syncApp = isCodexGroup ? 'claude' : 'codex';
+    const syncBlocked = !isCodexGroup && !(p.models || []).length;
+    const syncTitle = syncBlocked ? '该渠道没有登记模型名；先在编辑里补一个再同步到 Codex'
+      : `同步到 ${APPS[syncApp].label}：复制地址、Key、模型与备注；同址渠道已存在时更新它`;
+    const syncControl = `<button class="small provider-icon-action" data-action="sync" data-provider="${esc(p.id)}" onclick="syncProvider(${arg})" ${!online || syncBlocked ? 'disabled' : ''} title="${syncTitle}" aria-label="同步到 ${APPS[syncApp].label}"><span class="icon" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h11l-3-3M16 13H5l3 3"/></svg></span><span class="provider-action-text">同步到 ${APPS[syncApp].label}</span></button>`;
+    return `<article class="card ${p.enabled ? '' : 'off'} ${verified || activeRouter || routedMain ? 'cur' : ''} ${isCur && !verified && !activeRouter ? 'sel' : ''}" data-provider="${esc(p.id)}">
       <header class="top provider-identity">
         <span class="provider-avatar" aria-hidden="true">${esc(avatar)}</span>
         <div class="provider-info"><h3 class="name" title="${esc(p.name)}">${esc(p.name)}</h3><div class="provider-status">${statusBadges}</div></div>
@@ -338,28 +367,43 @@ function renderProviders() {
       </div>
       <div class="provider-meta mono keyrow"><span class="key-label">Key</span>${account}${tline}${pline}</div>
       <div class="foot provider-actions">${speedControl}${switchControl}
-        <button class="small provider-icon-action" data-action="test" data-provider="${esc(p.id)}" onclick="testProvider(${arg})" ${!online || t?.wait ? 'disabled' : ''} title="${testLabel}：由 Mixrouter 发起一次真实请求" aria-label="${testLabel}"><span class="icon" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m7 4 9 6-9 6z"/></svg></span><span class="sr-only">${testLabel}</span></button>
-        <button class="small provider-icon-action" data-action="probe" data-provider="${esc(p.id)}" onclick="probeModels(${arg})" ${!online || mp?.wait ? 'disabled' : ''} title="${isCodexGroup ? '路由器测活' : '测活'}：对每个模型各发一次真实请求，会消耗额度" aria-label="${isCodexGroup ? '路由器测活' : '测活'}"><span class="icon" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10h4l2-5 4 10 2-5h4"/></svg></span><span class="sr-only">${isCodexGroup ? '路由器测活' : '测活'}</span></button>
-        <button class="small provider-icon-action" data-action="edit" data-provider="${esc(p.id)}" onclick="openProvider(${arg})" title="编辑渠道" aria-label="编辑"><span class="icon" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m12 4 4 4M4 12l9-9 4 4-9 9-5 1z"/></svg></span><span class="sr-only">编辑</span></button>
-        <button class="small provider-icon-action" data-action="toggle" data-provider="${esc(p.id)}" onclick="toggleProvider(${arg})" ${!online ? 'disabled' : ''} title="${p.enabled ? '停用' : '启用'}渠道；不撤销客户端直连配置" aria-label="${p.enabled ? '停用' : '启用'}"><span class="icon" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.5v7M5.5 5a7 7 0 1 0 9 0"/></svg></span><span class="sr-only">${p.enabled ? '停用' : '启用'}</span></button>
-        <button class="small danger provider-icon-action" data-action="delete" data-provider="${esc(p.id)}" onclick="delProvider(${arg})" ${!online ? 'disabled' : ''} title="删除渠道" aria-label="删除"><span class="icon" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h14M7 5V3h6v2M5 5l1 12h8l1-12M8 8v6M12 8v6"/></svg></span><span class="sr-only">删除</span></button>
+        <button class="small provider-icon-action provider-edit-action" data-action="edit" data-provider="${esc(p.id)}" onclick="openProvider(${arg})" title="编辑渠道" aria-label="编辑"><span class="icon" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m12 4 4 4M4 12l9-9 4 4-9 9-5 1z"/></svg></span><span class="provider-action-text">编辑</span></button>
+        <details class="provider-more" data-provider="${esc(p.id)}">
+          <summary data-provider="${esc(p.id)}" data-action="more" aria-label="更多渠道操作">更多</summary>
+          <div class="provider-more-actions">${syncControl}
+            <button class="small provider-icon-action" data-action="test" data-provider="${esc(p.id)}" onclick="testProvider(${arg})" ${!online || t?.wait ? 'disabled' : ''} title="${testLabel}：由 Mixrouter 发起一次真实请求" aria-label="${testLabel}"><span class="icon" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m7 4 9 6-9 6z"/></svg></span><span class="provider-action-text">${testLabel}</span><span class="sr-only">${testLabel}</span></button>
+            <button class="small provider-icon-action" data-action="probe" data-provider="${esc(p.id)}" onclick="probeModels(${arg})" ${!online || mp?.wait ? 'disabled' : ''} title="${isCodexGroup ? '路由器测活' : '测活'}：对每个模型各发一次真实请求，会消耗额度" aria-label="${isCodexGroup ? '路由器测活' : '测活'}"><span class="icon" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10h4l2-5 4 10 2-5h4"/></svg></span><span class="provider-action-text">${isCodexGroup ? '路由器测活' : '测活'}</span></button>
+            <button class="small provider-icon-action" data-action="toggle" data-provider="${esc(p.id)}" onclick="toggleProvider(${arg})" ${!online ? 'disabled' : ''} title="${p.enabled ? '停用' : '启用'}渠道；不撤销客户端直连配置" aria-label="${p.enabled ? '停用' : '启用'}"><span class="icon" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.5v7M5.5 5a7 7 0 1 0 9 0"/></svg></span><span class="provider-action-text">${p.enabled ? '停用' : '启用'}</span></button>
+            <button class="small danger provider-icon-action" data-action="delete" data-provider="${esc(p.id)}" onclick="delProvider(${arg})" ${!online ? 'disabled' : ''} title="删除渠道" aria-label="删除"><span class="icon" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h14M7 5V3h6v2M5 5l1 12h8l1-12M8 8v6M12 8v6"/></svg></span><span class="provider-action-text">删除</span></button>
+          </div>
+        </details>
       </div></article>`;
   }).join('');
-  // 轮询只更新状态,但不能在用户正操作卡片时拆 DOM:下拉展开时重建会把菜单关掉,焦点恢复也救不回来。
-  // 焦点在卡片内的输入/下拉上就等失焦后的下一次刷新再重绘;按钮没有展开态,照旧重建并恢复焦点。
-  const grid = $('prov-grid');
-  if (grid.innerHTML !== html) {
-    if (activeDialog) return;
-    const activeEl = document.activeElement;
-    if (grid.contains(activeEl) && ['INPUT', 'SELECT', 'TEXTAREA'].includes(activeEl.tagName)) return;
-    const focus = grid.contains(activeEl) ? { ...activeEl.dataset } : null;
-    grid.innerHTML = html;
-    if (focus) {
-      const restored = [...grid.querySelectorAll('button,select')].find(b => b.dataset.provider === focus.provider && b.dataset.action === focus.action);
-      // 删除后原按钮随卡片一起没了:别把焦点丢给 body,交给仍然存在的「新建渠道」。
-      if (restored) restored.focus();
-      else $('new-provider')?.focus();
-    }
+  // 比对上次生成的标记，而不是 innerHTML：展开「更多」只改 DOM，不触发轮询重绘。
+  if (activeDialog || (sameGroup && renderedProviderRows === html)) return;
+  const activeEl = document.activeElement;
+  const focused = grid.contains(activeEl);
+  // 原生账号下拉一旦被拆掉就会关闭；有焦点时延后同组刷新，切换客户端则不能继续显示旧渠道。
+  if (sameGroup && focused && activeEl.tagName === 'SELECT') return;
+  const openRows = sameGroup ? new Set(Array.from(grid.querySelectorAll('details.provider-more[open]'), row => row.dataset.provider)) : new Set();
+  grid.innerHTML = renderedProviderRows = html;
+  grid.dataset.providerGroup = group;
+  if (openRows.size) {
+    for (const row of grid.querySelectorAll('details.provider-more')) row.open = openRows.has(row.dataset.provider);
+  }
+  // Restore only the render-time displacement. Nothing async is restored later, so scroll the user
+  // changes while a request is pending is never overwritten; navigation/sort changes outside the list stay intentional.
+  restoreProviderViewport(viewport);
+  if (focused) {
+    const focusedDisclosure = activeEl.closest?.('details.provider-more');
+    const focusAction = activeEl.dataset.action || (focusedDisclosure ? 'more' : '');
+    const actions = sameGroup ? [...grid.querySelectorAll('button[data-action], summary[data-action]')]
+      .filter(control => control.dataset.provider === activeEl.dataset.provider && !control.disabled) : [];
+    const restored = actions.find(control => control.dataset.action === focusAction)
+      || actions.find(control => control.dataset.action === 'more');
+    // 操作等待期间禁用的按钮回到本行「更多」，已移除的渠道回到新建入口。
+    const create = $('new-provider');
+    (restored || (create.disabled ? $('provider-search') : create)).focus({ preventScroll: true });
   }
 }
 function openProvider(id) {
@@ -389,7 +433,7 @@ function openProvider(id) {
   modelCandidates = [...new Set(providers(editingGroup).flatMap(p => [...(isCodex ? [p.model] : []), ...(p.models || [])]).filter(Boolean))].sort();
   modelDraft = (editing?.models || (isCodex && editing?.model ? [editing.model] : [])).map(m => ({ value: m, editing: false }));
   renderModelDraft();
-  $('m-wire-claude').value = editing?.wire_api === 'responses' ? 'responses' : editing?.wire_api === 'chat' ? 'chat' : 'anthropic';
+  $('m-wire-claude').value = ['responses', 'chat', 'gemini'].includes(editing?.wire_api) ? editing.wire_api : 'anthropic';
   $('m-note').value = editing?.note || ''; $('m-enabled').checked = editing ? !!editing.enabled : true;
   $('m-direct').checked = !!editing?.direct;
   // 出站代理默认留空:这台机器多数上游直连就是 200,只有被掐断的渠道才需要单独出境;
@@ -419,15 +463,20 @@ $('m-codex-mode-router')?.addEventListener('change', syncCodexModeDraft);
 function closeModal() { if (savingProvider) return toast('正在保存，请稍候'); hideDialog(); $('m-key').value = ''; keyDraft = []; modelDraft = []; resetModelDiscovery(); }
 
 // 多 Key(同渠道多账号):弹窗里维护清单,卡片下拉里切当前生效那把
+function reconcileActiveKeySelect(select, id) {
+  const provider = providers().find(p => p.id === id);
+  if (select?.isConnected && provider) select.value = provider.active_key || '';
+}
 function renderKeyDraft() {
   // 有多 Key 清单时单行 API Key 不参与保存(见 saveProvider),整行藏起来,免得摆一个无效字段;
-  // 清单删空后退回单 Key,这一行再出来。
+  // 清单删空后显示单 Key 输入；未填写替代值时，保存会移除全部凭据。
   const multi = keyDraft.length > 0, keyInput = $('m-key');
   keyInput.hidden = multi;
   const keyLabel = keyInput.labels?.[0] || document.querySelector?.('label[for="m-key"]');
   if (keyLabel) keyLabel.hidden = multi;
   $('m-key-hint').textContent = !editing ? ''
     : multi ? '（多 Key 渠道请在下方清单里改，这里不参与保存）'
+    : editing.keys?.length ? '（留空将删除全部已保存 Key）'
     : '（留空保持不变，当前 ' + (editing.key_masked || '未配置') + '）';
   $('m-keys').innerHTML = keyDraft.length ? keyDraft.map((k, i) => `<div class="rc-line">
     <label class="field" style="flex:1">名称<input type="text" value="${esc(k.label)}" oninput="keyDraft[${i}].label=this.value" placeholder="账号${i + 1}" autocomplete="off"></label>
@@ -438,10 +487,16 @@ function renderKeyDraft() {
 }
 function addKeyDraft() { keyDraft.push({ id: '', label: '', key: '', masked: '' }); renderKeyDraft(); }
 function removeKeyDraft(i) { keyDraft.splice(i, 1); invalidateDiscovery('Key 清单已改动，请重新获取模型列表'); renderKeyDraft(); }
-async function setActiveKey(id, keyId) {
-  if (!online) return toast('控制台离线，未保存切换', 'err');
+async function setActiveKey(id, keyId, select = document.activeElement) {
+  const reconcile = () => reconcileActiveKeySelect(select, id);
+  if (!online) { reconcile(); return toast('控制台离线，未保存切换', 'err'); }
+  const provider = providers().find(p => p.id === id);
+  if (!provider?.keys?.some(key => key.id === keyId && key.enabled !== false)) { reconcile(); return; }
+  const previousKey = provider.active_key;
+  provider.active_key = keyId;
   try {
     const res = await api('/api/providers/' + encodeURIComponent(id), { method: 'PUT', body: JSON.stringify({ active_key: keyId }) });
+    provider.active_key = keyId;
     // 直连模式下客户端读的是已写进磁盘的 Key:Codex 要点「应用直连」,Claude 要点「直连此渠道」
     // 重新写 ~/.claude/settings.json;只有路由模式才会在下一发请求立刻用上新 Key。
     const claudeDirect = curApp === 'claude' && !state?.live?.claude?.router;
@@ -451,7 +506,10 @@ async function setActiveKey(id, keyId) {
         ? '渠道账号已保存；点击「直连此渠道」会把新 Key 写入 Claude Code'
         : '已切换生效 Key；槽位按渠道走，立刻跟着用新 Key', res);
     await refresh();
-  } catch (e) { toast('切换失败：' + e.message, 'err'); await refresh(); }
+  } catch (e) {
+    provider.active_key = previousKey;
+    toast('切换失败：' + e.message, 'err'); await refresh();
+  } finally { reconcile(); }
 }
 // 模型列表草稿:一行一个模型,和「多 Key」同一套行式编辑。每行是下拉(本组渠道登记过的模型名),
 // 要写没登记的就选「自定义模型…」把这一行切成输入框——不用 datalist,它在字段已有值时只弹匹配的那一项
@@ -746,6 +804,17 @@ async function toggleProvider(id) {
   if (!await askConfirm(p.enabled ? '停用共享渠道' : '启用共享渠道', `「${p.name}」属于 ${GROUPS[app]} 渠道库；修改会影响该组路由及复用此渠道的客户端。停用不会撤销已写入客户端的直连配置。`, p.enabled ? '停用' : '启用')) return;
   try { const res = await api('/api/providers/' + encodeURIComponent(id), { method: 'PUT', body: JSON.stringify({ app, enabled: !p.enabled }) }); toastWithBackupWarnings('渠道状态已更新', res); await refresh(); }
   catch (e) { toast('更新失败：' + e.message, 'err'); }
+}
+async function syncProvider(id) {
+  const app = providerGroup(), p = providers().find(x => x.id === id);
+  if (!p || !canConnect(app)) return;
+  const toApp = app === 'claude' ? 'codex' : 'claude';
+  try {
+    const res = await api('/api/providers/' + encodeURIComponent(id) + '/sync', { method: 'POST' });
+    const updated = res?.action === 'updated';
+    toastWithBackupWarnings(`${updated ? '已更新' : '已同步'} ${APPS[toApp].label} 渠道「${res?.name || p.name}」${updated ? '；同址渠道已存在，连接信息已覆盖' : ''}`, res);
+    await refresh();
+  } catch (e) { toast('同步失败：' + e.message, 'err'); }
 }
 async function delProvider(id) {
   const p = providers().find(x => x.id === id);

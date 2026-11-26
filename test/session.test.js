@@ -174,7 +174,7 @@ test('普通旧规则和默认回退不能把未登记模型送到其它渠道',
   assert.equal(mock.requests.length, 0);
 });
 
-test('会话列表、显式钉定解开同名模型歧义、解除后恢复明确失败', async () => {
+test('同名模型使用明确前缀，已有会话可查看和删除', async () => {
   const key = 'cc:api-sess-1';
   // 先打一条唯一模型的请求,让会话在列表里有一条真实记录(歧义请求本身不建档)
   assert.equal((await call('api-sess-1')).status, 200);
@@ -187,25 +187,16 @@ test('会话列表、显式钉定解开同名模型歧义、解除后恢复明�
   assert.equal(ambiguous.status, 409, ambiguous.text);
   assert.equal(ambiguous.body.error.type, 'model_ambiguous_error');
   assert.equal(mock.requests.length, before, '歧义不得擅自选一家渠道');
-  const pinned = await api('POST', `/api/sessions/${encodeURIComponent(key)}/pin`, { provider: 'pc' });
-  assert.equal(pinned.status, 200, pinned.text);
-  const resolved = await call('api-sess-1', 'dual-model');
-  assert.equal(resolved.status, 200, resolved.text);
-  assert.equal(mock.requests.at(-1).headers['x-api-key'], 'sk-c', '显式钉定解开歧义');
-  assert.equal((await api('POST', `/api/sessions/${encodeURIComponent(key)}/pin`, { provider: 'ghost' })).status, 404);
-  assert.equal((await api('POST', `/api/sessions/${encodeURIComponent(key)}/pin`, { provider: '' })).body.session.pinned, false);
-  const again = await call('api-sess-1', 'dual-model');
-  assert.equal(again.status, 409, '解除钉定后歧义重新明确失败');
+  assert.equal((await call('api-sess-1', 'pc/dual-model')).status, 200);
+  assert.equal(mock.requests.at(-1).headers['x-api-key'], 'sk-c');
   assert.equal((await api('DELETE', `/api/sessions/${encodeURIComponent(key)}`)).status, 200);
   assert.ok(!(await api('GET', '/api/sessions')).body.sessions.some(s => s.key === key));
   assert.equal((await api('DELETE', `/api/sessions/${encodeURIComponent(key)}`)).status, 404);
 });
 
-test('停用渠道拒绝新增钉定,槽位绑定的停用目标明确报错', async () => {
+test('槽位绑定的停用目标明确报错', async () => {
   await call('disabled-pin');
   _state.store.claude.find(p => p.id === 'pa').enabled = false;
-  const pin = await api('POST', '/api/sessions/cc%3Adisabled-pin/pin', { provider: 'pa' });
-  assert.equal(pin.status, 400); assert.match(pin.body.error, /停用/);
   slot('pa');
   const response = await call('disabled-slot', 'mixr-main');
   assert.equal(response.status, 503);
@@ -244,7 +235,7 @@ test('清空会话写盘失败时内存与磁盘全部保留', async () => {
   const before = JSON.stringify(onDisk()), unblock = blockSessionsWrite();
   let response;
   try { response = await api('DELETE', '/api/sessions'); } finally { unblock(); }
-  assert.equal(response.status, 500, response.text); assert.match(response.text, /写入会话绑定失败/);
+  assert.equal(response.status, 500, response.text); assert.match(response.text, /写入会话记录失败/);
   assert.equal(_state.sessions.size, 2); assert.equal(JSON.stringify(onDisk()), before);
 });
 
@@ -257,14 +248,7 @@ test('解绑会话写盘失败时不能先从内存删除', async () => {
   assert.equal(JSON.stringify(onDisk()), before);
 });
 
-test('钉定写盘失败整体回滚,不留下假成功配置', async () => {
-  seedSessions({ keep: { app: 'claude', providerId: 'pa', pinned: false, lastUsed: Date.now() } });
-  const before = JSON.stringify(onDisk()), unblock = blockSessionsWrite();
-  let response;
-  try { response = await api('POST', '/api/sessions/keep/pin', { provider: 'pb' }); } finally { unblock(); }
-  assert.equal(response.status, 500); assert.equal(_state.sessions.get('keep').providerId, 'pa');
-  assert.equal(_state.sessions.get('keep').pinned, false); assert.equal(JSON.stringify(onDisk()), before);
-});
+
 
 test('删除成功响应发出时磁盘已同步,不依赖后台去抖', async () => {
   seedSessions({ gone: { app: 'claude', providerId: 'pa', lastUsed: Date.now() } });

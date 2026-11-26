@@ -1,19 +1,31 @@
-/* Providers page (view-providers): client state, provider library, provider dialog.
-   Owned by the providers page. Shared tokens come from base.css; do not redefine them here.
-   Load order: base.css → this file, so same-specificity rules here win.
+/* Provider-page layout and dialog. Shared tokens and primitives live in base.css. */
 
-   Layout intent: live connection facts occupy one status card, followed by merged slot
-   destinations and the channel library. Rows lead with channel identity and models;
-   address and account details stay quiet, and secondary actions become icon tools. */
-
-/* ---- 1. First screen ------------------------------------------------------- */
-/* The sidebar already lists the three clients. Keep the in-page tabs only where that
-   list is not on screen: inside the drawer (narrow screens) or when the sidebar is
-   collapsed to a rail. ids/aria wiring stay untouched either way. */
-@media (min-width: 861px) {
-  #view-providers > .apptabs { display: none; }
-  :root[data-sidebar="rail"] #view-providers > .apptabs { display: inline-flex; }
+/* ---- 1. Navigation and first screen ---------------------------------------- */
+/* Client tabs and page subsections form one quiet, aligned navigation row. */
+#view-providers .provider-navigation {
+  display: flex; align-items: center; gap: 10px 22px; min-width: 0;
+  margin: 0 0 14px; border-bottom: 1px solid var(--border);
 }
+#view-providers .provider-navigation > .apptabs {
+  display: inline-flex; flex: 0 0 auto; width: auto; margin: 0; overflow: visible;
+  background: var(--surface-2); border-color: var(--border-soft); border-radius: var(--radius-pill);
+}
+#view-providers .provider-navigation > .apptabs button { min-height: 32px; padding: 4px 12px; }
+#view-providers .provider-sections {
+  display: flex; align-items: center; gap: 18px; min-width: 0; margin: 0;
+  border: 0; background: transparent;
+}
+#view-providers .provider-sections button {
+  position: relative; margin: 0; min-height: 40px; padding: 0 2px; border: 0; border-radius: 0;
+  background: transparent; box-shadow: none; color: var(--dim); font: 550 13.5px/1.35 var(--sans);
+}
+#view-providers .provider-sections button[aria-pressed="true"] { color: var(--accent-text); }
+#view-providers .provider-sections button[aria-pressed="true"]::after {
+  content: ""; position: absolute; inset: auto 0 -1px; border-bottom: 2px solid var(--accent);
+}
+#view-providers .provider-sections button:hover { color: var(--text); background: transparent; }
+#view-providers #provider-library-pane { container: provider-library / inline-size; min-width: 0; }
+#provider-models-pane { min-width: 0; }
 
 /* The wizard header and live facts form one status card. Facts have their own columns,
    not a sentence of equally weighted values; technical details stay folded. */
@@ -27,7 +39,7 @@
   display: grid; grid-template-columns: 1fr 1.2fr 1.65fr; gap: 0;
   margin: 0 0 6px; padding: 13px 0 8px; border: 0;
 }
-#liveinfo .current-config.codex-config { grid-template-columns: 1fr 1.1fr 1.3fr .7fr; }
+#liveinfo .current-config.codex-config { grid-template-columns: 1fr 1.1fr 1.3fr minmax(168px, .85fr); }
 #liveinfo .current-config > div { display: block; min-width: 0; padding: 0 16px; }
 #liveinfo .current-config > div:first-child { padding-left: 0; }
 #liveinfo .current-config > div:last-child { padding-right: 0; }
@@ -38,6 +50,13 @@
   color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 #liveinfo .current-config dd.mono { font: 500 13px/1.65 var(--mono); color: var(--text); }
+#liveinfo .current-config .codex-speed-switch {
+  display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; overflow: visible;
+}
+.codex-speed-switch button { min-height: 30px; padding: 4px 9px; font-size: 12px; white-space: nowrap; }
+.codex-speed-switch button[aria-pressed="true"] {
+  color: var(--accent-text); border-color: var(--accent); background: var(--accent-soft);
+}
 #liveinfo .current-config small { display: block; margin: 4px 0 0; font-size: 12px; line-height: 1.4; color: var(--dim); }
 #liveinfo .mode-pill { display: inline-flex; align-items: center; gap: 7px; }
 #liveinfo .mode-pill.on { color: var(--accent-text); }
@@ -47,270 +66,219 @@
 #liveinfo .mode-grid { margin-top: 8px; }
 #liveinfo .config-line, #liveinfo .integration-note { font-size: 12.5px; line-height: 1.65; }
 
-/* Channel library header: title and controls on one line, controls compact. */
-#view-providers .channel-toolbar { margin: 12px 0 10px; align-items: flex-end; gap: 10px 18px; }
+/* ---- 2. Channel library controls and feedback ------------------------------- */
+#view-providers .channel-toolbar {
+  display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
+  gap: 10px 18px; margin: 14px 0 12px;
+}
+#view-providers .channel-toolbar > :first-child { min-width: 0; }
 #view-providers .channel-toolbar h2 { font-size: 15px; letter-spacing: 0; }
-#view-providers .channel-toolbar p { font-size: 13px; margin-top: 2px; color: var(--dim); }
-#view-providers .filters label { font-size: 12.5px; color: var(--dim); }
-#view-providers .filters input,
-#view-providers .filters select { min-height: 32px; }
-#view-providers .layout-switch button { min-height: 32px; min-width: 34px; }
-#view-providers .filters input { width: 220px; }
-
-/* ---- 2. Shared channel-card anatomy ---------------------------------------- */
-#prov-grid .card { gap: 10px; padding: 16px 18px; }
-#prov-grid .provider-identity { align-items: center; }
-#prov-grid .provider-avatar { width: 32px; height: 32px; border-radius: var(--radius); font-size: 12px; }
-#prov-grid .provider-info { gap: 5px; }
-#prov-grid .provider-info .name { font-size: 15px; line-height: 1.35; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#prov-grid .provider-status { gap: 5px; }
-#prov-grid .badge { font-size: 11.5px; padding: 1px 7px; }
-#prov-grid .provider-status .provider-state.info { background: transparent; border-color: transparent; color: var(--dim); padding: 0; }
-#prov-grid .provider-status .provider-state.info::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--ok); }
-
-/* State colors on cards: current = accent, enabled = green, disabled = neutral.
-   (Wizard/model-slot badges elsewhere keep base.css colors.) */
-#prov-grid .provider-status .badge.on {
-  background: var(--accent-soft); color: var(--accent-text); border-color: var(--accent-line);
+#view-providers .channel-toolbar p { margin-top: 2px; color: var(--dim); font-size: 12.5px; }
+#view-providers .library-controls { display: flex; flex: 1 1 460px; flex-wrap: wrap; align-items: flex-end; gap: 8px; min-width: 0; }
+#view-providers .filters { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: flex-end; gap: 8px; min-width: 0; }
+#view-providers .filters label { display: flex; flex: 1 1 190px; flex-direction: column; gap: 4px; min-width: 0; color: var(--dim); font-size: 12px; }
+#view-providers .filters label[for="provider-filter"] { flex: 0 1 170px; }
+#view-providers .filters input, #view-providers .filters select { width: 100%; min-height: 34px; }
+#view-providers .filters input { max-width: none; }
+#view-providers .layout-switch {
+  display: inline-flex; flex: 0 0 auto; align-items: center; gap: 2px;
+  margin: 0; padding: 3px; border: 1px solid var(--border-soft);
+  border-radius: var(--radius); background: var(--surface-2);
 }
-#prov-grid .provider-status .badge.info {
-  background: var(--ok-soft); color: var(--ok-text); border-color: var(--ok-line);
+#view-providers .layout-switch button {
+  display: inline-grid; place-items: center; min-width: 36px; min-height: 34px; padding: 4px 9px;
+  border-color: transparent; border-radius: var(--radius-sm); background: transparent; color: var(--dim);
 }
-/* Claude 路由模式:只被非主槽引用的渠道。同一句「路由在用」,比主槽的实底低一级(描边、无底色)。 */
-#prov-grid .provider-status .badge.route {
-  background: transparent; color: var(--accent-text); border-color: var(--accent-line);
+#view-providers .layout-switch button[aria-pressed="true"] {
+  border-color: var(--border); background: var(--surface); color: var(--text); box-shadow: none;
+}
+#view-providers .layout-switch button .icon { width: 15px; height: 15px; }
+#prov-grid { display: grid; min-width: 0; }
+#prov-grid:empty { border: 0; background: transparent; }
+#prov-empty { margin-top: 10px; }
+
+/* ---- 3. Shared channel row anatomy ------------------------------------------ */
+#prov-grid .provider-identity { display: flex; align-items: center; gap: 10px; min-width: 0; }
+#prov-grid .provider-avatar {
+  display: grid; place-items: center; width: 34px; height: 34px; flex: 0 0 auto;
+  border-radius: var(--radius); background: var(--accent-soft); border: 1px solid var(--accent-line);
+  color: var(--accent-text); font: 600 12px/1 var(--mono);
+}
+#prov-grid .card.cur .provider-avatar { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+#prov-grid .card.off .provider-avatar { background: var(--surface-2); border-color: var(--border); color: var(--dim); }
+#prov-grid .provider-info { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+#prov-grid .provider-info .name {
+  overflow: hidden; margin: 0; font-size: 14.5px; font-weight: 650; line-height: 1.35;
+  letter-spacing: 0; text-overflow: ellipsis; white-space: nowrap;
 }
 #prov-grid .card.off .provider-info .name { color: var(--dim); }
-/* Selected in the library but not written to the client yet: a quieter accent mark than
-   the verified state, so "库里选的" and "客户端真在用" stay visually distinct. */
-/* "库里选的" is not the same claim as "客户端真在用": keep it neutral, with the
-   accent left bar on the row doing the pointing. */
-#prov-grid .provider-status .badge.sel {
-  background: var(--surface-3); color: var(--text); border-color: var(--border);
+#prov-grid .provider-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+#prov-grid .provider-status .badge { min-height: 20px; padding: 1px 7px; font-size: 11px; }
+#prov-grid .provider-status .badge.on { background: var(--accent-soft); color: var(--accent-text); border-color: var(--accent-line); }
+#prov-grid .provider-status .badge.info { background: var(--ok-soft); color: var(--ok-text); border-color: var(--ok-line); }
+#prov-grid .provider-status .badge.route { background: transparent; color: var(--accent-text); border-color: var(--accent-line); }
+#prov-grid .provider-status .badge.sel { background: var(--surface-3); color: var(--text); border-color: var(--border); }
+#prov-grid .provider-status .provider-state.info { gap: 5px; padding: 1px 4px; background: transparent; border-color: transparent; color: var(--dim); }
+#prov-grid .provider-status .provider-state.info::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+#prov-grid .provider-content { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+#prov-grid .provider-content .endpoint {
+  overflow: hidden; padding: 0; border: 0; color: var(--dim); font-size: 11.5px;
+  text-overflow: ellipsis; white-space: nowrap;
 }
-body[data-connection=offline] #prov-grid .provider-status .badge.on,
-body[data-connection=offline] #prov-grid .provider-status .badge.sel,
-body[data-connection=offline] #prov-grid .provider-status .badge.info,
-body[data-connection=offline] #prov-grid .provider-status .badge.route {
-  background: var(--surface-2); color: var(--dim); border-color: var(--border-soft);
-}
-#prov-grid .card.sel { border-color: var(--accent-line); }
-#prov-grid:not([data-layout="grid"]) > .card.sel { border-color: var(--border-soft); box-shadow: inset 3px 0 0 var(--accent-line); }
-/* 离线时没有「当前在用」这回事:两种高亮一起收回普通行。 */
-body[data-connection=offline] #prov-grid:not([data-layout="grid"]) > .card.cur,
-body[data-connection=offline] #prov-grid:not([data-layout="grid"]) > .card.sel { box-shadow: none; }
-body[data-connection=offline] #prov-grid .card.cur,
-body[data-connection=offline] #prov-grid .card.sel { border-color: var(--border); }
-
-/* Address is reference, not a headline: one line, full URL in the title. */
-#prov-grid .endpoint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--dim); }
-#prov-grid .provider-content { gap: 6px; }
-#prov-grid .provider-models { gap: 4px; align-items: center; }
-#prov-grid .tag { font-size: 11.5px; padding: 1px 6px; }
-#prov-grid .provider-models .model-tag { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#prov-grid .provider-models .wire-tag { background: transparent; border-color: transparent; color: var(--dim); padding-left: 0; }
-#prov-grid .note { font-size: 12px; line-height: 1.6; }
-/* 开发备注只占一行,全文在 title;停用 Key 的告警照常换行,不截。 */
-#prov-grid .note.dev-note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
-
-/* Account picker: label, select and account count stay on one line. */
+#prov-grid .provider-models { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+#prov-grid .provider-models .tag { max-width: 100%; padding: 1px 6px; font-size: 11px; }
+#prov-grid .provider-models .wire-tag { padding-left: 0; border-color: transparent; background: transparent; color: var(--dim); }
+#prov-grid .provider-models .model-tag { overflow: hidden; color: var(--text); text-overflow: ellipsis; white-space: nowrap; }
+#prov-grid .provider-content .note { margin: 0; font-size: 12px; line-height: 1.55; }
+#prov-grid .note.dev-note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
 #prov-grid .provider-meta {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center; column-gap: 6px; row-gap: 4px;
-  font-size: 12.5px; white-space: nowrap;
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+  gap: 4px 6px; min-width: 0; color: var(--dim); font: 12px/1.5 var(--mono);
 }
+#prov-grid .provider-meta .key-label { color: var(--dim); font: 500 11.5px/1.4 var(--sans); }
 #prov-grid .provider-meta .keypick {
   width: 100%; max-width: 250px; min-height: 32px; padding: 2px 28px 2px 8px;
-  font: 12px/1.5 var(--mono); color: var(--dim); background-color: var(--panel);
+  background-color: var(--panel); color: var(--dim); font: 12px/1.5 var(--mono);
 }
-#prov-grid .provider-meta .keycount { font-size: 12px; color: var(--dim); }
-#prov-grid .provider-meta .key-label { font: 500 11.5px/1.4 var(--sans); color: var(--dim); letter-spacing: .2px; }
-#prov-grid .provider-meta .testline { grid-column: 1 / -1; white-space: normal; text-align: right; }
-/* 模型测活结果同样占满 meta 区一整行;它是逐行清单,左对齐比贴着右边缘的右对齐好读。 */
-#prov-grid .provider-meta .probelines,
-#prov-grid .provider-meta > .probeline { grid-column: 1 / -1; white-space: normal; text-align: left; }
+#prov-grid .provider-meta .keycount { color: var(--dim); font: 12px/1.4 var(--sans); white-space: nowrap; }
+#prov-grid .provider-meta .key-masked { min-width: 0; overflow: hidden; color: var(--dim); text-overflow: ellipsis; white-space: nowrap; }
+#prov-grid .provider-meta .testline, #prov-grid .provider-meta .probelines,
+#prov-grid .provider-meta > .probeline {
+  grid-column: 1 / -1; min-width: 0; max-width: 100%; overflow-wrap: anywhere; white-space: normal;
+}
+#prov-grid .provider-meta .testline { font-size: 12px; line-height: 1.5; }
+#prov-grid .provider-meta .testline.ok { color: var(--ok-text); }
+#prov-grid .provider-meta .testline.err, #prov-grid .provider-meta .probeline.err { color: var(--err-text); }
+#prov-grid .provider-meta .testline.wait, #prov-grid .provider-meta .probeline.wait { color: var(--dim); }
+#prov-grid .provider-meta .probelines { display: flex; flex-direction: column; gap: 4px; margin-top: 2px; padding-top: 6px; border-top: 1px dashed var(--border-soft); }
+#prov-grid .provider-meta .probeline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 7px; min-width: 0; overflow-wrap: anywhere; }
+#prov-grid .provider-meta .probeline.sum { color: var(--dim); }
+#prov-grid .provider-meta .probeline .pm-name { max-width: 100%; color: var(--text); overflow-wrap: anywhere; }
+#prov-grid .provider-meta .probeline .pm-verdict { padding: 0 7px; border: 1px solid transparent; border-radius: var(--radius-pill); font-size: 11px; white-space: nowrap; }
+#prov-grid .provider-meta .probeline .pm-verdict.ok { color: var(--ok-text); background: var(--ok-soft); border-color: var(--ok-line); }
+#prov-grid .provider-meta .probeline .pm-verdict.err { color: var(--err-text); background: var(--err-soft); border-color: var(--err-line); }
+#prov-grid .provider-meta .probeline .pm-meta { color: var(--dim); white-space: nowrap; }
+#prov-grid .provider-meta .probeline .pm-reason { flex: 1 1 100%; min-width: 0; color: var(--err-text); overflow-wrap: anywhere; }
 
-/* Connection actions plus a quiet, accessible tool group. Destructive tools get their
-   status color only on hover; icons do not compete with the current channel. */
-#prov-grid .provider-actions { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
-#prov-grid .provider-actions button { min-height: 32px; padding: 4px 11px; font-size: 12.5px; }
-#prov-grid .provider-actions [data-action="switch"],
-#prov-grid .provider-actions .route-only-tag { margin-right: 6px; }
-#prov-grid .provider-connect-actions { display: inline-flex; flex: 0 0 auto; gap: 4px; margin-right: 6px; }
-#prov-grid .provider-connect-actions button { white-space: nowrap; }
-/* 手动速度档:黄=Fast,紫=Ultra Fast。默认不发光,开启后才点亮;再次点击关闭后回到默认。
-   只出现在 Claude 的 responses/chat 转换渠道,原生 Anthropic 渠道不渲染这组按钮。 */
-#prov-grid .provider-speed-actions { display: inline-flex; flex: 0 0 auto; gap: 1px; margin-right: 5px; }
-#prov-grid .provider-actions button.provider-speed-action.fast { color: #e5b53f; opacity: 0.5; }
-#prov-grid .provider-actions button.provider-speed-action.ultrafast { color: #b18cff; opacity: 0.5; }
-#prov-grid .provider-actions button.provider-speed-action:hover:not(:disabled) { opacity: 0.85; }
-/* 保存中/离线时两档一起停用;不发光的 .5 透明度太像可用态,Claude 卡片再压暗一档。 */
-body[data-client="claude"] #prov-grid .provider-actions button.provider-speed-action:disabled { opacity: 0.3; }
-#prov-grid .provider-actions button.provider-speed-action.fast[aria-pressed="true"] {
-  color: #f0c75a; opacity: 1;
-  background: rgba(229, 181, 63, 0.16); border-color: rgba(229, 181, 63, 0.55);
-  box-shadow: 0 0 9px rgba(240, 199, 90, 0.45);
+/* ---- 4. Primary and infrequent channel actions ------------------------------ */
+#prov-grid .provider-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; margin-top: 0; padding-top: 0; border-top: 0; }
+#prov-grid .provider-actions details.provider-more[open] { flex: 1 0 100%; }
+#prov-grid .provider-actions details.provider-more > .provider-more-actions { box-sizing: border-box; }
+#prov-grid .provider-actions button {
+  display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center;
+  gap: 6px; min-height: 36px; padding: 5px 10px; font-size: 12px;
 }
-#prov-grid .provider-actions button.provider-speed-action.ultrafast[aria-pressed="true"] {
-  color: #c4a5ff; opacity: 1;
-  background: rgba(177, 140, 255, 0.18); border-color: rgba(177, 140, 255, 0.55);
-  box-shadow: 0 0 9px rgba(196, 165, 255, 0.45);
-}
-#prov-grid .provider-actions button.provider-icon-action {
-  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
-  width: 32px; height: 32px; padding: 0;
-  color: var(--dim); background: transparent; border-color: transparent;
-}
-#prov-grid .provider-actions button.provider-icon-action:hover:not(:disabled) {
-  color: var(--text); background: var(--surface-3); border-color: var(--border-soft);
-}
-#prov-grid .provider-actions .icon { display: inline-flex; width: 16px; height: 16px; }
+#prov-grid .provider-actions .icon { display: inline-flex; width: 15px; height: 15px; flex: 0 0 auto; }
 #prov-grid .provider-actions .icon svg { width: 100%; height: 100%; }
-#prov-grid .provider-actions button.provider-icon-action:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-/* One filled call to action per row would be five blues on screen; the switch action
-   stays accent-outlined until hovered so the current channel keeps the only solid mark. */
-#prov-grid .provider-actions button.primary:not(:disabled) {
-  background: transparent; color: var(--accent-text); border-color: var(--accent-line);
-}
-#prov-grid .provider-actions button.primary:hover:not(:disabled) {
-  background: var(--accent-soft); border-color: var(--accent);
-}
-/* A disabled switch is not a call to action: drop the fill, keep it readable. */
-#prov-grid .provider-actions button.primary:disabled {
-  background: transparent; color: var(--dim); border-color: var(--border);
-}
-/* 当前渠道的「重新写入」在 accent-soft 行底上会糊成一片:给它一条 accent 边框。 */
+#prov-grid .provider-actions button.provider-icon-action { color: var(--dim); background: transparent; border-color: var(--border-soft); }
+#prov-grid .provider-actions button.provider-icon-action:hover:not(:disabled) { color: var(--text); background: var(--surface-3); border-color: var(--border); }
+#prov-grid .provider-actions button.provider-icon-action:focus-visible,
+#prov-grid details.provider-more > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+#prov-grid .provider-actions button.primary:not(:disabled) { background: var(--accent-soft); color: var(--accent-text); border-color: var(--accent-line); box-shadow: none; }
+#prov-grid .provider-actions button.primary:hover:not(:disabled) { background: var(--surface-3); border-color: var(--accent); }
+#prov-grid .provider-actions button.primary:disabled { background: var(--surface-2); color: var(--dim); border-color: var(--border); }
 #prov-grid .provider-actions button.cur:not(:disabled) { border-color: var(--accent-line); color: var(--accent-text); }
-/* 只能走路由的 Claude 渠道:动作区第一位放说明标签,和按钮同高对齐。 */
-#prov-grid .provider-actions .route-only-tag {
-  display: inline-flex; align-items: center; min-height: 32px; padding: 0 10px;
-  font: 12.5px/1.4 var(--sans); color: var(--dim); cursor: help;
+#prov-grid .provider-actions [data-action="switch"], #prov-grid .provider-actions .route-only-tag { margin-right: 3px; }
+#prov-grid .provider-connect-actions { display: inline-flex; flex: 0 0 auto; gap: 4px; margin-right: 4px; }
+#prov-grid .provider-connect-actions button { white-space: nowrap; }
+#prov-grid .provider-speed-actions { display: inline-flex; flex: 0 0 auto; gap: 2px; margin-right: 2px; }
+#prov-grid .provider-actions button.provider-speed-action { width: 34px; min-height: 34px; padding: 5px; }
+#prov-grid .provider-actions button.provider-speed-action.fast { color: var(--warn-text); }
+#prov-grid .provider-actions button.provider-speed-action.ultrafast { color: var(--accent-text); }
+#prov-grid .provider-actions button.provider-speed-action.fast[aria-pressed="true"] { background: var(--warn-soft); border-color: var(--warn-line); color: var(--warn-text); }
+#prov-grid .provider-actions button.provider-speed-action.ultrafast[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-text); }
+#prov-grid .provider-edit-action { color: var(--accent-text) !important; border-color: var(--accent-line) !important; }
+#prov-grid .provider-edit-action .provider-action-text { font-size: 12.5px; font-weight: 550; }
+#prov-grid .provider-actions .route-only-tag { display: inline-flex; align-items: center; min-height: 32px; padding: 0 8px; color: var(--dim); font: 12px/1.4 var(--sans); cursor: help; }
+#prov-grid details.provider-more { flex: 0 0 auto; min-width: 0; }
+#prov-grid details.provider-more > summary {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 36px; padding: 5px 12px; border: 1px solid var(--border-soft);
+  border-radius: var(--radius); background: var(--surface-2); color: var(--dim);
+  font: 550 12px/1.4 var(--sans); list-style: none; cursor: pointer; white-space: nowrap;
 }
-#prov-grid .provider-actions button.provider-icon-action[data-action="delete"] {
-  margin-left: 4px; padding: 0; border-left-color: var(--border-soft);
+#prov-grid details.provider-more > summary::-webkit-details-marker { display: none; }
+#prov-grid details.provider-more > summary::after { content: "⌄"; color: var(--faint); font-size: 13px; }
+#prov-grid details.provider-more[open] > summary { color: var(--accent-text); border-color: var(--accent-line); }
+#prov-grid details.provider-more[open] > summary::after { content: "⌃"; }
+#prov-grid .provider-more-actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%;
+  margin-top: 8px; padding: 8px; border: 1px solid var(--border-soft);
+  border-radius: var(--radius); background: var(--surface-2);
 }
-#prov-grid .provider-actions button.provider-icon-action[data-action="delete"]:hover:not(:disabled) {
-  color: var(--err-text); background: var(--err-soft); border-color: var(--err-line);
-}
+#prov-grid .provider-more-actions button { justify-content: flex-start; gap: 7px; min-height: 36px; }
+#prov-grid .provider-more-actions .provider-action-text { font-size: 12px; }
+#prov-grid .provider-more-actions button.provider-icon-action[data-action="delete"]:hover:not(:disabled) { color: var(--err-text); background: var(--err-soft); border-color: var(--err-line); }
 
-/* ---- 3. List layout: ledger rows ------------------------------------------- */
-/* Row 1: identity (left) + account (right). Row 2: address/models/note across the
-   width (left) + actions (right). The note gets the row width instead of a narrow column.
-   Selectors mirror base.css's :has() form so these later rules win. */
-#prov-grid:not([data-layout="grid"]) { border-color: var(--border); }
-#prov-grid:not([data-layout="grid"]) > .card:has(.provider-identity) {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(270px, 325px);
-  grid-template-areas:
-    "identity meta"
-    "content actions";
-  align-items: start;
-  gap: 8px 22px;
-  padding: 16px 18px;
+/* ---- 5. Channel list and responsive grid ------------------------------------ */
+#prov-grid:not([data-layout="grid"]) {
+  grid-template-columns: minmax(0, 1fr); gap: 0; overflow: clip;
+  border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface);
 }
-#prov-grid:not([data-layout="grid"]) > .card:has(.provider-identity) .provider-identity { grid-area: identity; }
-#prov-grid:not([data-layout="grid"]) > .card:has(.provider-identity) .provider-info { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 2px 10px; }
-#prov-grid:not([data-layout="grid"]) > .card:has(.provider-identity) .provider-content { grid-area: content; min-width: 0; }
-#prov-grid:not([data-layout="grid"]) > .card:has(.provider-identity) .provider-meta {
-  grid-area: meta; justify-self: stretch; align-self: center; max-width: none;
+#prov-grid:not([data-layout="grid"]) > .card {
+  position: relative; isolation: isolate;
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "identity" "content" "meta" "actions";
+  align-items: start; gap: 8px 16px; min-width: 0; padding: 14px 16px;
+  border: 0; border-top: 1px solid var(--border-soft); border-radius: 0; background: transparent;
 }
-#prov-grid:not([data-layout="grid"]) > .card:has(.provider-identity) .provider-actions {
-  grid-area: actions; justify-self: end; align-self: end;
-}
-#prov-grid:not([data-layout="grid"]) > .card .foot { border-top: 0; padding-top: 0; margin-top: 0; }
-#prov-grid:not([data-layout="grid"]) > .card.cur { box-shadow: inset 3px 0 0 var(--accent); }
-@media (min-width: 1101px) {
-  body[data-client="codex"] #prov-grid:not([data-layout="grid"]) > .card:has(.provider-identity) {
-    grid-template-columns: minmax(0, 1fr) minmax(340px, 352px);
+#prov-grid:not([data-layout="grid"]) > .card:first-child { border-top: 0; }
+#prov-grid:not([data-layout="grid"]) > .card:focus-within { z-index: 1; }
+#prov-grid:not([data-layout="grid"]) > .card:hover { background: var(--surface-2); }
+#prov-grid:not([data-layout="grid"]) > .card.cur { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+#prov-grid:not([data-layout="grid"]) > .card.cur:hover { background: var(--accent-soft); }
+#prov-grid:not([data-layout="grid"]) > .card.off { background: var(--panel); }
+#prov-grid:not([data-layout="grid"]) > .card.sel { box-shadow: inset 3px 0 0 var(--accent-line); }
+#prov-grid:not([data-layout="grid"]) > .card > .provider-identity { grid-area: identity; }
+#prov-grid:not([data-layout="grid"]) > .card > .provider-content { grid-area: content; }
+#prov-grid:not([data-layout="grid"]) > .card > .provider-meta { grid-area: meta; }
+#prov-grid:not([data-layout="grid"]) > .card > .provider-actions { grid-area: actions; margin-top: 0; padding-top: 2px; border-top: 0; }
+body[data-connection="offline"] #prov-grid .provider-status .badge.on,
+body[data-connection="offline"] #prov-grid .provider-status .badge.sel,
+body[data-connection="offline"] #prov-grid .provider-status .badge.info,
+body[data-connection="offline"] #prov-grid .provider-status .badge.route { background: var(--surface-2); color: var(--dim); border-color: var(--border-soft); }
+body[data-connection="offline"] #prov-grid .card.cur,
+body[data-connection="offline"] #prov-grid .card.sel { border-color: var(--border); box-shadow: none; }
+#prov-grid[data-layout="grid"] { grid-template-columns: repeat(auto-fill, minmax(min(100%, 350px), 1fr)); gap: 12px; align-items: stretch; overflow: visible; border: 0; border-radius: 0; background: transparent; }
+#prov-grid[data-layout="grid"] > .card { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 15px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+#prov-grid[data-layout="grid"] > .card:hover { border-color: var(--border-strong); }
+#prov-grid[data-layout="grid"] > .card.off { background: var(--panel); }
+#prov-grid[data-layout="grid"] > .card.cur { border-color: var(--accent-line); box-shadow: inset 0 2px 0 var(--accent); }
+#prov-grid[data-layout="grid"] > .card.sel { border-color: var(--accent-line); }
+#prov-grid[data-layout="grid"] > .card > .provider-actions { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border-soft); }
+#prov-grid[data-layout="grid"] .provider-connect-actions { flex-basis: 100%; margin: 0 0 2px; }
+#prov-grid[data-layout="grid"] .provider-connect-actions button { flex: 1 1 auto; }
+#prov-grid[data-layout="grid"] .provider-more-actions button { flex: 0 0 auto; }
+@container provider-library (min-width: 760px) {
+  #prov-grid:not([data-layout="grid"]) > .card {
+    grid-template-columns: minmax(0, 1fr) minmax(240px, 300px);
+    grid-template-areas: "identity meta" "content actions";
+    gap: 8px 20px; padding: 13px 16px;
   }
 }
-
-/* ---- 4. Grid layout: cards ------------------------------------------------ */
-#prov-grid[data-layout="grid"] { grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: 12px; }
-#prov-grid[data-layout="grid"] > .card { gap: 12px; }
-#prov-grid[data-layout="grid"] .provider-meta { margin-top: 2px; }
-#prov-grid[data-layout="grid"] .provider-meta .testline { text-align: left; }
-#prov-grid[data-layout="grid"] .provider-actions { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--border-soft); }
-#prov-grid[data-layout="grid"] .provider-connect-actions { flex-basis: 100%; margin: 0 0 4px; }
-#prov-grid[data-layout="grid"] .provider-actions button.provider-icon-action[data-action="delete"] { margin-left: auto; border-left-color: transparent; }
-
-/* ---- 5. Narrow screens ---------------------------------------------------- */
-/* Below this the sidebar (or the drawer's neighbours) squeeze the row enough that a
-   two-column ledger starts breaking notes into 3-4 character lines; stack instead. */
-@media (max-width: 1180px) {
+@container provider-library (min-width: 1040px) {
+  #prov-grid:not([data-layout="grid"]) > .card { grid-template-columns: minmax(0, 1fr) minmax(280px, 340px); gap: 8px 26px; padding: 14px 18px; }
+  #prov-grid:not([data-layout="grid"]) .provider-info { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 3px 10px; }
+  #prov-grid:not([data-layout="grid"]) .provider-actions { justify-content: flex-end; }
+}
+@container provider-library (max-width: 540px) {
   #view-providers .channel-toolbar { align-items: flex-start; }
-  /* One control row: flexible search, fixed status select, layout switch at the end —
-     no ragged wrap into a third line. */
-  #view-providers .library-controls { display: flex; flex-wrap: nowrap; align-items: flex-end; gap: 8px; width: 100%; }
-  #view-providers .filters { display: flex; flex: 1 1 auto; flex-wrap: nowrap; gap: 8px; min-width: 0; }
-  #view-providers .filters label:first-child { flex: 1 1 180px; min-width: 0; }
-  #view-providers .filters input { width: 100%; }
-  #view-providers .filters select { width: 128px; flex: 0 0 auto; }
-  #view-providers .layout-switch { margin-left: 0; flex: 0 0 auto; }
+  #view-providers .library-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; width: 100%; }
+  #view-providers .filters { display: contents; }
+  #view-providers .filters label[for="provider-search"] { grid-column: 1 / -1; }
+  #view-providers .filters label[for="provider-filter"] { grid-column: 1; min-width: 0; }
+  #view-providers .layout-switch { grid-column: 2; grid-row: 2; }
+  #prov-grid:not([data-layout="grid"]) > .card { padding: 12px; }
+  #prov-grid[data-layout="grid"] { grid-template-columns: minmax(0, 1fr); }
+  #prov-grid .provider-meta .keypick { max-width: none; }
 }
-@media (max-width: 1100px) {
-  #view-providers .channel-toolbar { margin-top: 10px; }
-  #prov-grid:not([data-layout="grid"]) > .card:has(.provider-identity) {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "identity" "content" "meta" "actions";
-    gap: 8px; padding: 12px 14px;
-  }
-  #prov-grid:not([data-layout="grid"]) > .card:has(.provider-identity) .provider-info { flex-direction: column; align-items: flex-start; gap: 4px; }
-  #prov-grid:not([data-layout="grid"]) > .card:has(.provider-identity) .provider-meta,
-  #prov-grid:not([data-layout="grid"]) > .card:has(.provider-identity) .provider-actions { justify-self: stretch; align-self: stretch; }
-  #prov-grid:not([data-layout="grid"]) > .card:has(.provider-identity) .provider-actions { justify-content: flex-start; }
-  /* Stacked rows: label, select and count hug together instead of stretching into a
-     form-field look; the select keeps a readable width. */
-  #prov-grid .provider-meta { display: flex; flex-wrap: wrap; align-items: center; column-gap: 6px; row-gap: 4px; }
-  #prov-grid .provider-meta .keypick { width: auto; min-width: 160px; max-width: min(260px, 100%); }
-  #prov-grid .provider-meta .testline { flex-basis: 100%; text-align: left; }
-  #prov-grid .provider-meta .probelines,
-  #prov-grid .provider-meta > .probeline { flex-basis: 100%; }
-  #prov-grid .provider-actions button { min-height: 34px; }
-}
-
 @media (max-width: 640px) {
-  /* Page actions sit beside 跳转/刷新 in the topbar and cannot wrap (shell sets nowrap),
-     so split the available width evenly instead of letting one button squash. */
-  body[data-view="providers"] #topbar-page-actions { flex: 1 1 auto; min-width: 0; }
-  body[data-view="providers"] #topbar-page-actions .actions {
-    display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%;
-  }
-  body[data-view="providers"] #topbar-page-actions .actions button { width: 100%; min-height: 36px; padding: 5px 8px; }
-
-  /* Library toolbar: search on its own row, filter + layout switch share the next. */
-  #view-providers .channel-toolbar { align-items: flex-start; }
-  #view-providers .library-controls {
-    display: grid; grid-template-columns: minmax(0, 1fr) auto;
-    align-items: end; gap: 8px 10px; width: 100%;
-  }
-  #view-providers .library-controls .filters { display: contents; }
-  #view-providers .library-controls .filters label[for="provider-search"] { grid-column: 1 / -1; }
-  #view-providers .library-controls .filters input,
-  #view-providers .library-controls .filters select { width: 100%; }
-  #view-providers .library-controls .layout-switch { margin-left: 0; justify-self: end; }
-
-  #liveinfo { padding: 0 14px 10px; }
-  #liveinfo .current-config, #liveinfo .current-config.codex-config { grid-template-columns: minmax(0, 1fr); padding-top: 4px; }
-  #liveinfo .current-config > div {
-    display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: baseline; gap: 2px 10px;
-    padding: 10px 0;
-  }
-  #liveinfo .current-config > div + div { border-left: 0; border-top: 1px solid var(--border-soft); }
-  #liveinfo .current-config dt { margin: 0; }
-  #liveinfo .current-config dd { font-size: 14px; }
-  #liveinfo .current-config small { grid-column: 2; margin: 0; }
-  #liveinfo .connection-details > summary { min-height: 32px; padding: 6px 0; box-sizing: border-box; line-height: 20px; }
-
-  /* Phone width: label, select and account count share one line; only test output wraps. */
-  #prov-grid .provider-meta { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
-  #prov-grid .provider-meta .keypick { width: 100%; min-width: 0; max-width: 100%; }
-  #prov-grid .provider-meta .testline { grid-column: 1 / -1; }
-
-  #prov-grid .provider-connect-actions { flex-basis: 100%; margin: 0 0 4px; }
-  #prov-grid .provider-connect-actions button { flex: 1; }
-  #prov-grid .provider-actions button.provider-icon-action { width: 34px; height: 34px; }
-  #prov-grid .provider-actions button.provider-icon-action[data-action="delete"] { margin-left: auto; }
+  #view-providers .provider-navigation { align-items: stretch; flex-wrap: wrap; gap: 8px 12px; }
+  #view-providers .provider-navigation > .apptabs { max-width: 100%; width: auto; }
+  #view-providers .provider-sections { flex: 1 0 auto; }
+  #view-providers .provider-sections button { min-height: 38px; }
+  #prov-grid[data-layout="grid"] { grid-template-columns: minmax(0, 1fr); }
+  #prov-grid .provider-actions button.provider-icon-action { min-height: 38px; }
+  #prov-grid .provider-meta .keypick { min-width: 0; max-width: 100%; }
 }
 
 /* ---- 6. Provider dialog --------------------------------------------------- */
@@ -457,6 +425,11 @@ body[data-client="codex"][data-codex-mode="direct"] #kf-health { display: none; 
 #view-providers #codex-config-details .config-warnings { font-size: 12.5px; line-height: 1.65; margin: 8px 0 0; padding-left: 18px; }
 
 @media (max-width: 860px) {
+  #liveinfo .current-config,
+  #liveinfo .current-config.codex-config { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 0; }
+  #liveinfo .current-config > div { padding: 0 12px; }
+  #liveinfo .current-config > div:nth-child(odd) { padding-left: 0; border-left: 0; }
+  #liveinfo .current-config > div:nth-child(even) { padding-right: 0; }
   #view-providers .codex-models > .hint,
   #view-providers .codex-models > .model-actions { grid-column: 1 / -1; }
   #view-providers .codex-models > .model-actions { justify-content: flex-start; text-align: left; max-width: none; }

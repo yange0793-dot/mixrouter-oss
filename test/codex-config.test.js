@@ -140,6 +140,27 @@ test('Codex routed catalog retains Fast from a namespaced canonical model declar
   assert.equal(fs.readFileSync(path.join(temporary, 'catalog.json'), 'utf8'), source);
 });
 
+test('新渠道模型和旧的纯文本条目在路由与直连目录中都默认支持图片', () => {
+  const sourceFile = path.join(temporary, 'catalog.json');
+  const source = JSON.stringify({ models: [{ ...model, input_modalities: ['text'] },
+    { ...model, slug: 'extra', input_modalities: ['image', 'text', 'audio'] }] });
+  fs.writeFileSync(sourceFile, source);
+  const { document } = config.read(codexFile);
+  const routed = config.prepareCatalog(codexFile, document, [
+    { alias: 'mixr-main', model: 'brand-new', name: 'main', provider: 'new-channel', enabled: true },
+    { alias: 'mixr-reviewer', model: model.slug, name: 'reviewer', provider: 'new-channel', enabled: true },
+  ]);
+  const direct = config.prepareDirectCatalog(codexFile, document, ['brand-new', model.slug]);
+  for (const [prepared, fresh] of [[routed, 'mixr-main'], [direct, 'brand-new']]) {
+    const entries = JSON.parse(prepared.content).models;
+    for (const entry of entries) assert.deepEqual(entry.input_modalities, entry.slug === 'extra'
+      ? ['text', 'image', 'audio'] : ['text', 'image'], entry.slug);
+    assert.equal(entries.find(entry => entry.slug === fresh).x_mixrouter.capabilities_known, false);
+    assert.equal(entries.find(entry => entry.slug === model.slug).context_window, model.context_window);
+  }
+  assert.equal(fs.readFileSync(sourceFile, 'utf8'), source);
+});
+
 test('Codex catalog prefers the exact model declaration over the canonical namespaced fallback', () => {
   const canonical = { ...model, slug: 'auto/known-model', service_tiers: [{ id: 'priority', name: 'Fast' }] };
   const exact = { ...model, service_tiers: [], supported_reasoning_levels: [{ effort: 'max' }] };
@@ -149,6 +170,29 @@ test('Codex catalog prefers the exact model declaration over the canonical names
     .models.find(item => item.slug === 'mixr-main');
   assert.deepEqual(main.service_tiers, []);
   assert.deepEqual(main.supported_reasoning_levels, [{ effort: 'max' }]);
+});
+
+test('router catalog can recover a managed catalog without its source sidecar', t => {
+  const directory = fs.mkdtempSync(path.join(temporary, 'sidecar-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const managed = path.join(directory, 'mixrouter-model-catalog.json');
+  fs.writeFileSync(managed, JSON.stringify({ models: [model] }));
+  const document = config.parse('model_catalog_json = "mixrouter-model-catalog.json"\n');
+  const prepared = config.prepareCatalog(path.join(directory, 'config.toml'), document, [
+    { alias: 'mixr-main', model: model.slug, provider: 'native', enabled: true, name: 'main' },
+  ]);
+  const generated = JSON.parse(prepared.content);
+  assert.equal(generated.models.find(item => item.slug === 'mixr-main').context_window, model.context_window);
+  assert.equal(prepared.source, null);
+});
+
+test('status never treats an unknown target placeholder as a capability declaration', () => {
+  const placeholder = { slug: 'unknown-model', x_mixrouter: { capabilities_known: false } };
+  fs.writeFileSync(path.join(temporary, 'catalog.json'), JSON.stringify({ models: [model, placeholder] }));
+  const live = router.liveState().codex;
+  assert.equal(live.reviewer.capabilities_known, false);
+  assert.equal(live.reviewer.metadata_source, '');
+  assert.equal(live.reviewer.context_window, null);
 });
 
 test('Codex direct catalog retains Fast from a namespaced canonical model declaration', () => {
@@ -170,7 +214,7 @@ test('Codex 目录同步按同渠道两个槽的显式模型分别复制能力',
   router.switchCodexRouter({ slots: true });
   const generated = JSON.parse(fs.readFileSync(path.join(temporary, 'mixrouter-model-catalog.json'), 'utf8'));
   assert.deepEqual(generated.models.find(item => item.slug === 'mixr-reviewer'),
-    { ...reviewerModel, slug: 'mixr-reviewer', display_name: 'review-target · reviewer', visibility: 'list', priority: 1,
+    { ...reviewerModel, input_modalities: ['text', 'image'], slug: 'mixr-reviewer', display_name: 'review-target · reviewer', visibility: 'list', priority: 1,
       x_mixrouter: { target: 'review-target', capabilities_known: true } });
   const live = router.liveState().codex;
   assert.equal(live.main.target, 'known-model');
@@ -273,9 +317,131 @@ test('Codex direct keeps newer real-model metadata even when the original catalo
   const entries = JSON.parse(fs.readFileSync(selectedCatalog, 'utf8')).models;
   assert.deepEqual(entries.find(item => item.slug === model.slug), { ...currentModel, supported_in_api: true });
   assert.ok(entries.filter(item => item.slug.startsWith('mixr-')).every(item => item.visibility !== 'list'));
-  assert.equal(document.get('service_tier'), 'fast');
+  assert.equal(document.get('service_tier'), undefined, '模型能力保留，未开启的卡不继承旧速度');
   assert.equal(document.get('model_reasoning_effort'), 'max');
   assert.equal(fs.readFileSync(sourceFile, 'utf8'), originalSource);
+});
+
+test('Codex direct recovers Fast from restored source metadata over an unknown placeholder', () => {
+  const sourceFile = path.join(temporary, 'catalog.json');
+  const declared = { ...model, service_tiers: [{ id: 'priority', name: 'Fast' }],
+    additional_speed_tiers: ['fast'], default_service_tier: 'priority' };
+  fs.writeFileSync(sourceFile, JSON.stringify({ models: [declared] }));
+  fs.writeFileSync(path.join(temporary, 'mixrouter-model-catalog.json'), JSON.stringify({
+    models: [{ slug: model.slug, supported_reasoning_levels: [], base_instructions: 'Keep local instructions',
+      x_mixrouter: { capabilities_known: false } }],
+  }));
+  fs.writeFileSync(path.join(temporary, 'mixrouter-model-catalog.source.json'), JSON.stringify({ source: sourceFile }));
+  fs.writeFileSync(codexFile, initial().replace('model_catalog_json = "catalog.json"',
+    'model_catalog_json = "mixrouter-model-catalog.json"\nservice_tier = "fast"'));
+
+  router.switchCodex(provider);
+  router.updateCodexConfig({ action: 'sync_catalog', revision: router.liveState().codex.revision });
+  const entries = JSON.parse(fs.readFileSync(path.join(temporary, 'mixrouter-model-catalog.json'), 'utf8')).models;
+  const restored = entries.find(item => item.slug === model.slug);
+  assert.deepEqual(restored.service_tiers, declared.service_tiers);
+  assert.deepEqual(restored.additional_speed_tiers, ['fast']);
+  assert.deepEqual(restored.supported_reasoning_levels, model.supported_reasoning_levels);
+  assert.equal(restored.base_instructions, 'Keep local instructions');
+  assert.notEqual(restored.x_mixrouter?.capabilities_known, false);
+  assert.equal(config.read(codexFile).document.get('service_tier'), undefined, '能力不是卡片选择');
+});
+
+test('Codex direct follows the chosen card and rejects a speed write without a card', () => {
+  for (const tier of ['ultrafast', 'fast', '']) {
+    const card = { ...provider, speed_tiers: tier ? [tier] : [] };
+    router._state.store.codex = [card, chat];
+    router.switchCodex(card);
+    router.updateCodexConfig({ action: 'sync_catalog', revision: router.liveState().codex.revision });
+    const document = config.read(codexFile).document;
+    assert.equal(document.get('service_tier'), tier || undefined);
+    assert.equal(document.get('features', 'fast_mode'), !!tier);
+    assert.equal(document.get('features', 'ultrafast_mode'), tier === 'ultrafast');
+    assert.equal(router.liveState().codex.service_tier, tier);
+    assert.equal(document.get('model_reasoning_effort'), 'max');
+    assert.equal(fs.readFileSync(claudeFile, 'utf8'), originalClaude);
+  }
+  const text = fs.readFileSync(codexFile, 'utf8');
+  assert.throws(() => router.updateCodexConfig({ action: 'service_tier', service_tier: 'fast',
+    revision: router.liveState().codex.revision }), /渠道卡片/);
+  assert.equal(fs.readFileSync(codexFile, 'utf8'), text);
+});
+
+test('direct catalog recovers an unknown placeholder from an auto/<id> declaration', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mixr-catalog-auto-'));
+  try {
+    const file = path.join(dir, 'config.toml');
+    fs.writeFileSync(file, 'model_catalog_json = "mixrouter-model-catalog.json"\n');
+    fs.writeFileSync(path.join(dir, 'mixrouter-model-catalog.json'), JSON.stringify({ models: [
+      { slug: 'gpt-x', x_mixrouter: { capabilities_known: false } },
+    ] }));
+    fs.writeFileSync(path.join(dir, 'mixrouter-model-catalog.source.json'),
+      JSON.stringify({ source: path.join(dir, 'catalog.json') }));
+    fs.writeFileSync(path.join(dir, 'catalog.json'), JSON.stringify({ models: [
+      { ...model, slug: 'auto/gpt-x', service_tiers: [{ id: 'priority', name: 'Fast' }] },
+    ] }));
+    const prepared = config.prepareDirectCatalog(file, config.parse(fs.readFileSync(file, 'utf8')), ['gpt-x']);
+    const generated = JSON.parse(prepared.content).models.find(item => item.slug === 'gpt-x');
+    assert.deepEqual(generated.service_tiers, [{ id: 'priority', name: 'Fast' }],
+      '恢复声明是 auto/<id> 时也要顶掉旧占位');
+    assert.notEqual(generated.x_mixrouter?.capabilities_known, false);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('原始模型目录被删后同步不再抛裸 ENOENT(用托管副本里的原始模型继续)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mixr-catalog-source-'));
+  try {
+    const file = path.join(dir, 'config.toml');
+    fs.writeFileSync(file, 'model_catalog_json = "mixrouter-model-catalog.json"\n');
+    fs.writeFileSync(path.join(dir, 'mixrouter-model-catalog.json'), JSON.stringify({ models: [
+      { slug: 'gpt-x', display_name: 'X', visibility: 'list' },
+      { slug: 'mixr-main', display_name: 'main', visibility: 'list' },
+    ] }));
+    fs.writeFileSync(path.join(dir, 'mixrouter-model-catalog.source.json'),
+      JSON.stringify({ source: path.join(dir, 'gone.json') }));
+    const prepared = config.prepareDirectCatalog(file, config.parse(fs.readFileSync(file, 'utf8')), ['gpt-x']);
+    const generated = JSON.parse(prepared.content).models.find(item => item.slug === 'gpt-x');
+    assert.equal(generated.visibility, 'list', '原目录没了也要能继续同步,不能每次保存都 500');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('一条 base_url 非法的 Codex 渠道不拖垮整份状态读取', () => {
+  const file = path.join(temporary, 'state-invalid-base.toml');
+  fs.writeFileSync(file, 'model_provider = "mixr-good"\n[model_providers.mixr-good]\n'
+    + 'base_url = "https://good.example/v1"\nwire_api = "responses"\nexperimental_bearer_token = "sk-good"\n');
+  const providers = [
+    { id: 'bad', name: 'Bad', base_url: 'https://bad.example/v1?x=1', api_key: 'sk-bad' },
+    { id: 'good', name: 'Good', base_url: 'https://good.example', api_key: 'sk-good', model: 'm', models: [] },
+  ];
+  const st = config.state(file, { current: 'good', providers, routerURL: 'http://127.0.0.1:8787', routerToken: 't', slots: [] });
+  assert.equal(st.error, undefined, '非法渠道只该被跳过,不该让整份状态读取失败');
+  assert.equal(st.match, true);
+  assert.equal(st.direct_provider_id, 'good');
+});
+
+test('CRLF 配置照常解析,写回保持原换行', () => {
+  const text = 'model = "a"\r\n[model_providers.mixr-x]\r\nname = "X"\r\n';
+  assert.equal(config.parse(text).get('model'), 'a');
+  const patched = config.patch(text, { top: { model_provider: 'mixr-x' },
+    section: 'mixr-x', provider: { base_url: 'https://x.example/v1' } });
+  assert.equal(config.parse(patched).get('model_provider'), 'mixr-x');
+  assert.equal(config.parse(patched).get('model_providers', 'mixr-x', 'base_url'), 'https://x.example/v1');
+  assert.match(patched, /\r\n/, '写回沿用原文件的 CRLF,不混入裸 LF');
+  for (const line of patched.split('\r\n').slice(0, -1)) assert.doesNotMatch(line, /\n/);
+});
+
+test('点号键写 features 时继续用点号键,内联表则明确拒绝而不是写重复表', () => {
+  const dotted = config.patch('features.web_search_request = true\n',
+    { tables: [{ parts: ['features'], values: { fast_mode: true } }] });
+  assert.match(dotted, /features\.fast_mode = true/);
+  assert.doesNotMatch(dotted, /^\[features\]/m, '点号键已定义隐式表,不能再追加同名表头');
+  const document = config.parse(dotted);
+  assert.equal(document.get('features', 'fast_mode'), true);
+  assert.equal(document.get('features', 'web_search_request'), true);
+
+  assert.throws(() => config.patch('features = { web_search_request = true }\n',
+    { tables: [{ parts: ['features'], values: { fast_mode: true } }] }), /已定义为值/,
+  '内联表不能从外面追加键,必须报错而不是写坏 config.toml');
 });
 
 test('Codex preserves providers referenced by profiles and blocks ambiguous profile writes', () => {
@@ -477,4 +643,60 @@ test('Codex 热路径配置与模型目录源文件按文件签名缓存,变化�
   } finally {
     fs.readFileSync = realRead;
   }
+});
+
+test('手动速度声明只补 service_tiers / additional_speed_tiers，不猜其他能力', () => {
+  const directory = fs.mkdtempSync(path.join(temporary, 'speed-declared-'));
+  const file = path.join(directory, 'config.toml');
+  fs.writeFileSync(path.join(directory, 'catalog.json'), JSON.stringify({ models: [model] }));
+  const document = config.parse('model_catalog_json = "catalog.json"\n');
+  const slots = [{ alias: 'mixr-main', model: 'unknown-model', provider: 'native', enabled: true, name: 'main' }];
+
+  const routed = JSON.parse(config.prepareCatalog(file, document, slots, [
+    { id: 'native', speed_tiers: ['fast', 'ultrafast'] },
+  ]).content).models.find(item => item.slug === 'mixr-main');
+  assert.deepEqual(routed.service_tiers.map(tier => tier.id), ['priority', 'ultrafast']);
+  assert.deepEqual(routed.additional_speed_tiers, ['fast']);
+  assert.equal(routed.x_mixrouter.capabilities_known, false, '速度声明不等于模型能力已知');
+  assert.deepEqual(routed.supported_reasoning_levels, []);
+
+  const fastOnly = JSON.parse(config.prepareCatalog(file, document, slots, [
+    { id: 'native', speed_tiers: ['fast'] },
+  ]).content).models.find(item => item.slug === 'mixr-main');
+  assert.deepEqual(fastOnly.service_tiers.map(tier => tier.id), ['priority']);
+
+  const direct = JSON.parse(config.prepareDirectCatalog(file, document, ['unknown-model'], ['fast']).content).models.find(item => item.slug === 'unknown-model');
+  assert.deepEqual(direct.service_tiers.map(tier => tier.id), ['priority']);
+  assert.deepEqual(direct.additional_speed_tiers, ['fast']);
+
+  const canonical = { ...model, slug: 'known-model', service_tiers: [{ id: 'priority', name: 'Fast' }] };
+  fs.writeFileSync(path.join(directory, 'catalog.json'), JSON.stringify({ models: [canonical] }));
+  const merged = JSON.parse(config.prepareDirectCatalog(file, document, ['known-model'], ['fast', 'ultrafast']).content).models.find(item => item.slug === 'known-model');
+  assert.deepEqual(merged.service_tiers.map(tier => tier.id), ['priority', 'ultrafast'], '已有声明不重复，只补缺的档');
+});
+
+test('旧版本注入的占位速度档在关闭声明后清掉，源目录自身的声明确保留', () => {
+  const directory = fs.mkdtempSync(path.join(temporary, 'speed-legacy-'));
+  const managed = path.join(directory, 'mixrouter-model-catalog.json');
+  const document = config.parse('model_catalog_json = "mixrouter-model-catalog.json"\n');
+  const priority = [{ id: 'priority', name: 'Fast' }];
+  fs.writeFileSync(managed, JSON.stringify({ models: [
+    { slug: 'unknown-model', x_mixrouter: { capabilities_known: false },
+      service_tiers: priority, additional_speed_tiers: ['fast'] },
+    { slug: 'known-model', service_tiers: priority, additional_speed_tiers: ['fast'] },
+  ] }));
+  const direct = (models, declarations) => JSON.parse(config.prepareDirectCatalog(
+    path.join(directory, 'config.toml'), document, models, declarations).content).models;
+
+  const closed = direct(['unknown-model']);
+  assert.equal(closed.find(item => item.slug === 'unknown-model').service_tiers, undefined,
+    '占位条目没有源声明，旧注入的档位不能当成原始值留着');
+  const known = direct(['known-model']).find(item => item.slug === 'known-model');
+  assert.deepEqual(known.service_tiers, priority, '源目录自己声明的档位关闭渠道声明后仍保留');
+
+  const reopened = direct(['unknown-model'], ['fast'])
+    .find(item => item.slug === 'unknown-model');
+  assert.deepEqual(reopened.service_tiers.map(tier => tier.id), ['priority']);
+  assert.equal(reopened.x_mixrouter.speed_origin.service_tiers, null,
+    '重新声明时原始值记为 null，下一次关闭才能彻底还原');
 });

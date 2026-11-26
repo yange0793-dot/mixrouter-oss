@@ -13,7 +13,7 @@ Claude Code / Codex 入口的判定顺序是固定的四段,唯一定义在 `lib
 | # | 阶段 | 说明 |
 | --- | --- | --- |
 | 1 | 已知压缩请求 | 只有识别为压缩的请求(§6 判据)走「压缩设置」里的渠道、模型与 Key |
-| 2 | 槽位别名 | 请求模型名精确等于 `mixr-<槽名>`(Claude 组另兼容 `claude-mixr-<槽名>`,末尾 `[1M]` 不参与路由)时命中:会话槽位覆盖优先,其次全局槽位表;槽位后备池按序 |
+| 2 | 槽位别名 | 请求模型名精确等于 `mixr-<槽名>`(Claude 组另兼容 `claude-mixr-<槽名>`,末尾 `[1M]` 不参与路由)时命中:按全局槽位表选择;槽位后备池按序 |
 | 3 | 精确登记模型 | 模型名与某个已登记模型名相同(忽略大小写、去掉末尾 `[1M]`),且**恰好一个**启用且有效的渠道登记它 |
 | 4 | 前缀命名空间(回退) | 请求名形如 `provider/model` 时,前缀按渠道 id、寻址别名 `slug`、归一化渠道名(小写、去掉空格/连字符/下划线)匹配;命中唯一渠道且该渠道登记了 `model` 才落点 |
 
@@ -22,8 +22,7 @@ Claude Code / Codex 入口的判定顺序是固定的四段,唯一定义在 `lib
 前缀认不出、命中多个渠道、或渠道没登记该模型,都明确失败,不猜。
 
 都不命中时明确失败(`no_route_error`),原因分三大类:模型名没有任何渠道登记,或前缀无法解析;
-**多个**启用且有效的渠道登记了同一模型名(歧义,`model_ambiguous_error`,错误里列出是哪几个渠道;
-该对话已手动钉定在其中一个候选渠道时按钉定落点,不报歧义);
+**多个**启用且有效的渠道登记了同一模型名(歧义,`model_ambiguous_error`,错误里列出候选渠道，可用 `渠道ID/模型名` 或槽位别名指定);
 命中的槽位/渠道已停用或删除(`provider_disabled_error` / `no_route_error`)。
 不会回退到别的模型、别的渠道或任何默认目标。
 
@@ -51,16 +50,17 @@ Claude Code / Codex 入口的判定顺序是固定的四段,唯一定义在 `lib
 | `api_key` | 不能含换行或控制字符;渠道有多 Key 清单时 `api_key` 恒等于生效那把 |
 | `models` | Claude 组:模型名数组,第一项是主模型,支持 `[1M]` 后缀;Codex 组:可选登记候选列表,须为字符串数组,去空白和重复项 |
 | `model` | Codex 组必填:独立的渠道默认模型名,须非空;候选列表和槽位落点不覆盖它 |
-| `wire_api` | Claude 组:`anthropic`(缺省)/ `responses` / `chat`;Codex 组:`responses`(缺省)/ `chat` |
+| `wire_api` | Claude 组:`anthropic`(缺省)/ `responses` / `chat` / `gemini`;Codex 组:`responses`(缺省)/ `chat` |
 | `ua` | 渠道级 User-Agent,压过客户端自己的 UA |
 | `direct` | `true` = 这个渠道跳过 `MIXR_UPSTREAM_PROXY` 隧道 |
-| `proxy_url` | 渠道级出站代理;非空 = 这个渠道强制走该 HTTP CONNECT 代理,空/缺省 = 跟 `MIXR_UPSTREAM_PROXY` 走;只接受 `http://` 地址,不能带 `user:pass@`、查询串或片段;与 `direct: true` 互斥(同时给 400) |
+| `proxy_url` | 渠道级出站代理;非空 = 这个渠道强制走该 HTTP CONNECT 代理,空/缺省 = 跟 `MIXR_UPSTREAM_PROXY` 走;写 `system` = 跟随 macOS 系统代理(VPN 开关与端口自动适应,读取失败回直连);显式地址只接受 `http://`,不能带 `user:pass@`、查询串或片段;与 `direct: true` 互斥(同时给 400) |
 | `enabled` | 默认启用 |
 | `keys` / `active_key` | 多 Key 清单 `[{id,label,key}]` 与当前生效 Key |
 | `key_fallback` | 布尔值，默认关闭；明确开启后才在账号故障时尝试同渠道备用 Key，不改 `active_key` 或模型 |
 
 `wire_api` 怎么选:渠道直接吃 Anthropic `/v1/messages` → 留空;模型只挂在
-Responses 型通道上 → Claude 组标 `responses`;网关只开 `/v1/chat/completions` → 标 `chat`。
+Responses 型通道上 → Claude 组标 `responses`;网关只开 `/v1/chat/completions` → 标 `chat`;
+Gemini 原生 `/v1beta/models/<模型>:streamGenerateContent` → 标 `gemini`。
 配错时不会静默降级:路由命中的渠道协议与请求端点不匹配会回 `wire_api_mismatch_error`;
 但有些错误上游自己也会回 4xx,那种情况看到的是上游原文,不一定是这个错误码。
 
@@ -74,7 +74,8 @@ Responses 型通道上 → Claude 组标 `responses`;网关只开 `/v1/chat/comp
 
 只支持 `http://` 的 CONNECT 代理,不支持 SOCKS。不允许 `user:pass@`:代理口令会明文写进
 `providers.json`,还会被接口响应原样回显;查询串与片段也不收,出站只用主机与端口。
-它只回答"这个渠道从哪出网",不会自动探测系统里哪个代理可用,也不读系统代理(见第 10 节)。
+它只回答"这个渠道从哪出网",默认不会自动探测系统里哪个代理可用,也不读系统代理;
+只有渠道显式写 `proxy_url: "system"` 时才跟随 macOS 系统代理(见第 10 节)。
 
 为什么按渠道而不是全局开隧道:一台机器上"必须出境"的往往只有个别上游,全局隧道会让本来
 直连就通的国内站点白绕一趟出境,更慢,也更容易被中间设备掐断。2026-10-28 实测(同一条 curl
@@ -109,7 +110,7 @@ Responses 型通道上 → Claude 组标 `responses`;网关只开 `/v1/chat/comp
 | `api_key` | 新渠道必填;已有渠道省略或留空时使用保存的 Key。非空值仅覆盖本次请求 |
 | `provider_id` | 已有渠道 ID;省略即作为未保存的渠道获取 |
 | `key_id` | 指定该渠道中已保存的账号,包括旧单 Key 的 `klegacy`;省略用当前生效 Key,未知 ID 不回退 |
-| `wire_api` | `anthropic` / `responses` / `chat`;省略用渠道值,新渠道默认 Anthropic |
+| `wire_api` | `anthropic` / `responses` / `chat` / `gemini`;省略用渠道值,新渠道默认 Anthropic |
 | `direct` | 布尔值,决定本次是否跳过出站代理;省略用渠道值。保存的自定义 UA 同样沿用 |
 
 成功返回 `{"models":["model-a","model-b"]}`,按上游顺序去重。接受标准 `data` 模型数组,
@@ -131,8 +132,8 @@ Anthropic `has_more` / `last_id` 分页通过同一端点的 `after_id` 继续�
 渠道的 `direct: true` 只让这个渠道的转发与探活跳过进程内 HTTP CONNECT 隧道,直连连接
 仍复用 keep-alive。它不改客户端配置,也不能绕过操作系统 TUN/VPN。`direct`、
 `MIXR_UPSTREAM_PROXY` 与渠道 `proxy_url` 都没配时本来就直连,不会自动跟随 macOS
-系统代理或其他代理软件的规则。要反过来强制某个渠道出境,用该渠道的 `proxy_url`;
-两者互斥,同时出现会被写接口拒绝。
+系统代理或其他代理软件的规则;需要跟随就显式写 `proxy_url: "system"`。要反过来强制某个渠道出境,
+用该渠道的 `proxy_url`;两者互斥,同时出现会被写接口拒绝。
 「直连」只决定路径,不保证 DNS 返回的每个 CDN 地址都可达。
 
 直连池显式启用多地址尝试,每个候选等待 1000ms 再切下一个,避免沿用 Node 部分版本的
@@ -143,7 +144,7 @@ TCP/HTTPS 握手完成就清理建连计时器,后续首响应、推理等待、
 
 ---
 
-## 2. 会话身份、粘性与覆盖
+## 2. 会话身份、粘性与活动记录
 
 ### 对话身份
 
@@ -156,66 +157,14 @@ TCP/HTTPS 握手完成就清理建连计时器,后续首响应、推理等待、
 内容指纹 = 「system/instructions + 首条用户消息」的 sha1,同内容即同对话。
 同一个对话里的所有请求(子代理、`count_tokens`、标题生成)**只要客户端带了同一身份**,
 就共享会话键并默认落在同一个渠道上,从而不打断 prompt 缓存。这个"默认"不是绝对承诺:
-槽位请求按槽位表走、已知压缩请求不参与粘性、Key 失效换号与失败重试、
-显式改绑与覆盖也会改变落点。
+槽位请求按槽位表走、已知压缩请求不参与粘性、Key 失效换号与失败重试也会改变落点。
 
 相关变量:`MIXR_SESSION_TTL_MIN`(默认 720)、`MIXR_SESSION_MAX`(1000)、
 `MIXR_MAX_ATTEMPTS`(10)、`MIXR_SESSION_LABEL=0`。
 
-### 手动钉定与解绑
+### 会话活动
 
-- **手动改绑(钉定)**压过自动落点,且允许指定候选之外的渠道;`POST /api/sessions/:key/pin`
-  传空 `provider` = 解除钉定,下次请求重新按固定选择顺序解析。
-- 钉定属于**显式配置**,不会被空闲 TTL 或容量上限自动回收;代价是长跑实例里会长期留在
-  会话表,受 `MIXR_SESSION_MAX` 约束。
-- **解除钉定**只清钉定,保留这条会话的 Key / 槽位覆盖;
-  **删除会话**(`DELETE /api/sessions/:key`,控制台「解绑」)连同覆盖一起删除。
-- 代理每次请求结束会记录 `actual`(最近实际落点,**照记**)与 `binding`(自动落点)。
-  手动钉定的记录**不允许自动落点回写**——否则一次临时故障改落到别处,
-  就等于把钉定永久废掉。这是"显式配置优先于自动推断"的第一处落地。
-- 会话列表给每条会话三层状态:`configured`(有没有显式配置)、`required`(存下来的要求)、
-  `bound`(当前绑定及来源 manual/auto/none)、`actual`(最近真实请求落点)。
-  没有真实请求时 `actual` 为 `null`,显示「暂无」,不拿路由预览冒充实际落点。
-
-### 会话级 Key 与槽位覆盖
-
-覆盖存在 `sessions.json` 的会话记录里(`routing: {keys, slots}`),只引用渠道内已有的
-**Key ID**,**不重复存 Key 明文**;空映射即继承全局。控制台入口为
-「会话 → 当前绑定 → 配置 Key / 槽位」:逐槽选择渠道和落点模型,模型可自定义,
-可复制未覆盖的全局渠道/模型到草稿(不含备池),点击保存才写入。普通请求钉定在
-「普通请求渠道」展开设置,渠道级 Key 位于槽位编辑器下方。接口是
-`GET/PUT /api/sessions/:key/routing`,命令行包装是
-`mixctl sessions config|set-key|set-slot|clear-slot|reset`。
-
-- **Key 覆盖** `routing.keys`:`{渠道ID: KeyID}`。这条对话打到该渠道时用指定账号。
-- **槽位覆盖** `routing.slots`:`{槽名: {provider, model?, key_id?}}`,按**槽名**命中。
-  Claude 组固定五槽,Codex 组槽名自拟;一个覆盖限单一渠道,没有独立备池
-  (要池化就在全局槽位表里配)。
-
-**省略字段时的落点**(覆盖是这一槽**整体替换**全局槽位,不是逐字段合并):
-
-- 不给 `model`:这一槽不覆盖模型,落点取所绑渠道自己的默认模型——Claude 渠道取
-  `models[0]`,Codex 渠道取渠道的 `model`。它不是"回落全局槽位那一档的模型"。
-- 不给 `key_id`:先看这条会话的 `routing.keys[渠道]`,没有才用渠道当前生效 Key。
-  槽位级 `key_id` 更具体、优先。
-
-**优先级与边界**:
-
-- 普通内容请求:槽位先看会话覆盖,再看全局槽位表;没有命中槽位时按精确登记模型匹配,
-  手动钉定保持原语义。已知压缩请求仍优先。
-- 条目不存在就是继承;`--inherit` / `clear-slot` 删条目,`reset` 一次清空。
-  改动从后续新请求生效——在途请求持有开始处理时的配置快照。
-- 只适用于传来**同一会话身份**的请求。传了不同 `session_id` 的子代理不自动继承。
-- 覆盖里点名的 Key 被删除、停用、重复或为空时返回 503 `provider_key_unavailable_error`,
-  不会改用渠道当前 Key;固定 Key 的请求也只在同一账号上重试。
-- 低可信身份(`fp:` / `cxf:` / `anon` / `cx-anon`)不能**新建**覆盖
-  (`PUT` 返回 400);存量覆盖照读、照导出、照清理。
-- 每次写入读-改-写并带 `expected_revision`:版本冲突报 `revision_conflict` 并放弃写入。
-  服务端校验**整份**覆盖,盘上有一处引用已删渠道或 Key,连"只改一项"也会被拒。
-
-命令行**不接受 Key 明文**(argv 会进 shell 历史与 `ps` 输出),只认 Key ID。
-每次请求有有界超时(`MIXR_SESSION_CLI_TIMEOUT_MS`,默认 10 秒);超时只保证命令会回来,
-不保证没写进去,报错后请用 `config` 复核。
+`GET /api/sessions` 返回活跃对话的请求量、自动渠道记忆（`bound`）与最近实际请求（`actual`）。控制台「会话」和 `mixctl sessions` 可以查看这些记录。`DELETE /api/sessions/:key` 删除单条记录，`DELETE /api/sessions` 清空活动列表。历史请求由日志单独保存。
 
 ### 会话标签
 
@@ -261,8 +210,9 @@ Claude Code / Codex 的全局槽位表存在 `<MIXR_DATA_DIR>/slots.json`(`{vers
 不需要再点应用或重启来改变转发落点;目录显示名标明槽位的当前实际目标。
 同步不改 `model_reasoning_effort`、用户上下文设置或其它客户端字段。
 
-托管目录优先采用本地原始目录中的目标模型能力;未知目标只登记身份,不猜测上下文窗口、
-推理档位或工具能力。原生选择器会缓存目录和显示名,实测没有可用的刷新接口;
+MixRouter 默认把所有渠道模型标为支持文本和图片输入。新建渠道、给已有渠道追加模型或更换槽位时无需手动打标。
+`GET /v1/models` 和 Codex 托管目录（直连与路由）均声明 `input_modalities`；控制台「模型与上下文」的视觉栏标明「默认」，不代表上游实测。
+其余能力优先采用本地原始目录的声明；未知目标不猜测上下文窗口、推理档位或工具能力。原生选择器会缓存目录和显示名,实测没有可用的刷新接口;
 重新打开客户端可读取新目录,磁盘更新不会即时刷新已打开的选择器。
 `profile`、项目配置及未登记的真实模型名不自动跟随全局主槽。
 
@@ -275,7 +225,7 @@ Claude Code / Codex 的全局槽位表存在 `<MIXR_DATA_DIR>/slots.json`(`{vers
 
 **槽位落点的性质**:
 
-- 不走会话粘性、不复用对话钉定、不改变对话绑定;按槽位自己的后备池顺序挑选(见第 3 节)。
+- 独立于普通请求的自动渠道粘性;按槽位自己的后备池顺序挑选(见第 3 节)。
 - 槽位可以配 `pool` 与 `strategy`。`resolveSlot` 会**自动把槽位的 `provider` 排到池首**,
   `pool` 里只需写后备成员;`priority` 策略下主渠道仍是主选。
 - 渠道停用/删除得到明确的 `provider_disabled_error` / `no_route_error`。
@@ -305,15 +255,24 @@ Claude Code / Codex 的全局槽位表存在 `<MIXR_DATA_DIR>/slots.json`(`{vers
 
 ## 4. 协议互转
 
-三条线都是**进程内**双向转换。落点由渠道的 `wire_api` 决定。
+以下线路都是**进程内**双向转换。落点由渠道的 `wire_api` 决定。
 
 | 线路 | 请求方向 | 响应方向 |
 | --- | --- | --- |
 | Anthropic → Responses | `system→instructions`、`tool_use→function_call`、`tool_result→function_call_output`、图片→`input_image`、`max_tokens→max_output_tokens` | Responses 的 JSON/SSE 译回 `message` / `message_start…message_stop`(明文 reasoning 保留为 thinking,usage 穿过翻译层) |
 | Claude → Chat Completions | system 进首条消息、`tool_use→tool_calls`、`tool_result→role:tool`、顶层图片转 `image_url` data URI、`reasoning_content→thinking` | chat SSE 译回 Anthropic SSE;工具参数攒齐再物化;没有终态不得补 `message_stop` |
+| Claude → Gemini | `system→systemInstruction`、`tool_use→functionCall`、`tool_result→functionResponse`、工具 schema→`parametersJsonSchema`、图片→`inlineData/fileData` | GenerateContent JSON/SSE 译回 Anthropic;保留工具签名、并行调用、思考摘要、缓存及思考用量;空流与缺失终态报错 |
 | Responses → Chat | `instructions→system`、`developer→system`、`function_call→assistant.tool_calls`、`function_call_output→role:tool`、可读 `reasoning` 关联为 assistant 的 `reasoning_content`、自动加 `stream_options.include_usage` | chat SSE 译回 responses SSE;**首个文本 delta 之前先发 `response.output_item.added`**;工具调用整包下发 `function_call` item |
 
 几条容易踩的实现约定:
+
+- **Gemini 渠道**:在 Claude 组选择 `Gemini GenerateContent`,填写原生 API 的根地址或
+  `/v1beta` 地址、Key 和精确模型名,然后使用 Claude 路由模式。可用
+  `claude --model gemini-4-neon` 或 `claude --model gemini-4-carbon` 选择已登记模型。
+  工具的 `thoughtSignature` 与原生调用 ID 编码在 Anthropic 工具 ID 中,恢复会话及重启代理
+  不依赖内存缓存;签名始终回到原始 `functionCall` 所在的 Part,不会伪造缺失签名。
+  不将 Gemini 渠道同步成 Codex Responses 渠道。`count_tokens` 当前与其它转换线一样按体积估算。
+  模型是否在线仍取决于上游;HTTP 200 空流不代表生成成功。
 
 - **思考回放按实际出站模型选格式**,不按渠道也不按客户端别名:有些模型用
   `summary:[{type:"summary_text",text}]`,DeepSeek 系用 `content:[{type:"reasoning_text",text}]`。
@@ -823,7 +782,7 @@ require 之后再改不生效。
 | `MIXR_RESPONSE_ARCHIVE` | 关 | 仅 `on` 开启上游响应正文归档 |
 | `MIXR_RESPONSE_ARCHIVE_DIR` | `<MIXR_DATA_DIR>/logs/responses` | 返回归档私有目录 |
 | `CLAUDE_CODE_AUTO_COMPACT_WINDOW` | 未设 | 压缩窗口的环境覆盖,优先于磁盘设置 |
-| `MIXR_UPSTREAM_PROXY` / `MIXR_UPSTREAM_PROXY_BYPASS` | 空 | 全局出站 HTTP CONNECT 隧道;环回地址永不隧道。渠道 `proxy_url` 会覆盖它;**不读系统代理**,`NODE_USE_ENV_PROXY` 对它也无效 |
+| `MIXR_UPSTREAM_PROXY` / `MIXR_UPSTREAM_PROXY_BYPASS` | 空 | 全局出站 HTTP CONNECT 隧道;环回地址永不隧道。渠道 `proxy_url` 会覆盖它;**默认不读系统代理**(渠道写 `proxy_url: "system"` 时例外),`NODE_USE_ENV_PROXY` 对它也无效 |
 | `MIXR_UPSTREAM_IDLE_MS` | 5000 | 出站空闲连接回收阈值;`0` = 关掉空闲计时 |
 | `MIXR_UPSTREAM_CONNECT_TIMEOUT_MS` | 15000 | 直连 DNS/TCP/TLS 初次建连硬截止,握手后清理;正整数 1–600000,非法值或 0 回默认;不改模型等待预算 |
 | `MIXR_BODY_LIMIT_MB` | 64 | 请求体上限 |
@@ -837,12 +796,13 @@ require 之后再改不生效。
 | `MIXR_MAX_ATTEMPTS` / `MIXR_CONV_RETRIES` | 10 / 3 | 候选尝试配额(同一渠道可重复)/ 同渠道内换 cache 代际额外重试配额 |
 | `MIXR_MAX_UPSTREAM_CALLS` | 两项配额之和 | 可选的总调用硬上限(含首次),只收紧预算,范围 1–200 |
 | `MIXR_RETRY_DELAY_MS` | 1000 | 每次重试前的等待毫秒数(0–60000) |
-| `MIXR_SESSION_TTL_MIN` / `MIXR_SESSION_MAX` | 720 / 1000 | 会话绑定空闲失效时间(分钟)/ 会话表上限 |
+| `MIXR_SESSION_TTL_MIN` / `MIXR_SESSION_MAX` | 720 / 1000 | 会话活动记录的空闲保留时间(分钟)/ 会话表上限 |
 | `MIXR_SESSION_LABEL` | 开 | `0` 关掉会话标签采集 |
-| `MIXR_SESSION_CLI_TIMEOUT_MS` | 10000 | `mixctl sessions` 每次请求的有界超时 |
 
-**出站代理不读系统代理**:`MIXR_UPSTREAM_PROXY` 与渠道 `proxy_url` 都只在显式给出地址时生效,
-不会自动探测系统里正开着的代理。VPN 的系统代理模式下,只有主动读 macOS 代理设置的程序
+**出站默认不读系统代理**:`MIXR_UPSTREAM_PROXY` 与渠道 `proxy_url` 的显式地址都只在给出地址时生效,
+不会自动探测系统里正开着的代理。唯一的例外是渠道显式写 `proxy_url: "system"`:每次出站前读
+macOS 当前代理(10 秒缓存),VPN 开关与端口变化自动适应,读取失败或非 macOS 回直连。
+其余情况下,VPN 的系统代理模式下,只有主动读 macOS 代理设置的程序
 (浏览器)才走 VPN;mixrouter 的每条出站都显式传自己的 agent(`lib/upstream-proxy.js` 的
 `transportAgent`),绕开了这一步。`NODE_USE_ENV_PROXY=1` 配 `https_proxy` 同样无效:实测不传
 agent 时 200,显式传 agent 时握手失败,而 mixrouter 恰恰每条都传。系统级 TUN 模式仍有效,

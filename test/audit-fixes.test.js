@@ -505,6 +505,8 @@ test('畸形消息数组不能掀翻进程(messages 元素是 null/数字)', asy
     { model: 'claude-conv', max_tokens: 8, messages: ['str'] },
     { model: 'claude-conv', max_tokens: 8, messages: [null, { role: 'user', content: 'hi' }] },
     { model: 'claude-conv', max_tokens: 8, messages: [{ role: 'user', content: [null, 7] }] },
+    { model: 'claude-conv', max_tokens: 8, messages: [{ role: 'user', content: [{ type: 'text', text: 42 }] }] },
+    { model: 'claude-conv', max_tokens: 8, messages: [{ role: 'user', content: [{ type: 'text', text: {} }] }] },
   ];
   for (const body of bad) {
     const r = await rawRequest(proxyPort, 'POST', '/v1/messages', { body });

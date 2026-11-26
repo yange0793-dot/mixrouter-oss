@@ -553,7 +553,7 @@ test('Claude 通路:登记的 [1M] 后缀照样剥掉并补 beta 头', async () 
 });
 
 // ---------------------------------------------------------------- 会话 API / 日志 / 状态
-test('会话 API:Codex 对话只能绑 Codex 组渠道', async () => {
+test('会话 API:Codex 活动记录展示实际渠道', async () => {
   useCodexSlot('main', { provider: 'k1', model: 'slot-model' });
   _state.sessions.clear();
   await callCodex('cx-api', { model: 'mixr-main' });
@@ -561,18 +561,13 @@ test('会话 API:Codex 对话只能绑 Codex 组渠道', async () => {
   const mine = list.find(s => s.key === 'cx:cx-api');
   assert.ok(mine, 'Codex 会话要出现在会话列表里');
   assert.strictEqual(mine.app, 'codex');
-  assert.strictEqual(mine.pinned, false);
+  assert.ok(!('pinned' in mine));
   assert.ok(!JSON.stringify(list).includes('sk-k1'), '会话数据不能带出密钥');
 
-  const ok = await rawRequest(uiPort, 'POST', '/api/sessions/cx%3Acx-api/pin', { body: { provider: 'k2' } });
-  assert.strictEqual(ok.status, 200);
-  assert.strictEqual(JSON.parse(ok.text).session.provider_name, 'codex二');
-
-  const cross = await rawRequest(uiPort, 'POST', '/api/sessions/cx%3Acx-api/pin', { body: { provider: 'p1' } });
-  assert.strictEqual(cross.status, 404, '不能把 Codex 对话绑到 Claude 组渠道');
+  assert.equal(mine.actual.provider, 'k1');
 });
 
-test('会话钉定解开同名模型歧义,取消钉定后重新明确失败', async () => {
+test('已有会话的同名模型需要明确渠道前缀', async () => {
   clearSlots();
   _state.sessions.clear();
   const savedCodex = structuredClone(_state.store.codex);
@@ -585,13 +580,7 @@ test('会话钉定解开同名模型歧义,取消钉定后重新明确失败', a
     const ambiguous = await callCodex('cx-pin', { model: 'dual-model' });
     assert.strictEqual(ambiguous.status, 409, ambiguous.text);
     assert.strictEqual(mock.requests.length, before, '歧义不得擅自选一家渠道');
-    const pin = await rawRequest(uiPort, 'POST', '/api/sessions/cx%3Acx-pin/pin', { body: { provider: 'k2' } });
-    assert.strictEqual(pin.status, 200, pin.text);
-    const resolved = await callCodex('cx-pin', { model: 'dual-model' });
-    assert.strictEqual(resolved.status, 200, resolved.text);
-    assert.strictEqual(resolved.hit.headers.authorization, 'Bearer sk-k2', '钉定指定哪家就走哪家');
-    await rawRequest(uiPort, 'POST', '/api/sessions/cx%3Acx-pin/pin', { body: { provider: '' } });
-    assert.strictEqual((await callCodex('cx-pin', { model: 'dual-model' })).status, 409, '解除钉定后歧义重新明确失败');
+    assert.strictEqual((await callCodex('cx-pin', { model: 'k2/dual-model' })).status, 200);
   } finally { _state.store.codex = savedCodex; }
 });
 

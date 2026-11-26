@@ -504,15 +504,15 @@ test('Codex 直连按实际渠道置顶,路由按 main 与其它槽引用置顶'
   }
 });
 
-test('五个次级操作收为具名图标按钮,原 small/data-action/onclick 与危险类保留', async () => {
+test('次级操作收为具名图标按钮,原 small/data-action/onclick 与危险类保留', async () => {
   const h = await harness();
   h.run("view = 'providers'; renderProviders()");
   const cases = [
     ['test', '测试', 'testProvider'], ['probe', '测活', 'probeModels'], ['edit', '编辑', 'openProvider'],
-    ['toggle', '停用', 'toggleProvider'], ['delete', '删除', 'delProvider'],
+    ['toggle', '停用', 'toggleProvider'], ['sync', '同步到 Codex', 'syncProvider'], ['delete', '删除', 'delProvider'],
   ];
-  const checkActions = (card, id, labels = {}) => {
-    assert.equal((card.match(/<button\b[^>]*\bprovider-icon-action\b/g) || []).length, 5);
+  const checkActions = (card, id, labels = {}, expected = 6) => {
+    assert.equal((card.match(/<button\b[^>]*\bprovider-icon-action\b/g) || []).length, expected);
     for (const [action, defaultLabel, handler] of cases) {
       const label = labels[action] || defaultLabel;
       const button = card.match(new RegExp(`<button\\b[^>]*data-action="${action}"[^>]*>[\\s\\S]*?</button>`))?.[0];
@@ -530,7 +530,17 @@ test('五个次级操作收为具名图标按钮,原 small/data-action/onclick �
   };
   checkActions(cardOf(h, 'a1'), 'a1');
   h.run("curApp='codex'; renderProviders()");
-  checkActions(cardOf(h, 'o2'), 'o2', { test: '路由器检测', probe: '路由器测活', toggle: '启用' });
+  const codexCard = cardOf(h, 'o2');
+  checkActions(codexCard, 'o2', { test: '路由器检测', probe: '路由器测活', toggle: '启用', sync: '同步到 Claude Code' }, 8);
+  for (const [tier, label] of [['fast', 'Fast'], ['ultrafast', 'Ultra Fast']]) {
+    const button = codexCard.match(new RegExp(`<button\\b[^>]*data-action="speed-${tier}"[^>]*>[\\s\\S]*?</button>`))?.[0];
+    assert.ok(button, `Codex 卡片有 ${label} 声明按钮`);
+    assert.match(button, /class="[^"]*\bprovider-icon-action\b/);
+    assert.match(button, /aria-pressed="(?:true|false)"/);
+    assert.ok(button.includes(`aria-label="开启 ${label}"`));
+    assert.ok(button.includes(`onclick="declareProviderSpeed(${h.run('handlerArg(' + JSON.stringify('o2') + ')')},'${tier}')"`));
+  }
+  assert.doesNotMatch(cardOf(h, 'a1'), /data-action="speed-/, 'Claude 卡片不出现 Codex 速度声明');
 });
 
 test('Claude 路由模式:按客户端 env 实际写入的槽位标「路由在用」,按钮写明会退出路由', async () => {
@@ -549,7 +559,7 @@ test('Claude 路由模式:按客户端 env 实际写入的槽位标「路由在�
   for (const card of [main, solo]) assert.doesNotMatch(card.match(/<button\b[^>]*data-action="switch"[^>]*>/)?.[0] || '', /class="[^"]*\bprimary\b/, '路由模式下改为直连不是主操作');
   // #3 只能走路由的渠道不摆禁用主按钮,换成说明标签,原因在 title
   assert.doesNotMatch(conv, /data-action="switch"/);
-  assert.match(conv, /<span class="tag route-only-tag" title="该渠道只挂 Codex 型通道[^"]*">仅路由可用<\/span>/);
+  assert.match(conv, /<span class="tag route-only-tag" title="该渠道需要协议转换[^"]*">仅路由可用<\/span>/);
   // 离线没有"在用"这回事
   h.run('online = false; renderProviders()');
   assert.doesNotMatch(h.get('prov-grid').innerHTML, /路由在用/);
@@ -754,16 +764,17 @@ test('不合法的逗号分组不能被去逗号后放行,小数与安全整数�
   assert.equal(h.requests.some(r => r.url === '/api/codex/config' && r.method === 'POST'), false, '无效分组不发送保存请求');
 });
 
-test('#29 多 Key 渠道隐藏无效的单行 API Key;清单删空后退回单 Key 并恢复提示', async () => {
+test('#29 多 Key 渠道隐藏单行 Key;清单删空时明确提示移除凭据', async () => {
   const h = await harness();
   h.run("openProvider('a1')");
   assert.equal(h.get('m-key').hidden, true, '有清单时单行 Key 不参与保存,不该摆出来');
   assert.match(h.get('m-key-hint').textContent, /清单/);
   h.run('removeKeyDraft(2); removeKeyDraft(1); removeKeyDraft(0)');
   assert.equal(h.get('m-key').hidden, false);
-  assert.match(h.get('m-key-hint').textContent, /留空保持不变/);
+  assert.match(h.get('m-key-hint').textContent, /留空将删除全部已保存 Key/);
   h.run('closeModal()'); h.run("openProvider('a2')");
   assert.equal(h.get('m-key').hidden, false, '单 Key 渠道照常显示');
+  assert.match(h.get('m-key-hint').textContent, /留空保持不变/);
   h.run('closeModal()'); h.run('openProvider()');
   assert.equal(h.get('m-key').hidden, false, '新建渠道照常显示');
   assert.equal(h.get('m-key-hint').textContent, '');

@@ -183,14 +183,14 @@ test('同一模型登记在多个渠道:明确报模型歧义,不随机挑一个
   assert.equal(hits.length, 0, '歧义时不得发出任何上游请求');
 });
 
-test('歧义由会话的显式钉定解开:钉在 pa 就走 pa', async () => {
+test('歧义不接受旧会话的手动渠道', async () => {
   mod._state.sessions.set('cc:slim-amb-2', { app: 'claude', providerId: 'pa', model: '', ruleId: '',
     label: '', kind: 'header', created: Date.now(), lastUsed: Date.now(), reqs: 0, inTok: 0, outTok: 0, pinned: true });
   const r = await callProxy({ model: 'shared-model', max_tokens: 8, messages: [{ role: 'user', content: 'hi' }] },
     { 'x-claude-code-session-id': 'slim-amb-2' });
-  assert.equal(r.status, 200, r.text);
-  assert.equal(hits.length, 1);
-  assert.equal(r.json.model, 'shared-model');
+  assert.equal(r.status, 409, r.text);
+  assert.equal(hits.length, 0);
+  assert.equal(r.json.error.type, 'model_ambiguous_error');
 });
 
 // ---------------------------------------------------------------- 4. 压缩优先

@@ -324,14 +324,14 @@ test('resolveTarget:粘性复用已绑渠道;不可用则重绑并重新挑', ()
   assert.equal(fresh.rebind, true);
 });
 
-test('resolveTarget:手动钉定压过策略,但槽位请求不被钉定劫持', () => {
+test('resolveTarget:历史渠道不在候选池时走当前候选', () => {
   const { store } = mkStore({ claude: [{ id: 'pin' }, { id: 'other' }] });
   const s = store.entry('cc:p', 'header', '', 'claude');
   s.providerId = 'pin'; s.pinned = true;
   const members = [{ provider: { id: 'other' }, model: 'om', weight: 1 }];
-  // 池里根本没有 pin,钉定照样走它
+  // 旧设置不允许跳出当前候选池
   const pinned = store.resolveTarget({ id: 'r1', model: 'rm' }, members, 'cc:p', '', 'header', 'claude');
-  assert.deepEqual([pinned.member.provider.id, pinned.member.model], ['pin', 'rm']);
+  assert.deepEqual([pinned.member.provider.id, pinned.member.model], ['other', 'om']);
 
   // 槽位请求:不劫持,照槽位表的落点模型走
   const slot = store.resolveTarget({ id: 'slot:claude/haiku', model: 'slotm' }, members, 'cc:p', '', 'header', 'claude');
@@ -531,12 +531,11 @@ test('resolveRoute:多个渠道登记同一模型 → 409 歧义,不按数组顺
   assert.match(r.error.message, /pc2/);
 });
 
-test('resolveRoute:显式钉定可解歧义;钉到不在候选里的渠道仍报歧义', () => {
+test('resolveRoute:旧 pin 参数无法消除同名模型歧义', () => {
   const { resolveRoute } = stubResolver({ claude: [P('pc1', ['shared']), P('pc2', ['shared'])] });
   const pinned = resolveRoute('shared', { pin: 'pc2' });
   assert.equal(pinned.stage, 'model');
-  assert.equal(pinned.provider.id, 'pc2');
-  assert.deepEqual(pinned.members.map(m => m.provider.id), ['pc2'], '钉定只落一个成员,不再带整池');
+  assert.equal(pinned.error.status, 409);
   const elsewhere = resolveRoute('shared', { pin: 'ghost' });
   assert.equal(elsewhere.error.type, 'model_ambiguous_error');
 });

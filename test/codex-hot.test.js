@@ -92,7 +92,11 @@ before(async () => {
     req.on('data', chunk => chunks.push(chunk));
     req.on('end', () => {
       const body = JSON.parse(Buffer.concat(chunks).toString());
-      hits.push({ url: req.url, body });
+      hits.push({ url: req.url, body, originator: req.headers.originator });
+      if (req.headers.authorization === 'Bearer failover-fixture') {
+        res.writeHead(503, { 'content-type': 'application/json' });
+        return res.end('{"error":{"message":"fixture unavailable"}}');
+      }
       const response = req.url.includes('/chat/completions')
         ? { id: 'mock', choices: [{ message: { role: 'assistant', content: 'ok' } }], usage: { prompt_tokens: 1, completion_tokens: 1 } }
         : { id: 'mock', object: 'response', model: body.model, output: [], usage: { input_tokens: 1, output_tokens: 1 } };
@@ -188,10 +192,11 @@ test('Codex legacy main/reviewer preview follows production resolver and native 
     { 'old-native': 'mixr-main', 'old-review': 'mixr-reviewer' }, 'hot edits must not register new or fuzzy legacy IDs');
 });
 
-test('Codex TUI resolves duplicate legacy models through main and preserves priority tier', async () => {
+test('Codex TUI resolves duplicate legacy models through main and uses its card speed', async () => {
   assert.equal((await put(activeSlots())).status, 200);
-  // Claude 卡片的速度档只作用于 Claude 转换线,不得改写 Codex 请求已有的档位。
+  // 只有 Codex 卡片速度决定这次请求，Claude 的翻译速度不参与。
   for (const provider of router._state.store.codex) { provider.models = ['old-native']; provider.claude_speed_mode = 'ultrafast'; }
+  router._state.store.codex[0].speed_tiers = ['fast'];
   const ua = 'codex-tui/0.167.0 (Mac OS 13.7.8; x86_64) ghostty/1.4.0 (codex-tui; 0.167.0)';
   const source = JSON.parse(fs.readFileSync(path.join(root, 'mixrouter-model-catalog.source.json'), 'utf8'));
   assert.equal(source.legacy_models['old-native'], 'mixr-main');
@@ -201,14 +206,58 @@ test('Codex TUI resolves duplicate legacy models through main and preserves prio
   assert.equal(result.selection.predicted.providerId, 'native');
   assert.equal(result.selection.predicted.model, 'target-a');
   const actual = await request(proxy, '/v1/responses', {
-    model: 'old-native', input: 'fast task', service_tier: 'priority', stream: false }, 'POST', {
-    'session-id': 'preview-same-session', 'user-agent': ua,
+    model: 'old-native', input: 'fast task', service_tier: 'ultrafast', stream: false }, 'POST', {
+    'session-id': 'preview-same-session', 'user-agent': ua, originator: 'codex_cli_rs',
     authorization: 'Bearer ' + router.ROUTER_TOKEN });
   assert.equal(actual.status, 200);
   assert.equal(actual.headers['x-mixrouter-model'], 'target-a');
   assert.equal(actual.headers['x-mixrouter-provider'], result.selection.predicted.providerName);
   assert.equal(hits.at(-1).body.model, 'target-a');
   assert.equal(hits.at(-1).body.service_tier, 'priority');
+});
+
+test('same model, two cards: API, slot catalogs, native and Chat requests read only the selected card', async () => {
+  const slots = { main: { provider: 'native', model: 'same' }, reviewer: { provider: 'chat', model: 'same' } };
+  assert.equal((await put(slots)).status, 200);
+  const before = fs.readFileSync(file, 'utf8');
+  const speed = (id, mode) => request(ui, `/api/providers/${id}/speed`, { mode });
+  const send = model => request(proxy, '/v1/responses', { model, input: 'ping', stream: false, service_tier: 'ultrafast' },
+    'POST', { 'user-agent': 'codex_cli_rs/0.171.0', originator: 'codex_cli_rs', authorization: 'Bearer ' + router.ROUTER_TOKEN });
+  assert.equal((await speed('native', 'fast')).body.restart_required, false);
+  assert.equal((await speed('chat', 'ultrafast')).body.mode, 'ultrafast');
+  for (const [slot, tiers] of [['mixr-main', ['priority']], ['mixr-reviewer', ['priority', 'ultrafast']]]) {
+    assert.deepEqual(catalog().models.find(m => m.slug === slot).service_tiers.map(t => t.id), tiers);
+    assert.equal((await send(slot)).status, 200);
+    assert.equal(hits.at(-1).body.service_tier, tiers.at(-1));
+    assert.equal(hits.at(-1).body.model, 'same');
+    assert.equal(hits.at(-1).originator, 'codex_cli_rs');
+  }
+  assert.equal((await speed('chat', '')).status, 200);
+  assert.equal((await send('mixr-reviewer')).status, 200);
+  assert.equal(hits.at(-1).url, '/v1/chat/completions');
+  assert.equal(Object.hasOwn(hits.at(-1).body, 'service_tier'), false);
+  assert.equal(catalog().models.find(m => m.slug === 'mixr-reviewer').service_tiers, undefined);
+  assert.equal((await send('mixr-main')).status, 200);
+  assert.equal(hits.at(-1).body.service_tier, 'priority');
+  assert.equal(fs.readFileSync(file, 'utf8'), before, '改路由卡速度不重写客户端配置');
+});
+
+test('failover from Fast to a standard Codex card drops the tier in the request and final log', async () => {
+  const [primary, backup] = router._state.store.codex;
+  primary.api_key = 'failover-fixture';
+  backup.api_key = 'backup-fixture-credential';
+  primary.speed_tiers = ['fast'];
+  backup.wire_api = 'responses';
+  assert.equal((await put({ main: { provider: primary.id, model: 'same', strategy: 'priority',
+    pool: [{ provider: backup.id, model: 'same' }] } })).status, 200);
+  const actual = await nativeSend('mixr-main', { 'user-agent': 'codex_cli_rs/0.171.0', originator: 'codex_cli_rs' });
+  assert.equal(actual.status, 200);
+  assert.equal(actual.headers['x-mixrouter-provider'], backup.name);
+  assert.equal(hits[0].body.service_tier, 'priority');
+  assert.equal(Object.hasOwn(hits.at(-1).body, 'service_tier'), false);
+  const log = (await request(ui, '/api/logs?limit=1', undefined, 'GET')).body.logs[0];
+  assert.equal(log.provider_id, backup.id);
+  assert.equal(log.service_tier, undefined);
 });
 
 test('Codex legacy preview only maps the exact legacy ID with full native context; nothing else falls back', async () => {

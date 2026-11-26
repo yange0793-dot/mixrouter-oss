@@ -230,9 +230,9 @@ for (const mode of ['wrapped-json-sse-mime', 'wrapped-sse-event']) test(`full pr
   const body = freeze(history()), original = structuredClone(body), logCount = fs.existsSync(path.join(root, 'logs/requests.jsonl')) ? logs().length : 0;
   reply = (_req, res) => {
     if (seen.length > 1) return answer(res);
-    // Changes after the first request must not move a native recovery to another credential.
-    mod._state.store.codex[0].api_key = 'synthetic-live-changed-key';
-    mod._state.store.codex[0].keys = [];
+    // Switching the default account preserves the still-enabled original account.
+    const provider = mod._state.store.codex[0];
+    provider.api_key = provider.keys[1].key; provider.active_key = provider.keys[1].id;
     answer(res, mode === 'wrapped-json-sse-mime' ? JSON.stringify(wrappedError()) : frame({ type: 'error', ...wrappedError() }), 400);
   };
   const result = await ask(body);
@@ -248,6 +248,16 @@ for (const mode of ['wrapped-json-sse-mime', 'wrapped-sse-event']) test(`full pr
   assert.equal(generationCount, 1, 'only the success mock generates a new call; no historical tool is executed');
   assert.equal((result.text.match(/event: response\.output_item\.added\n/g) || []).length, 1);
   assert.equal((result.text.match(/event: response\.function_call_arguments\.delta\n/g) || []).length, 1);
+});
+
+test('resource history replay stops when the original account is disabled', async () => {
+  reply = (_req, res) => {
+    mod._state.store.codex[0].keys[0].enabled = false;
+    answer(res, JSON.stringify(wrappedError()), 400);
+  };
+  const result = await ask(history());
+  assert.equal(result.status, 503, result.text); assert.equal(seen.length, 1);
+  assert.equal(lastLog().err_class, 'provider_key_unavailable');
 });
 
 test('full proxy permits output-id-only history recovery', async () => {

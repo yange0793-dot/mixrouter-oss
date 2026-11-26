@@ -366,11 +366,12 @@ test('shared native deadline does not restart after lifecycle-only failures', as
   await waitFor(() => finished === seen.length, { label: 'deadline closes all attempted native streams' });
 });
 
-test('native selected credentials survive live provider changes on retry', async () => {
+test('native selected credentials survive a default-account change while the original account remains enabled', async () => {
   configure({ keyFallback: true });
   reply = (_req, res) => {
     if (seen.length > 1) return answer(res);
-    mod._state.store.codex[0].api_key = 'changed-secret'; mod._state.store.codex[0].keys = [];
+    mod._state.store.codex[0].api_key = 'alternate-secret';
+    mod._state.store.codex[0].active_key = `key-b-${fixtureId}`;
     answer(res, transient);
   };
   const before = logs().length; assertSuccess(await ask(), 2);
@@ -378,6 +379,25 @@ test('native selected credentials survive live provider changes on retry', async
   await waitFor(() => finished === seen.length, { label: 'old native failure stream closed' });
   assert.equal(lastLog().err || '', '');
 });
+
+for (const revoke of ['provider-deleted', 'provider-disabled', 'key-deleted', 'key-disabled', 'key-replaced']) {
+  test(`native recovery stops when its fixed credential is revoked: ${revoke}`, async () => {
+    reply = (_req, res) => {
+      if (seen.length > 1) return answer(res);
+      const provider = mod._state.store.codex[0];
+      if (revoke === 'provider-deleted') mod._state.store.codex = [];
+      if (revoke === 'provider-disabled') provider.enabled = false;
+      if (revoke === 'key-deleted') provider.keys = provider.keys.slice(1);
+      if (revoke === 'key-disabled') provider.keys[0].enabled = false;
+      if (revoke === 'key-replaced') provider.keys[0].key = 'replacement-secret';
+      answer(res, transient);
+    };
+    const result = await ask();
+    assert.equal(result.status, 503, result.text);
+    assert.equal(seen.length, 1);
+    assert.equal(lastLog().err_class, 'provider_key_unavailable');
+  });
+}
 
 // 上游流式开关已废弃:出站形态由协议默认决定 —— 客户端要流就发流式(SSE),
 // 客户端非流就发非流(整包 JSON)。两种形状的瞬态耗尽都必须原样收尾。

@@ -35,6 +35,7 @@ test('同名模型跨渠道:输出带前缀的名字,优先 slug,其次归一化
   router._state.routes = { rules: [] };
 
   const data = ids();
+  for (const item of data) assert.deepEqual(item.input_modalities, ['text', 'image']);
   // shared 登记在 4 条渠道上:一个裸名都不能出现
   assert.equal(data.some(item => item.id === 'shared'), false, '重名模型不再输出必然 409 的裸名');
   assert.deepEqual(idsWith('AgentRouter').sort(), ['ar-main/shared', 'p4/shared', 'solo'],
@@ -65,7 +66,7 @@ test('大小写不同的同名模型按同一个模型处理,两种拼写都不�
   assert.deepEqual(idsWith('solo one'), ['unique-model'], '只被一个渠道登记时保持裸名');
 });
 
-test('输出形状保持 {object:"list", data:[{id, object, owned_by}]}', () => {
+test('模型清单为新渠道的所有模型声明文本和图片输入', () => {
   router._state.store = { claude: [], codex: [
     { id: 'p1', name: 'Only', enabled: true, api_key: 'k1', model: 'm1', models: ['m1'] },
   ] };
@@ -74,10 +75,10 @@ test('输出形状保持 {object:"list", data:[{id, object, owned_by}]}', () => 
   assert.equal(out.object, 'list');
   assert.ok(Array.isArray(out.data));
   for (const item of out.data) {
-    assert.deepEqual(Object.keys(item).sort(), ['id', 'object', 'owned_by']);
+    assert.deepEqual(Object.keys(item).sort(), ['id', 'input_modalities', 'object', 'owned_by']);
     assert.equal(item.object, 'model');
     assert.equal(typeof item.id, 'string');
     assert.equal(typeof item.owned_by, 'string');
   }
-  assert.deepEqual(out.data, [{ id: 'm1', object: 'model', owned_by: 'Only' }]);
+  assert.deepEqual(out.data, [{ id: 'm1', object: 'model', owned_by: 'Only', input_modalities: ['text', 'image'] }]);
 });

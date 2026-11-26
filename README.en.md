@@ -54,17 +54,15 @@ Not a good fit:
 - **In-process protocol translation.** Models that only sit behind OpenAI-style endpoints can
   still serve Claude Code. Requests to a provider marked `wire_api: responses` are translated to
   Responses; `wire_api: chat` is translated to Chat Completions. No second proxy on the client
-  side. The yellow/purple lightning buttons on a converted Claude provider set Fast / Ultra Fast
-  for that provider's later translated requests via upstream `service_tier`, only for GPT models
-  with official support for the selected tier (Fast: GPT-5.6 Sol, GPT-6.2 Astra/Sol, GPT-6 Astra,
-  GPT-6.1 Sol; Ultra Fast: GPT-6.2 Astra/Sol, GPT-6 Astra, GPT-6.1 Sol). Click the active tier
-  again to turn it off; no Claude Code restart is needed. DeepSeek and other gateways that do not
-  support the field show no entry. This changes neither the model nor reasoning effort and is not
-  a confirmation that the upstream honoured the tier; the upstream must support it and may charge
-  more.
+  side.
+- **Historical image slimming.** Enable it in Settings & backups to replace older inline
+  images with text before forwarding. Keep the current turn and a configurable number of
+  completed turns for both Codex and Claude Code; saved settings apply immediately.
+  Tool text and known file paths are preserved, as are local images and session files.
+  See [Image slimming](docs/image-slim.md) (Chinese).
 - **Session affinity, best effort.** Conversations from the same agent can use different keys
   on different providers, while a conversation is kept on one provider when possible. This is
-  not a hard guarantee: key fallback, retries, manual pinning, and session overrides can all
+  not a hard guarantee: key fallback and retries can
   change the target.
 - **Slot routing and backup pools.** Bind a provider and model to a `mixr-<slot>` alias so the
   main chain and subagents can use separate accounts. Claude and Codex slots select the provider
@@ -74,9 +72,8 @@ Not a good fit:
   unchanged. The native picker caches display names; a fresh client reads the updated catalog.
   A restricted compatibility mapping lets recorded former default IDs follow slots, including
   an explicit selection of that same ID; unrelated models and other clients are unaffected.
-  The session console lets each conversation
-  use its own provider and model per slot; slots without an override inherit the global
-  configuration. Each Claude slot row can edit its backup pool in place: the primary provider
+  View the actual provider and model for a conversation in the sessions console and open its request log.
+  Each Claude slot row can edit its backup pool in place: the primary provider
   always stays first, backup members are tried in order, and saving does not rewrite an existing
   pool strategy. Codex slots show an explanatory note instead, because the Codex client config
   they write is single-provider.
@@ -107,7 +104,7 @@ Not a good fit:
   field `request_id` links a request to its trace. A 403 is never reported as a dead key.
 - **Optional multi-key fallback.** Enabled per provider. Normal requests stay on one account;
   401/402 (account-level) and 403/404/429 (model-level) are the only failures that may switch
-  keys. Pinned session keys and compact-only keys never switch, and `active_key` is never
+  keys. Compact-only keys stay fixed, and `active_key` is never
   rewritten.
 - **Model and context diagnostics.** Client-requested, upstream-requested, and upstream-reported
   model names are distinct; a reported name is not identity verification. Context categories contain
@@ -115,7 +112,7 @@ Not a good fit:
   usage. Optional manual capability notes do not change routing, request parameters, or client settings.
 - **Routing profiles.** Save selected Claude/Codex slot groups with their backup pools, strategies,
   and tool filters; preview changes and confirm before applying. Client models, effort, compaction,
-  Bots, session overrides, and in-flight requests are unchanged. See [Model diagnostics and profiles](docs/model-insights.md).
+  Bots and in-flight requests are unchanged. See [Model diagnostics and profiles](docs/model-insights.md).
 - **Local console.** `127.0.0.1:8788` manages providers, sessions, slots, compaction settings,
   logs, and backups. Open Claude Code or Codex providers directly from the sidebar, choose list or
   card views for providers, and expand model slots when needed. Fetch upstream models using a Base URL
@@ -271,7 +268,7 @@ The linked pages are in Chinese; the table says what each one covers.
 | [Quick start](docs/quick-start.md) | Where to change what: start the service, add providers, configure slots, compaction settings, connect clients, run tests |
 | [First-run and self-service recovery](docs/user-readiness.md) | Onboarding wizard, provider import, compatibility test, slot backup pools, error guidance and attempt traces, undo, diagnostic report, multi-key fallback, service and upgrade entries |
 | [CLI and runtime boundaries](docs/cli.md) | Every `mixctl` subcommand, ports and data directory, slots and sessions, logs and archives, backup/restore, read-only diagnostics, local self-check |
-| [Routing and sessions](docs/routing-and-sessions.md) | Fixed selection order, session identity, slots and backup pools, session overrides, compaction settings, protocol translation |
+| [Routing and sessions](docs/routing-and-sessions.md) | Fixed selection order, session identity, slots and backup pools, compaction settings, protocol translation |
 | [Troubleshooting](docs/troubleshooting.md) | Symptom-oriented: 503 classes, retries, invalid keys, affinity anomalies, log locations, onboarding/compatibility/upgrade failures, multi-key fallback |
 | [Reference](docs/reference.md) | Full mechanisms and fields, all environment variables, diagnostic limits |
 | [Upgrade and rollback](docs/upgrade-and-rollback.md) | Source upgrades and rollbacks, data directory, client config recovery, install-script boundaries |

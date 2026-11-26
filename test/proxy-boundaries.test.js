@@ -233,7 +233,7 @@ test('attempt 调度:总预算用尽后不再打上游', () => {
   runAttempts({ ordered: [{ provider: { name: 'p' } }], sessionKey: 'cc:x' }, ctx);
 });
 
-test('attempt 调度:候选游标、固定 Key 截断与换 key 配额都在调度层', () => {
+test('attempt 调度:候选游标、换 key 配额都在调度层', () => {
   const { createAttemptRunner } = require('../lib/proxy/attempts');
   const seen = [];
   const ctx = {
@@ -252,9 +252,7 @@ test('attempt 调度:候选游标、固定 Key 截断与换 key 配额都在调�
     }
     if (seen.length === 2) {
       assert.equal(plan.ordered.length, 3);
-      loop.pinTo(i); // 固定 Key:本请求不再试别的渠道/账号
-      assert.equal(plan.ordered.length, 1, '固定 Key 必须截断候选表');
-      return loop.retry(1); // 越界游标由调度层自己的上限/边界逻辑兜住
+      return loop.retry(1); // 继续下一个候选
     }
   };
   const { runAttempts } = createAttemptRunner({ runAttempt, convRetries: 2 });
@@ -302,7 +300,7 @@ function runSlotAttempt({ app, slotMap, dropToolsSlot, tools }) {
   const { runAttempt } = createAttempt({
     http: transport.http, https: transport.https,
     storeOf: () => [provider], refreshProvider: () => provider, slotMapOf: () => slotMap,
-    sessionConfig: { selectSessionKey: () => ({ provider, key_id: 'fixture-key' }) }, compactLib: {},
+    compactLib: {},
     wireOf: () => 'responses', upstreamPathOf: () => '/v1/responses', joinUpstreamPath: (base, path) => base + path,
     buildUpstreamHeaders: () => ({}), buildOpenAiHeaders: () => ({ 'Content-Type': 'application/json' }),
     applyModel: model => model, toolFilter, safeHeader: value => value, hasCtlChar: () => false,
@@ -317,7 +315,7 @@ function runSlotAttempt({ app, slotMap, dropToolsSlot, tools }) {
     ep: { kind: 'responses' }, body: { model: 'mixr-main', stream: true, input: 'fixture', tools },
     req: { headers: {} }, modelIn: 'mixr-main', ident: { key: 'slot-group-test' },
     resolved: { slot: dropToolsSlot, rule: { id: `slot:${app}/main`, app } },
-    compactPin: false, sessionRouting: {}, sessionKey: 'slot-group-test', app,
+    compactPin: false, sessionKey: 'slot-group-test', app,
     ordered: [{ provider, model: 'slot-model' }],
   };
   const loop = { retry() {}, pinTo() {}, convRetriesLeft: 0 };

@@ -108,7 +108,7 @@ test('MIXR_SAME_PROVIDER_ATTEMPTS 覆盖默认上限;0 表示不限(回到总预
   assert.equal(hits.length, 8, '坏值回落默认 8');
 });
 
-test('固定 Key 截断候选表后:到上限立即终态,不试图跳过渠道', () => {
+test('只有一个候选时重试受同渠道上限约束', () => {
   const ctx = fakeCtx();
   const hits = [];
   process.env.MIXR_SAME_PROVIDER_ATTEMPTS = '2';
@@ -116,10 +116,9 @@ test('固定 Key 截断候选表后:到上限立即终态,不试图跳过渠道'
     hits.push(i);
     c.netAttempts++;
     loop.noteAttempt(i);
-    loop.pinTo(i); // 用户明确钉死的账号:本请求不再换渠道
     return loop.retry(i);
   };
-  runnerFor(runAttempt).runAttempts({ ordered: SOLO(20), sessionKey: 'cc:cap' }, ctx);
+  runnerFor(runAttempt).runAttempts({ ordered: SOLO(1), sessionKey: 'cc:cap' }, ctx);
 
   assert.equal(hits.length, 2, '固定账号仍有界重试,但到上限就收');
   assert.equal(ctx.entry.err_class, 'too_many_attempts');

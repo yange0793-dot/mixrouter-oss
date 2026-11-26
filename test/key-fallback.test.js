@@ -185,13 +185,11 @@ test('成功后恢复健康(含模型级记录),粘性随成功的那把前移',
   assert.equal(sticky.fallback.reason, 'sticky');
 });
 
-test('固定 Key(pinned)与压缩专用 Key 永远不换', () => {
+test('压缩专用 Key 跳过自动换号', () => {
   const { fb } = fixture();
   const p = provider();
   fb.failure({ provider: p, key_id: 'k1', model: 'm', status: 401 });
   const c = choice(p);
-  const pinnedChoice = { ...c, pinned: true, key_source: 'session_slot' };
-  assert.equal(fb.select({ provider: p, keyChoice: pinnedChoice, sessionKey: 's1', model: 'm' }), pinnedChoice);
   assert.equal(fb.select({ provider: p, keyChoice: c, sessionKey: 's1', model: 'm', pinned: true }), c);
   const compact = { ...c, key_source: 'compact' };
   assert.equal(fb.select({ provider: p, keyChoice: compact, sessionKey: 's1', model: 'm' }), compact);
@@ -199,6 +197,16 @@ test('固定 Key(pinned)与压缩专用 Key 永远不换', () => {
     { switchable: false, scope: 'none', wait_ms: 0 });
   // 粘性也没被建立
   assert.equal(fb.select({ provider: p, keyChoice: c, sessionKey: 'fresh', model: 'm' }).key_id, 'k2');
+});
+
+test('压缩专用 Key 成功后不把会话粘性改到它', () => {
+  const { fb } = fixture();
+  const p = provider();
+  const c = choice(p);
+  fb.success({ provider: p, key_id: 'k2', model: 'm', sessionKey: 's1', pinned: true });
+  const next = fb.select({ provider: p, keyChoice: c, sessionKey: 's1', model: 'm' });
+  assert.equal(next.key_id, c.key_id, '普通请求不该被压缩专用 Key 接管');
+  assert.notEqual(next.fallback && next.fallback.reason, 'sticky');
 });
 
 test('会话粘性按 provider+session 隔离,不同会话互不影响', () => {

@@ -386,13 +386,19 @@ test('多 Key 渠道:清单只出掩码,切换生效 Key 后上游收到的就�
   // 改动前后老 Key 仍在清单里(切换不删 Key)
   assert.strictEqual(p2.keys.length, 2);
 
-  // 空值 Key 被拒;清单清空 = 退回单 Key(退回后状态里剩合成的那条「账号1」,值就是最后生效的那把)
+  // 空值条目被拒；清空清单移除旧凭据，只有明确填写新 Key 才重新配置单账号。
   const bad = await rawRequest(uiPort, 'PUT', `/api/providers/${id}`, { body: { keys: [{ label: 'x', key: '' }] } });
   assert.strictEqual(bad.status, 400);
   await rawRequest(uiPort, 'PUT', `/api/providers/${id}`, { body: { keys: [] } });
   const cleared = JSON.parse((await rawRequest(uiPort, 'GET', '/api/state')).text).providers.claude.find(x => x.id === id);
-  assert.deepStrictEqual(cleared.keys.map(k => [k.id, k.key_masked]), [['klegacy', 'sk-acc…0002']]);
-  assert.strictEqual(cleared.active_key, 'klegacy');
+  assert.deepStrictEqual(cleared.keys, []);
+  assert.strictEqual(cleared.active_key, '');
+  const replacement = await rawRequest(uiPort, 'PUT', `/api/providers/${id}`, {
+    body: { keys: [], api_key: 'sk-replacement-0003' },
+  });
+  assert.strictEqual(replacement.status, 200);
+  await rawRequest(proxyPort, 'POST', '/v1/messages', { body: { model: 'mkprobe', max_tokens: 4, messages: [{ role: 'user', content: 'hi' }] } });
+  assert.strictEqual(mock.requests.at(-1).headers['x-api-key'], 'sk-replacement-0003');
   await rawRequest(uiPort, 'DELETE', `/api/providers/${id}`);
 });
 

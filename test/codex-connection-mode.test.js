@@ -140,7 +140,7 @@ test('Codex switch mode overrides saved mode and binds the selected provider to 
   assert.equal(result.body.live.connection_mode, 'router');
   assert.equal(result.body.live.direct_provider_id, '');
   assert.equal(result.body.live.match, true);
-  assert.equal(result.body.live.service_tier, 'fast');
+  assert.equal(result.body.live.service_tier, '', '主槽渠道未开 Fast，忽略旧客户端档位');
   assert.equal(diskStore().current.codex, '@router');
   assert.deepEqual(router._state.slotMap.codex.main, { provider: 'native', model: 'real-main' });
   assert.deepEqual(router._state.slotMap.codex.reviewer, reviewer);
@@ -216,7 +216,7 @@ experimental_bearer_token = "${native.api_key}"
     assert.equal(live.connection_mode, mode);
     assert.equal(live.direct_provider_id, id);
     assert.equal(live.direct_provider_name, id ? (id === 'native' ? 'Native' : 'Other') : '');
-    assert.equal(live.service_tier, text.startsWith('model = "real-main"') ? 'fast' : '');
+    assert.equal(live.service_tier, '', '读取卡片不能回退到手写客户端档位');
     assert.equal(live.match, false);
     assert.equal(JSON.stringify(live).includes(native.api_key), false);
     assert.deepEqual(snapshot(), before, 'reading live state must not repair or rewrite files');
@@ -239,10 +239,11 @@ test('Codex direct keeps current real-model metadata and cleans memory aliases w
   assert.equal(document.get('memories', 'max_raw_memories_for_global'), 256);
   assert.equal(document.get('mcp_servers', 'kept', 'command'), 'keep');
   assert.equal(document.get('model_reasoning_effort'), 'ultra');
-  assert.equal(document.get('service_tier'), 'fast');
+  assert.equal(document.get('service_tier'), undefined);
   const kept = JSON.parse(fs.readFileSync(catalogFile, 'utf8'));
   assert.equal(kept.revision, 'current-metadata');
   assert.deepEqual(kept.models, entries.filter(model => !model.slug.startsWith('mixr-')).map(model => ({ ...model,
+    input_modalities: ['text', 'image'],
     visibility: native.models.includes(model.slug) ? 'list' : 'hide',
     ...(native.models.includes(model.slug) ? { supported_in_api: true } : {}) })));
   assert.equal(result.body.live.main.context_window, 1000000);
@@ -279,11 +280,69 @@ test('Codex direct model edits save real main/reviewer independently without cha
   assert.equal(result.status, 200);
   assert.equal(config.read(file).document.get('review_model'), undefined);
   assert.equal(config.read(file).document.get('model'), 'unregistered-main');
-  assert.equal(config.read(file).document.get('service_tier'), 'fast');
+  assert.equal(config.read(file).document.get('service_tier'), undefined);
   assert.equal(config.read(file).document.get('model_reasoning_effort'), 'ultra');
   assert.deepEqual(snapshot().store, previous.store);
   assert.deepEqual(snapshot().slots, previous.slots);
   assert.equal(fs.readFileSync(claudeFile, 'utf8'), claudeText);
+});
+
+test('Codex dependent models follow consecutive direct switches and return to router aliases', async () => {
+  for (const provider of ['native', 'other']) {
+    const result = await request(`/api/switch/${provider}`, { mode: 'direct' });
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    const document = config.read(file).document;
+    const model = provider === 'native' ? native.model : other.model;
+    assert.equal(document.get('review_model'), model);
+    assert.equal(document.get('memories', 'extract_model'), model);
+    assert.equal(document.get('memories', 'consolidation_model'), model);
+  }
+  const result = await request('/api/switch/native', { mode: 'router' });
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  const document = config.read(file).document;
+  assert.equal(document.get('review_model'), 'mixr-reviewer');
+  assert.equal(document.get('memories', 'extract_model'), 'mixr-main');
+  assert.equal(document.get('memories', 'consolidation_model'), 'mixr-main');
+  assert.equal(document.get('model_reasoning_effort'), 'ultra');
+  assert.equal(document.get('service_tier'), undefined);
+});
+
+test('changing the direct default also updates followers while preserving explicit side models', async () => {
+  assert.equal((await request('/api/switch/native', { mode: 'direct' })).status, 200);
+  const result = await request('/api/codex/config', {
+    action: 'direct_models', model: 'real-alt', revision: config.read(file).revision,
+  });
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  let document = config.read(file).document;
+  assert.equal(document.get('review_model'), 'real-alt');
+  assert.equal(document.get('memories', 'extract_model'), 'real-alt');
+  assert.equal(document.get('memories', 'consolidation_model'), 'real-alt');
+  fs.writeFileSync(file, config.patch(fs.readFileSync(file, 'utf8'), {
+    top: { review_model: 'custom-review' },
+    tables: [{ parts: ['memories'], values: { consolidation_model: 'custom-memory' } }],
+  }));
+  assert.equal((await request('/api/switch/other', { mode: 'direct' })).status, 200);
+  document = config.read(file).document;
+  assert.equal(document.get('review_model'), 'custom-review');
+  assert.equal(document.get('memories', 'extract_model'), 'other-main');
+  assert.equal(document.get('memories', 'consolidation_model'), 'custom-memory');
+});
+
+test('direct status flags unregistered memory models and conflicting authentication', async () => {
+  assert.equal((await request('/api/switch/native', { mode: 'direct' })).status, 200);
+  const text = fs.readFileSync(file, 'utf8');
+  fs.writeFileSync(file, config.patch(text, {
+    tables: [{ parts: ['memories'], values: { extract_model: 'stale-memory' } }],
+  }));
+  let live = (await request('/api/state', undefined, 'GET')).body.live.codex;
+  assert.equal(live.memories.extract_model, 'stale-memory');
+  assert.ok(live.warnings.some(warning => warning.includes('stale-memory') && warning.includes('extract_model')));
+  for (const extra of ['env_key = "OTHER_KEY"', 'requires_openai_auth = true']) {
+    fs.writeFileSync(file, text.replace('requires_openai_auth = false', extra));
+    live = (await request('/api/state', undefined, 'GET')).body.live.codex;
+    assert.equal(live.match, false);
+    assert.equal(live.direct_provider_id, '');
+  }
 });
 
 test('Codex direct edits reject aliases, invalid fields, stale revision and routed/profile configs without writes', async () => {
@@ -307,6 +366,51 @@ test('Codex direct edits reject aliases, invalid fields, stale revision and rout
   });
   assert.equal(result.status, 400);
   assert.deepEqual(snapshot(), before);
+});
+
+test('two identical endpoints/models/keys keep separate direct selections across switch, edits and a failed write', async () => {
+  const [a, b] = router._state.store.codex;
+  Object.assign(b, { api_key: a.api_key, model: a.model });
+  const speed = (id, mode) => request(`/api/providers/${id}/speed`, { mode });
+  const read = async id => (await request(`/api/providers/${id}/speed`, undefined, 'GET')).body;
+  const use = id => request(`/api/switch/${id}`, { mode: 'direct' });
+  assert.equal((await speed(a.id, 'fast')).status, 200);
+  assert.equal((await use(a.id)).body.live.direct_provider_id, a.id);
+  const traces = () => [file, catalogFile, sourceFile].map(p => fs.readFileSync(p, 'utf8'));
+  const beforeB = traces();
+  assert.equal((await speed(b.id, 'ultrafast')).body.restart_required, false);
+  assert.deepEqual(traces(), beforeB, '保存非在用卡不能碰在用卡的配置和目录');
+  assert.equal((await read(a.id)).mode, 'fast');
+  assert.equal((await read(b.id)).mode, 'ultrafast');
+  assert.equal((await use(b.id)).body.live.direct_provider_id, b.id);
+  assert.equal(config.read(file).document.get('service_tier'), 'ultrafast');
+  assert.equal((await request(`/api/providers/${b.id}`, { speed_tiers: [] }, 'PUT')).status, 200);
+  assert.equal(config.read(file).document.get('service_tier'), undefined, '编辑渠道的另一入口也同步当前直连');
+  const beforeFail = snapshot();
+  const rename = fs.renameSync;
+  fs.renameSync = (src, dst) => { if (dst === providersFile) throw new Error('fixture save failure'); return rename(src, dst); };
+  let failed;
+  try { failed = await speed(b.id, 'fast'); } finally { fs.renameSync = rename; }
+  assert.equal(failed.status, 500);
+  assert.deepEqual(snapshot(), beforeFail);
+  assert.equal((await use(a.id)).body.live.service_tier, 'fast');
+  assert.equal(config.read(file).document.get('service_tier'), 'fast');
+  assert.equal(config.read(file).document.get('features', 'ultrafast_mode'), false);
+});
+
+test('card reads and saved selections do not need a working client configuration or a profile revision', async () => {
+  for (const text of ['model = invalid\n', 'profile = "ci"\n' + initial()]) {
+    fs.writeFileSync(file, text);
+    const before = fs.readFileSync(file, 'utf8');
+    for (const [id, mode] of [['native', 'fast'], ['other', 'ultrafast'], ['other', '']]) {
+      const result = await request(`/api/providers/${id}/speed`, { mode });
+      assert.equal(result.status, 200);
+      assert.equal(result.body.restart_required, false);
+    }
+    const read = await request('/api/providers/native/speed', undefined, 'GET');
+    assert.deepEqual(read.body, { provider_id: 'native', mode: 'fast', declared: ['fast'] });
+    assert.equal(fs.readFileSync(file, 'utf8'), before);
+  }
 });
 
 test('Codex direct catalog sync keeps active real models and never recreates router aliases', async () => {

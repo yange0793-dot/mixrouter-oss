@@ -149,7 +149,7 @@
         <ul class="kf-rows" id="kf-rows"></ul>
         <details class="kf-more">
           <summary>启用条件与数据范围</summary>
-          <p class="hint">会话固定 Key 与压缩专用 Key 永远不换，也不改渠道当前生效的 Key。这里只显示渠道 ID、Key ID、状态与时间；不显示 Key 正文，也没有删除操作。状态仅保存在本进程内存，服务重启后清零。</p>
+          <p class="hint">压缩专用 Key 永远不换，也不改渠道当前生效的 Key。这里只显示渠道 ID、Key ID、状态与时间；不显示 Key 正文，也没有删除操作。状态仅保存在本进程内存，服务重启后清零。</p>
         </details>
       </div>`;
     const empty = document.getElementById('prov-empty');
@@ -231,7 +231,7 @@
       ? '控制台离线：连接恢复后才能保存开关。'
       : count <= 1
       ? `该渠道当前只有 ${count} 把 Key；至少 2 把才会触发自动备用。固定 Key 的会话不换。`
-      : `${count} 把 Key。开启后失败时按健康状态换号；会话固定 Key、压缩专用 Key 不换，也不改当前生效 Key。`;
+      : `${count} 把 Key。开启后失败时按健康状态换号；压缩专用 Key 不换，也不改当前生效 Key。`;
   }
 
   async function onToggle() {
@@ -249,7 +249,7 @@
       overrides.set(p.id, next);
       p.key_fallback = next;
       if (res && Array.isArray(res.warnings) && res.warnings.length) notify(res.warnings.join('\n'), 'warn');
-      else notify(next ? '已开启 Key 自动备用；固定 Key 的会话不会换号' : '已关闭 Key 自动备用，恢复原有固定 Key 行为', next ? 'ok' : '');
+      else notify(next ? '已开启 Key 自动备用' : '已关闭 Key 自动备用，使用渠道生效 Key', next ? 'ok' : '');
       updateToggle();
       scheduleHealth(true);
     } catch (e) {

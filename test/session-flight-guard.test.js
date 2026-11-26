@@ -165,15 +165,11 @@ test('captureRequest/settleRequest:同一代并发请求互不作废,各自累�
   store.entry('cc:x', 'header', '', 'claude');
   const t1 = store.captureRequest('cc:x');
   const t2 = store.captureRequest('cc:x');
-  assert.equal(t1.mark, t2.mark, '同一条记录的并发请求拿同一个代');
-  assert.equal(store.settleRequest(t1, { usage: { in: 5, out: 1 } }).ok, true);
-  // 第一条结算之后紧接着改一次绑定,第二条**不能**再写绑定——但统计照记
-  store.sessions.get('cc:x').providerId = 'pa';
-  const r2 = store.settleRequest(t2, { usage: { in: 7, out: 2 }, binding: { providerId: 'pb' } });
-  assert.deepEqual([r2.ok, r2.applied.usage, r2.applied.binding, r2.binding_blocked], [true, true, false, 'binding-changed']);
-  assert.deepEqual([store.sessions.get('cc:x').reqs, store.sessions.get('cc:x').inTok, store.sessions.get('cc:x').outTok],
-    [2, 12, 3], '两条同代请求的统计都要留下');
-  assert.equal(store.sessions.get('cc:x').providerId, 'pa', '手动改过的绑定不被在途响应覆盖');
+  assert.equal(t1.record, t2.record);
+  assert.equal(store.settleRequest(t1, { usage: { in: 5, out: 1 }, binding: { providerId: 'pa' } }).ok, true);
+  assert.equal(store.settleRequest(t2, { usage: { in: 7, out: 2 }, binding: { providerId: 'pb' } }).applied.binding, true);
+  const record = store.sessions.get('cc:x');
+  assert.deepEqual([record.reqs, record.inTok, record.outTok, record.providerId], [2, 12, 3, 'pb']);
 
   // 记录被删 → 不复活;删掉后重建(新代)→ 旧令牌不认新记录
   const t3 = store.captureRequest('cc:x');
@@ -192,66 +188,6 @@ test('captureRequest/settleRequest:同一代并发请求互不作废,各自累�
   assert.equal(store.sessions.size, 0, '清空之后结算不得凭空建回记录');
 });
 
-test('同代并发:先回来的那条落点不把后回来的那条误判成"用户手改"', () => {
-  const store = new (require('../lib/routing/sessions').createSessionStore)({
-    sessionsFile: '/nonexistent-flt/sessions.json', ttlMs: 60000, max: 10, cooldownMs: 1000,
-    loadJson: () => null, saveJson: () => {}, storeOf: () => [], providerEligible: () => true,
-  });
-  store.entry('cc:sib', 'header', '', 'claude');
-  // 同一会话两条并发请求:失败转移时两条可能落到不同渠道,各自都该有资格写回自己的落点
-  const t1 = store.captureRequest('cc:sib');
-  const t2 = store.captureRequest('cc:sib');
-  const r1 = store.settleRequest(t1, { usage: { in: 1, out: 1 }, binding: { providerId: 'pa', model: 'm', ruleId: 'r' } });
-  const r2 = store.settleRequest(t2, { usage: { in: 2, out: 2 }, binding: { providerId: 'pb', model: 'm', ruleId: 'r' } });
-  assert.deepEqual([r1.applied.binding, r1.binding_blocked], [true, ''], '第一条落点照记');
-  assert.deepEqual([r2.applied.binding, r2.binding_blocked], [true, ''],
-    '第二条不能因为"记录里已经是另一条请求刚写的落点"就被判成用户手改');
-  assert.equal(store.sessions.get('cc:sib').providerId, 'pb', '以最后落账的那条为准');
-  assert.equal(store.sessions.get('cc:sib').reqs, 2, '两条统计都留下');
-
-  // 用户真的手改了 → 仍然拦住(保护没有因为上面放宽而削弱)
-  const t3 = store.captureRequest('cc:sib');
-  store.sessions.get('cc:sib').providerId = 'pinned-one';
-  store.sessions.get('cc:sib').pinned = true;
-  const r3 = store.settleRequest(t3, { usage: { in: 3, out: 3 }, binding: { providerId: 'pz', model: 'm', ruleId: 'r' } });
-  assert.deepEqual([r3.applied.binding, r3.binding_blocked], [false, 'binding-changed'], '手改后照样拦');
-  assert.equal(store.sessions.get('cc:sib').providerId, 'pinned-one', '手改的值保得住');
-  assert.equal(store.sessions.get('cc:sib').reqs, 3, '统计照记');
-});
-
-test('保存覆盖(整条换对象)后,同代在途请求的落点照记;真手改仍拦得住', () => {
-  const store = new (require('../lib/routing/sessions').createSessionStore)({
-    sessionsFile: '/nonexistent-flt/sessions.json', ttlMs: 60000, max: 10, cooldownMs: 1000,
-    loadJson: () => null, saveJson: () => {}, storeOf: () => [], providerEligible: () => true,
-  });
-  const key = 'cc:carry';
-  store.entry(key, 'header', '', 'claude');
-  const t1 = store.captureRequest(key);
-  const t2 = store.captureRequest(key);
-  assert.equal(store.settleRequest(t1, { binding: { providerId: 'pa', model: 'm', ruleId: 'r' } }).applied.binding, true);
-
-  // 控制台"存覆盖":整条换对象 + carryMark 交世代(绑定没被任何人动过)
-  const old = store.sessions.get(key);
-  store.sessions.set(key, { ...old, routing: { keys: { pa: 'k' }, slots: {} } });
-  store.carryMark(old, key);
-
-  const r2 = store.settleRequest(t2, { binding: { providerId: 'pb', model: 'm', ruleId: 'r' } });
-  assert.deepEqual([r2.applied.binding, r2.binding_blocked], [true, ''],
-    '保存覆盖不改绑定,在它之前已落账的同代请求不该因此丢掉自己的落点');
-  assert.equal(store.sessions.get(key).providerId, 'pb');
-  assert.deepEqual(store.sessions.get(key).routing.keys, { pa: 'k' }, '覆盖原样保留');
-
-  // 换对象之后,真正的手改仍然拦得住(bindingsWritten 跟着 carryMark 交过去了)
-  const t3 = store.captureRequest(key);
-  const cur = store.sessions.get(key);
-  store.sessions.set(key, { ...cur, providerId: 'pinned-one', pinned: true });
-  store.carryMark(cur, key);
-  const r3 = store.settleRequest(t3, { binding: { providerId: 'pz', model: 'm', ruleId: 'r' } });
-  assert.deepEqual([r3.applied.binding, r3.binding_blocked], [false, 'binding-changed'], '手改照样拦');
-  assert.equal(store.sessions.get(key).providerId, 'pinned-one');
-});
-
-// ---------------------------------------------------------------- 真实入口:在途保护
 test('在途请求跨过清空会话表:旧响应不作废同代的其他在途请求', async () => {
   _state.sessions.clear(); _state.resetPools();
   const sidA = sessionId(), sidB = sessionId();
@@ -268,102 +204,6 @@ test('在途请求跨过清空会话表:旧响应不作废同代的其他在途�
   assert.equal(rb.reqs, 1, 'B 是在途请求,不能因为别人的会话被删就丢掉统计');
   assert.equal(rb.providerId, b.provider, 'B 的自动落点照记');
 });
-
-// ---------------------------------------------------------------- 三层状态与低可信身份
-test('会话 API 三层可读:没有真实请求记录时返回「暂无」,不用预览冒充', async () => {
-  const store = new (require('../lib/routing/sessions').createSessionStore)({
-    sessionsFile: '/nonexistent-flt/sessions.json', ttlMs: 60000, max: 10, cooldownMs: 1000,
-    loadJson: () => null, saveJson: () => {}, storeOf: () => [], providerEligible: () => true,
-  });
-  store.entry('cc:tiers', 'header', '', 'claude');
-  store.sessions.get('cc:tiers').routing = { keys: { pa: 'ka' }, slots: {} };
-  const [row] = store.list({ findProvider: id => ({ id, name: '渠道' + id }), short: shortOf });
-  assert.deepEqual(row.required, { routing: { keys: { pa: 'ka' }, slots: {} },
-    revision: require('../lib/routing/session-config').routingRevision({ keys: { pa: 'ka' }, slots: {} }),
-    keys: 1, slots: 0 }, 'required = 用户存下来的要求');
-  assert.deepEqual([row.bound.source, row.bound.provider], ['none', ''], '还没绑定');
-  assert.deepEqual([row.actual, row.actual_source, row.actual_text], [null, 'none', '暂无'],
-    '没有真实请求记录 → 暂无,不得拿预览充当实际落点');
-  assert.ok(Object.keys(row.routing).length, '旧字段保留供旧控制台过渡');
-
-  // 结算一条真实请求之后,三层齐了
-  const token = store.captureRequest('cc:tiers');
-  store.sessions.get('cc:tiers').providerId = 'pa';
-  store.settleRequest(token, { usage: { in: 3, out: 1 }, actual: { providerId: 'pa', model: 'm', status: 200, in: 3, out: 1, ms: 12 } });
-  const [after] = store.list({ findProvider: id => ({ id, name: '渠道' + id }), short: shortOf });
-  assert.equal(after.actual_source, 'request');
-  assert.equal(after.actual_text, '渠道pa');
-  assert.deepEqual([after.actual.provider, after.actual.status, after.actual.in], ['pa', 200, 3]);
-  assert.deepEqual([after.bound.provider, after.bound.source, after.actual.provider], ['pa', 'auto', 'pa'],
-    '绑定与实际是两层,不能混成一句"已绑定"');
-  assert.equal(JSON.stringify(after).includes('ka'), true, '覆盖里只有 Key ID');
-});
-
-test('低可信身份(内容指纹/匿名)不能新建持久覆盖,存量覆盖照读、照清理', async () => {
-  const store = new (require('../lib/routing/sessions').createSessionStore)({
-    sessionsFile: '/nonexistent-flt/sessions.json', ttlMs: 60000, max: 10, cooldownMs: 1000,
-    loadJson: () => null, saveJson: () => {}, storeOf: () => [], providerEligible: () => true,
-  });
-  const routing = { keys: { pa: 'ka' }, slots: {} };
-  store.entry('fp:deadbeef', 'fingerprint', '', 'claude');
-  assert.throws(() => store.assertRoutingConfigurable('fp:deadbeef', routing), e => e.statusCode === 400);
-  store.entry('anon', 'anon', '', 'claude');
-  assert.throws(() => store.assertRoutingConfigurable('anon', routing), e => e.statusCode === 400);
-  store.entry('cc:stable', 'header', '', 'claude');
-  assert.doesNotThrow(() => store.assertRoutingConfigurable('cc:stable', routing));
-  // 存量覆盖:读得到、能继续编辑、能清空,不被静默删除
-  store.sessions.get('fp:deadbeef').routing = routing;
-  assert.doesNotThrow(() => store.assertRoutingConfigurable('fp:deadbeef', routing), '存量覆盖可编辑');
-  const rows = store.list({ findProvider: () => null, short: shortOf });
-  assert.deepEqual(rows.find(r => r.key === 'fp:deadbeef').required.routing, routing, '存量覆盖可读');
-  assert.doesNotThrow(() => store.assertRoutingConfigurable('fp:deadbeef', { keys: {}, slots: {} }), '存量覆盖可清空');
-});
-
-test('TTL 只回收自动绑定:显式覆盖与手动钉定不被 TTL 或容量静默丢掉', () => {
-  let clock = 1000;
-  const store = new (require('../lib/routing/sessions').createSessionStore)({
-    sessionsFile: '/nonexistent-flt/sessions.json', ttlMs: 100, max: 2, cooldownMs: 1000,
-    loadJson: () => null, saveJson: () => {}, storeOf: () => [], providerEligible: () => true, now: () => clock,
-  });
-  store.entry('cc:auto', 'header', '', 'claude');
-  store.entry('cc:pin', 'header', '', 'claude').pinned = true;
-  store.entry('cc:routing', 'header', '', 'claude').routing = { keys: { pa: 'ka' }, slots: {} };
-  clock += 10000;
-  store.prune();
-  assert.deepEqual([...store.sessions.keys()].sort(), ['cc:pin', 'cc:routing'], '自动绑定按 TTL 回收,显式配置留下');
-  // 容量:表里塞到超过 max,也只会淘汰自动记录
-  store.entry('cc:auto2', 'header', '', 'claude');
-  store.entry('cc:auto3', 'header', '', 'claude');
-  store.prune();
-  assert.ok(store.sessions.has('cc:pin') && store.sessions.has('cc:routing'), '容量淘汰不得挤掉显式配置');
-});
-
-test('保存覆盖/钉定换掉记录对象后,在途响应的统计仍然落在这条会话上', async () => {
-  const sid = sessionId(), key = keyOf(sid);
-  _state.sessions.clear(); _state.resetPools();
-  const flight = await startProxy(sid);
-  const landed = flight.provider;
-  const target = POOL.find(id => id !== landed);
-  const before = recordOf(sid);
-
-  // 钉定走的是"整条换对象"(控制台为了落盘失败能精确回滚才这么写):
-  // 在途响应拿的还是旧对象,若只比对象身份就会被当成"记录已删除后重建",统计整条丢掉。
-  const pinned = await request(uiPort, 'POST', `/api/sessions/${encodeURIComponent(key)}/pin`, { body: { provider: target } });
-  assert.equal(pinned.status, 200, pinned.text);
-  settleAll();
-  const done = await flight.done;
-  assert.equal(done.status, 200, done.text);
-  assert.notEqual(recordOf(sid), before, '钉定确实换了记录对象(前提成立)');
-  assert.equal(recordOf(sid).providerId, target);
-  const after = recordOf(sid);
-  assert.equal(after.reqs, 1, '统计要落在换过对象的新记录上,不能因为"换了对象"就整条丢掉');
-  assert.equal(after.inTok, 17);
-  assert.equal(after.outTok, 9);
-  assert.equal(after.providerId, target, '手动钉定仍然不被在途响应改回去');
-  // 最近实际落点(actual)由代理装配在接线时通过 settleRequest 写入,属于待接线的部分,
-  // 这里不断言;这三层与在途保护合起来的端到端验收在 session-flight-guard-integration.test.js。
-});
-
 
 test('teardown:关掉本测试起的端口', async () => {
   for (let i = 0; i < pending.length; i++) { try { reply(i); } catch {} }

@@ -182,8 +182,8 @@ test('HTTP200 SSE token rate_limit before output is invisible and preserves conv
   reply = (_req, res) => {
     if (seen.length > 1) return answer(res);
     const provider = mod._state.store.codex[0];
-    provider.api_key = 'synthetic-changed-key'; provider.active_key = `key-b-${fixtureId}`;
-    provider.keys[0].key = 'synthetic-changed-key'; provider.model = 'changed-model'; provider.wire_api = 'responses';
+    provider.api_key = provider.keys[1].key; provider.active_key = provider.keys[1].id;
+    provider.model = 'changed-model'; provider.wire_api = 'responses';
     answer(res, frame(rateError()));
   };
   const result = await ask(body); recovered(result); assert.deepEqual(body, original); assert.equal(logs().length, beforeLogs + 1);
@@ -193,6 +193,16 @@ test('HTTP200 SSE token rate_limit before output is invisible and preserves conv
   assert.equal(seen[0].body.tool_choice, 'auto'); assert.equal(seen[0].body.parallel_tool_calls, false);
   assert.ok(seen[0].body.messages.some(message => message.role === 'tool' && message.tool_call_id === 'historic-call'
     && message.content === 'synthetic historical result'));
+});
+
+test('Chat recovery stops when the original account secret is replaced', async () => {
+  reply = (_req, res) => {
+    mod._state.store.codex[0].keys[0].key = 'synthetic-replacement-key';
+    answer(res, frame(rateError()));
+  };
+  const result = await ask();
+  assert.equal(result.status, 503, result.text); assert.equal(seen.length, 1);
+  assert.equal(lastLog().err_class, 'provider_key_unavailable');
 });
 
 test('comments and strict empty role/content chunks remain hidden before rate-limit recovery', async () => {
