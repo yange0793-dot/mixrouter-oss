@@ -27,6 +27,20 @@ test('malformed collection fields do not throw during Gemini request conversion'
   }
 });
 
+test('Claude Code receives the whole final text, not a detached terminal signature as its last block', async () => {
+  const chunks = [{ parts: [{ text: '7' }] }, { parts: [{ text: '2' }] },
+    { parts: [{ text: '', thoughtSignature: 'tail' }], finishReason: 'STOP' }];
+  const upstream = Readable.from(chunks.map(({ parts, finishReason }) => Buffer.from(
+    `data: ${JSON.stringify({ candidates: [{ content: { parts }, finishReason }] })}\n\n`)));
+  upstream.statusCode = 200;
+  const sink = memorySink();
+  const result = await relayGeminiStream(upstream, sink.res, 'gemini');
+  assert.equal(result.aborted, false);
+  const message = collectAnthropicMessage(sink.text());
+  assert.deepEqual(message.content, [{ type: 'text', text: '72' }]);
+  assert.equal(message.stop_reason, 'end_turn');
+});
+
 test('parallel and sequential tool histories preserve original signatures and IDs without process state', () => {
   const first = geminiToAnthropic(result(toolParts), 'gemini-4-neon');
   const nextPart = { functionCall: { name: 'Write', args: { file_path: '/tmp/out', content: 'ok' } }, thoughtSignature: 'second-signature' };
