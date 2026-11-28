@@ -2,8 +2,8 @@
 // 编程兼容性探针的**链路级**回归。
 //
 // 这个文件不测"函数返回值长什么样",而是钉住三件事:
-//   1. 五条客户端→上游协议组合(Claude→anthropic/responses/chat、Codex Responses→
-//      responses/chat)都真的经过 createAttempt + createAttemptRunner +
+//   1. 六条客户端→上游协议组合(Claude→anthropic/responses/chat、Codex Responses→
+//      responses/chat/gemini)都真的经过 createAttempt + createAttemptRunner +
 //      createRequestContext + production dispatchResponse,而不是只打 /v1/models;
 //   2. 隔离:注入的 storeOf / settleRequest 一旦被调用就抛错 ——
 //      探针必须只认识本次渠道,不写会话、不碰真实渠道库;
@@ -38,6 +38,8 @@ const router = require('../mixrouter.js');
 const wireOpenai = require('../lib/wire-openai-bridge');
 const wireChat = require('../lib/wire-chat');
 const wireResponses = require('../lib/wire-responses');
+const wireGemini = require('../lib/wire-gemini');
+const endpoints = require('../lib/routing/endpoints');
 const collect = require('../lib/upstream-collect');
 const { createAnthropicTranslator } = require('../lib/wire-anthropic-translator');
 const { createResponder } = require('../lib/proxy/response');
@@ -82,6 +84,7 @@ const { dispatchResponse } = createResponder({
   errBodyText: errText.errBodyText, errLine: errText.errLine,
   errLineOrPlaceholder: errText.errLineOrPlaceholder, clip: errText.clip,
   wireChat, wireResponses, wireOpenai,
+  wireGemini,
 });
 
 const convGens = new Map();
@@ -107,9 +110,11 @@ function attemptDepsFixture() {
     compactLib,
     wireOf: router.wireOf,
     upstreamPathOf: router.upstreamPathOf,
+    geminiUpstreamPath: endpoints.geminiUpstreamPath,
     joinUpstreamPath: router.joinUpstreamPath,
     buildUpstreamHeaders: router.buildUpstreamHeaders,
     buildOpenAiHeaders: router.buildOpenAiHeaders,
+    buildGeminiHeaders: provider => ({ 'x-goog-api-key': provider.api_key }),
     applyModel: router.applyModel,
     toolFilter,
     safeHeader: router.safeHeader,
@@ -125,7 +130,7 @@ function attemptDepsFixture() {
     retryableStatus: status => status === 429 || status === 402 || status >= 500,
     settleRequest: () => { throw new Error('probe must not settle a session'); },
     sha256: text => crypto.createHash('sha256').update(text).digest('hex'),
-    wireResponses, wireChat, wireOpenai,
+    wireResponses, wireChat, wireOpenai, wireGemini,
     convCacheKey: (sessionKey, providerId, gen) => `${convBase(sessionKey, providerId)}${gen ? `-g${gen}` : ''}`,
     convCacheGen: (sessionKey, providerId) => convGens.get(`${providerId}\u0000${sessionKey}`) || 0,
     rotateConvCacheGen: (sessionKey, providerId) => {
@@ -179,6 +184,7 @@ function createMockUpstream() {
       if (req.url.includes('/v1/messages')) return anthropicReply(res, body, mode, kind);
       if (req.url.includes('/v1/responses')) return responsesReply(res, body, mode, kind);
       if (req.url.includes('/v1/chat/completions')) return chatReply(res, body, mode, kind);
+      if (req.url.includes('/v1beta/models/')) return geminiReply(res, body, kind, req.url);
       return sendJson(404, { error: { message: 'mock unknown path' } });
     });
   });
@@ -428,6 +434,24 @@ function chatReply(res, body, mode, kind) {
   res.end();
 }
 
+function geminiReply(res, body, kind, requestUrl) {
+  const part = kind === 'tools'
+    ? { functionCall: { name: PROBE_TOOL_NAME, args: { value: 'ok' } } }
+    : { text: kind === 'stream' ? '1 2 3 4 5' : 'PONG' };
+  const value = {
+    candidates: [{ content: { role: 'model', parts: [part] }, finishReason: 'STOP' }],
+    modelVersion: 'mock-gemini', usageMetadata: {
+      promptTokenCount: 5, candidatesTokenCount: 3, totalTokenCount: 8,
+    },
+  };
+  if (requestUrl.includes(':streamGenerateContent')) {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    return res.end(`data: ${JSON.stringify(value)}\n\n`);
+  }
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  return res.end(JSON.stringify(value));
+}
+
 // ---------------------------------------------------------------- 夹具
 const mock = createMockUpstream();
 let port = 0;
@@ -460,6 +484,7 @@ const COMBOS = [
   { app: 'claude', client_wire: 'messages', wire_api: 'chat' },
   { app: 'codex', client_wire: 'responses', wire_api: 'responses' },
   { app: 'codex', client_wire: 'responses', wire_api: 'chat' },
+  { app: 'codex', client_wire: 'gemini', wire_api: 'gemini' },
 ];
 const UPSTREAM_PATH = {
   anthropic: '/v1/messages', responses: '/v1/responses', chat: '/v1/chat/completions',
@@ -479,7 +504,7 @@ after(async () => {
 
 // ---------------------------------------------------------------- 链路矩阵
 
-test('五条客户端→上游协议组合全部经真实转发链通过', async t => {
+test('六条客户端→上游协议组合全部经真实转发链通过', async t => {
   for (const combo of COMBOS) {
     await t.test(`${combo.app}/${combo.client_wire} → ${combo.wire_api}`, async () => {
       mock.reset();
@@ -498,7 +523,7 @@ test('五条客户端→上游协议组合全部经真实转发链通过', async
         assert.ok(Number.isInteger(check.ms) && check.ms >= 0);
       }
       assert.deepEqual(result.scope, {
-        app: combo.app, client_wire: combo.client_wire, wire_api: combo.wire_api,
+        app: combo.app, client_wire: combo.app === 'codex' ? 'responses' : combo.client_wire, wire_api: combo.wire_api,
         model: 'mock-model', key_id: 'k1',
       });
       assert.equal(new Date(result.checked_at).toISOString(), result.checked_at);
@@ -506,8 +531,10 @@ test('五条客户端→上游协议组合全部经真实转发链通过', async
 
       // 一次 test 恰好三次上游调用:生成、流、工具各一次,没有重试放大。
       assert.equal(mock.requests.length, 3);
-      for (const request of mock.requests)
-        assert.equal(request.url, UPSTREAM_PATH[combo.wire_api]);
+      for (const request of mock.requests) {
+        if (combo.wire_api === 'gemini') assert.match(request.url, /^\/v1beta\/models\/mock-model:(?:generateContent|streamGenerateContent)/);
+        else assert.equal(request.url, UPSTREAM_PATH[combo.wire_api]);
+      }
 
       // 工具请求真的带着固定、无副作用的探针工具与强制选择。
       const toolBody = mock.requests[2].body;
@@ -519,11 +546,17 @@ test('五条客户端→上游协议组合全部经真实转发链通过', async
         assert.equal(toolBody.tools[0].name, PROBE_TOOL_NAME);
         assert.equal(toolBody.tools[0].parameters.properties.value.type, 'string');
         assert.deepEqual(toolBody.tool_choice, { type: 'function', name: PROBE_TOOL_NAME });
-      } else {
+      } else if (combo.wire_api === 'chat') {
         assert.equal(toolBody.tools[0].type, 'function');
         assert.equal(toolBody.tools[0].function.name, PROBE_TOOL_NAME);
         assert.equal(toolBody.tools[0].function.parameters.properties.value.type, 'string');
         assert.deepEqual(toolBody.tool_choice, { type: 'function', function: { name: PROBE_TOOL_NAME } });
+      } else {
+        assert.equal(toolBody.tools[0].functionDeclarations[0].name, PROBE_TOOL_NAME);
+        assert.equal(toolBody.tools[0].functionDeclarations[0].parametersJsonSchema.properties.value.type, 'string');
+        assert.deepEqual(toolBody.toolConfig.functionCallingConfig, {
+          mode: 'ANY', allowedFunctionNames: [PROBE_TOOL_NAME],
+        });
       }
 
       // 结果不含 Key、也不含上游正文。

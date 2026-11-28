@@ -50,7 +50,7 @@ Claude Code / Codex 入口的判定顺序是固定的四段,唯一定义在 `lib
 | `api_key` | 不能含换行或控制字符;渠道有多 Key 清单时 `api_key` 恒等于生效那把 |
 | `models` | Claude 组:模型名数组,第一项是主模型,支持 `[1M]` 后缀;Codex 组:可选登记候选列表,须为字符串数组,去空白和重复项 |
 | `model` | Codex 组必填:独立的渠道默认模型名,须非空;候选列表和槽位落点不覆盖它 |
-| `wire_api` | Claude 组:`anthropic`(缺省)/ `responses` / `chat` / `gemini`;Codex 组:`responses`(缺省)/ `chat` |
+| `wire_api` | Claude 组:`anthropic`(缺省)/ `responses` / `chat` / `gemini`;Codex 组:`responses`(缺省)/ `chat` / `gemini` |
 | `ua` | 渠道级 User-Agent,压过客户端自己的 UA |
 | `direct` | `true` = 这个渠道跳过 `MIXR_UPSTREAM_PROXY` 隧道 |
 | `proxy_url` | 渠道级出站代理;非空 = 这个渠道强制走该 HTTP CONNECT 代理,空/缺省 = 跟 `MIXR_UPSTREAM_PROXY` 走;写 `system` = 跟随 macOS 系统代理(VPN 开关与端口自动适应,读取失败回直连);显式地址只接受 `http://`,不能带 `user:pass@`、查询串或片段;与 `direct: true` 互斥(同时给 400) |
@@ -110,7 +110,7 @@ Gemini 原生 `/v1beta/models/<模型>:streamGenerateContent` → 标 `gemini`�
 | `api_key` | 新渠道必填;已有渠道省略或留空时使用保存的 Key。非空值仅覆盖本次请求 |
 | `provider_id` | 已有渠道 ID;省略即作为未保存的渠道获取 |
 | `key_id` | 指定该渠道中已保存的账号,包括旧单 Key 的 `klegacy`;省略用当前生效 Key,未知 ID 不回退 |
-| `wire_api` | `anthropic` / `responses` / `chat` / `gemini`;省略用渠道值,新渠道默认 Anthropic |
+| `wire_api` | `anthropic` / `responses` / `chat` / `gemini`;省略用渠道值,新渠道默认 Anthropic；Codex 组的 Gemini 渠道经 Mixrouter 翻译 Responses 请求 |
 | `direct` | 布尔值,决定本次是否跳过出站代理;省略用渠道值。保存的自定义 UA 同样沿用 |
 
 成功返回 `{"models":["model-a","model-b"]}`,按上游顺序去重。接受标准 `data` 模型数组,
@@ -262,16 +262,16 @@ MixRouter 默认把所有渠道模型标为支持文本和图片输入。新建�
 | Anthropic → Responses | `system→instructions`、`tool_use→function_call`、`tool_result→function_call_output`、图片→`input_image`、`max_tokens→max_output_tokens` | Responses 的 JSON/SSE 译回 `message` / `message_start…message_stop`(明文 reasoning 保留为 thinking,usage 穿过翻译层) |
 | Claude → Chat Completions | system 进首条消息、`tool_use→tool_calls`、`tool_result→role:tool`、顶层图片转 `image_url` data URI、`reasoning_content→thinking` | chat SSE 译回 Anthropic SSE;工具参数攒齐再物化;没有终态不得补 `message_stop` |
 | Claude → Gemini | `system→systemInstruction`、`tool_use→functionCall`、`tool_result→functionResponse`、工具 schema→`parametersJsonSchema`、图片→`inlineData/fileData` | GenerateContent JSON/SSE 译回 Anthropic;保留工具签名、并行调用、思考摘要、缓存及思考用量;空流与缺失终态报错 |
+| Codex → Gemini | `instructions→systemInstruction`、`function_call→functionCall`、`function_call_output→functionResponse` | GenerateContent JSON/SSE 译回 Responses;多轮工具回放保留原生调用 ID 和 `thoughtSignature` |
 | Responses → Chat | `instructions→system`、`developer→system`、`function_call→assistant.tool_calls`、`function_call_output→role:tool`、可读 `reasoning` 关联为 assistant 的 `reasoning_content`、自动加 `stream_options.include_usage` | chat SSE 译回 responses SSE;**首个文本 delta 之前先发 `response.output_item.added`**;工具调用整包下发 `function_call` item |
 
 几条容易踩的实现约定:
 
-- **Gemini 渠道**:在 Claude 组选择 `Gemini GenerateContent`,填写原生 API 的根地址或
-  `/v1beta` 地址、Key 和精确模型名,然后使用 Claude 路由模式。可用
-  `claude --model gemini-4-neon` 或 `claude --model gemini-4-carbon` 选择已登记模型。
-  工具的 `thoughtSignature` 与原生调用 ID 编码在 Anthropic 工具 ID 中,恢复会话及重启代理
-  不依赖内存缓存;签名始终回到原始 `functionCall` 所在的 Part,不会伪造缺失签名。
-  不将 Gemini 渠道同步成 Codex Responses 渠道。`count_tokens` 当前与其它转换线一样按体积估算。
+- **Gemini 渠道**:在 Claude 或 Codex 组选择 `Gemini GenerateContent`,填写原生 API 的根地址或
+  `/v1beta` 地址、Key 和精确模型名,然后使用路由模式。也可以将已有 Claude Gemini 渠道同步到
+  Codex 组;同步后仍是 `wire_api: gemini`,Codex 客户端向 MixRouter 发送 `/v1/responses`。
+  工具的 `thoughtSignature` 与原生调用 ID 编码在客户端工具调用 ID 中,恢复会话及重启代理
+  不依赖内存缓存。Gemini 不支持原生 Responses 压缩;Claude 的 `count_tokens` 按体积估算。
   模型是否在线仍取决于上游;HTTP 200 空流不代表生成成功。
 
 - **思考回放按实际出站模型选格式**,不按渠道也不按客户端别名:有些模型用

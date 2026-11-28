@@ -7,7 +7,7 @@ const connectionExpanded = {};
 const savingSpeed = new Set();
 // 已保存的接入偏好优先;旧渠道沿用实际接入方式,新 Responses 渠道默认直连。
 function codexProviderMode(provider) {
-  if (provider?.wire_api === 'chat') return 'router';
+  if (['chat', 'gemini'].includes(provider?.wire_api)) return 'router';
   return provider?.codex_mode || (provider?.id && provider.id === codexActiveProviderId() ? codexConnectionMode() : 'direct');
 }
 function codexConnectionMode(lv = state?.live?.codex) {
@@ -291,9 +291,9 @@ function renderProviders() {
     if (probeMismatch) pline += '<div class="probeline note">上游只接受 Codex 官方客户端；模型测活由 Mixrouter 发起，来源不匹配不代表 Codex 直连不可用。此项未验证客户端直连。</div>';
     const models = group === 'claude' ? (p.models || []) : [p.model].filter(Boolean);
     const wire = group === 'claude' ? (['responses', 'chat', 'gemini'].includes(p.wire_api) ? `${p.wire_api}（转换）` : 'anthropic') : p.wire_api || 'responses';
-    // Claude 的 responses/chat 渠道不能直接写入客户端;Codex 的 Chat 渠道不能直连,但仍可应用路由。
+    // Claude 转换渠道不能直接写入客户端;Codex 的 Chat/Gemini 渠道不能直连,但可应用路由。
     const convOnly = group === 'claude' && ['responses', 'chat', 'gemini'].includes(p.wire_api);
-    const codexDirectOff = isCodexGroup && p.wire_api === 'chat';
+    const codexDirectOff = isCodexGroup && ['chat', 'gemini'].includes(p.wire_api);
     const arg = handlerArg(p.id), locked = !online || convOnly;
     // 失效(停用)的 Key:卡片上先给数量,展开的多 Key 清单里能逐把看出来是哪几把。
     // 只报 label 与 id —— 明文 Key 从不进入任何渲染路径(见 renderKeyDraft 的密码框与卡片下拉)。
@@ -335,7 +335,7 @@ function renderProviders() {
     const claudeSpeed = !isCodexGroup && convOnly && p.wire_api !== 'gemini';
     const speedMode = isCodexGroup ? providerSpeedMode(p.speed_tiers) : claudeSpeed ? providerClaudeSpeedMode(p) : '';
     const speedLocked = !online || savingSpeed.has(p.id);
-    const speedControl = isCodexGroup ? `<span class="provider-speed-actions" role="group" aria-label="${esc(p.name)} 的速度档">${[
+    const speedControl = isCodexGroup && p.wire_api !== 'gemini' ? `<span class="provider-speed-actions" role="group" aria-label="${esc(p.name)} 的速度档">${[
       ['fast', 'Fast'], ['ultrafast', 'Ultra Fast'],
     ].map(([tier, label]) => `<button type="button" class="small provider-icon-action provider-speed-action ${tier}" id="provider-speed-${esc(p.id)}-${tier}" data-action="speed-${tier}" data-provider="${esc(p.id)}" aria-pressed="${speedMode === tier}" onclick="declareProviderSpeed(${arg},'${tier}')" ${speedLocked ? 'disabled' : ''} title="${esc(p.name)}：${speedMode === tier ? `关闭 ${label}，恢复标准速度` : `开启 ${label}`}（仅此渠道）" aria-label="${speedMode === tier ? `关闭 ${label}` : `开启 ${label}`}"><span class="icon" aria-hidden="true"><svg viewBox="0 0 20 20" fill="currentColor"><path d="M11 1 3 11h5l-1 8 8-10h-5z"/></svg></span><span class="sr-only">${speedMode === tier ? `关闭 ${label}` : `开启 ${label}`}</span></button>`).join('')}</span>`
       : claudeSpeed ? `<span class="provider-speed-actions" role="group" aria-label="翻译渠道速度档">${[
@@ -344,7 +344,7 @@ function renderProviders() {
     // Codex 两种接入动作始终可见,不受保存偏好影响;当前状态只改变样式与说明。
     // 只能走路由的 Claude 渠道仍用说明标签,不摆一个禁用的主按钮。
     const switchControl = isCodexGroup
-      ? `<span class="provider-connect-actions"><button class="small ${activeRouter ? 'cur' : actualCodexMode === 'router' ? '' : 'primary'}" data-action="switch-router" data-provider="${esc(p.id)}" onclick="switchProvider(${arg},'router')" ${!online ? 'disabled' : ''} title="${activeRouter ? '当前通过此渠道使用路由；再次写入路由配置，原文件自动备份' : '经 Mixrouter 路由使用此渠道，原文件自动备份'}">应用路由</button><button class="small ${verified ? 'cur' : actualCodexMode === 'router' ? '' : 'primary'}" data-action="switch-direct" data-provider="${esc(p.id)}" onclick="switchProvider(${arg},'direct')" ${!online || codexDirectOff ? 'disabled' : ''} title="${codexDirectOff ? 'Chat 渠道不能写入 Codex 直连；请用「应用路由」' : verified ? '当前直连此渠道；再次写入直连配置，原文件自动备份' : 'Codex 直接连接此渠道，不经过 Mixrouter，原文件自动备份'}">应用直连</button></span>`
+      ? `<span class="provider-connect-actions"><button class="small ${activeRouter ? 'cur' : actualCodexMode === 'router' ? '' : 'primary'}" data-action="switch-router" data-provider="${esc(p.id)}" onclick="switchProvider(${arg},'router')" ${!online ? 'disabled' : ''} title="${activeRouter ? '当前通过此渠道使用路由；再次写入路由配置，原文件自动备份' : '经 Mixrouter 路由使用此渠道，原文件自动备份'}">应用路由</button><button class="small ${verified ? 'cur' : actualCodexMode === 'router' ? '' : 'primary'}" data-action="switch-direct" data-provider="${esc(p.id)}" onclick="switchProvider(${arg},'direct')" ${!online || codexDirectOff ? 'disabled' : ''} title="${codexDirectOff ? `${p.wire_api === 'gemini' ? 'Gemini' : 'Chat'} 渠道不能写入 Codex 直连；请用「应用路由」` : verified ? '当前直连此渠道；再次写入直连配置，原文件自动备份' : 'Codex 直接连接此渠道，不经过 Mixrouter，原文件自动备份'}">应用直连</button></span>`
       : convOnly ? `<span class="tag route-only-tag" title="${switchTitle}">仅路由可用</span>`
       : `<button class="small ${verified ? 'cur' : claudeInRouter ? '' : 'primary'}" data-action="switch" data-provider="${esc(p.id)}" onclick="switchProvider(${arg})" ${locked ? 'disabled' : ''} title="${switchTitle}">${switchLabel}</button>`;
     // 跨组同步:把这条渠道复制到另一组(Claude ↔ Codex)。同一台上游常在两处各填一遍,
@@ -443,13 +443,14 @@ function openProvider(id) {
   showDialog('mask', 'm-name');
 }
 function syncCodexModeDraft() {
-  const chat = $('m-wire').value === 'chat';
-  $('m-codex-mode-direct').disabled = chat;
-  if (chat) {
+  const wire = $('m-wire').value;
+  const translated = ['chat', 'gemini'].includes(wire);
+  $('m-codex-mode-direct').disabled = translated;
+  if (translated) {
     $('m-codex-mode-direct').checked = false;
     $('m-codex-mode-router').checked = true;
   }
-  $('m-codex-mode-hint').textContent = chat ? 'Chat Completions 渠道需经 Mixrouter 转换为 Codex 所用协议。'
+  $('m-codex-mode-hint').textContent = translated ? `${wire === 'gemini' ? 'Gemini GenerateContent' : 'Chat Completions'} 渠道需经 Mixrouter 转换为 Codex Responses 协议。`
     : '直连：Codex → 渠道；路由：Codex → Mixrouter → 渠道。';
   for (const id of ['m-codex-mode-direct', 'm-codex-mode-router']) {
     const input = $(id);

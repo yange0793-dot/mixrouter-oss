@@ -157,8 +157,8 @@ Codex 页的「自动压缩阈值」可填 token 数、`250k` 或 `0.5m`,确认�
 | `api_key` | Claude 组可后补 | 含换行或控制字符会被拒(400) |
 | `models` | 否 | 模型名数组;Claude 组第一项是主模型,支持 `[1M]` 后缀;Codex 组是可选的登记候选列表 |
 | `model` | **Codex 组必填** | Codex 渠道默认模型名,独立于候选列表与槽位落点,不填直接 400 |
-| `wire_api` | 否 | Claude 组:`anthropic` / `responses` / `chat` / `gemini`;Codex 组:`responses` / `chat` |
-| `codex_mode` | 否 | 仅 Codex:`direct` 客户端直连 / `router` 本地路由;未设置时 Responses 默认直连,Chat 默认路由 |
+| `wire_api` | 否 | Claude 组:`anthropic` / `responses` / `chat` / `gemini`;Codex 组:`responses` / `chat` / `gemini` |
+| `codex_mode` | 否 | 仅 Codex:`direct` 客户端直连 / `router` 本地路由;未设置时 Responses 默认直连,Chat/Gemini 默认路由 |
 | `ua` | 否 | 渠道级 User-Agent,压过客户端自己的 UA |
 | `direct` | 否 | `true` = Mixrouter 请求该渠道时绕过出站代理;与 Codex 客户端直连是两个独立设置 |
 | `enabled` | 否 | 默认启用 |
@@ -186,8 +186,8 @@ Codex 页的「自动压缩阈值」可填 token 数、`250k` 或 `0.5m`,确认�
 - 模型只挂在 Codex/Responses 型通道上(网关不提供 `/v1/messages`)→ Claude 组渠道标
   `responses`,代理在自己进程内翻译 Anthropic ↔ Responses。
 - 网关只开 `/v1/chat/completions`(GLM 一类)→ 标 `chat`。
-- Gemini 原生 GenerateContent 网关 → 在 Claude 组标 `gemini`,使用路由模式后,
-  `claude --model <已登记的 Gemini 模型名>` 即可调用;工具调用与响应由本机转换。
+- Gemini 原生 GenerateContent 网关 → 在 Claude 或 Codex 组标 `gemini` 并使用路由模式。
+  已有 Claude Gemini 渠道可直接同步到 Codex 组;Codex 仍以 Responses 协议连接 MixRouter。
 - Codex 组:绝大多数网关是 `responses`(原样转发);只有 `/v1/chat/completions` 的网关才标 `chat`。
 
 配错的表现是 `wire_api_mismatch_error`,不会静默降级。

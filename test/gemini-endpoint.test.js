@@ -26,6 +26,7 @@ process.env.MIXR_CLAUDE_SETTINGS = path.join(TMP, 'claude-settings.json');
 process.env.MIXR_CODEX_CONFIG = path.join(TMP, 'codex-config.toml');
 process.env.MIXR_RESPONSE_ARCHIVE = 'off';
 process.env.MIXR_RETRY_DELAY_MS = '0';
+process.env.MIXR_CONV_RETRIES = '1';
 
 const SSE = [
   'data: {"candidates":[{"content":{"role":"model","parts":[{"text":"ok"}]},"index":0}],"usageMetadata":{"promptTokenCount":11,"candidatesTokenCount":1,"totalTokenCount":12}}\r\n\r\n',
@@ -112,7 +113,11 @@ test('setup:起 stub 上游与代理', async () => {
       id: 'bridge', name: 'Gemini bridge', base_url: `http://127.0.0.1:${stubPort}/prefix/v1beta`,
       api_key: 'sk-gemini-bridge', enabled: true, models: ['gemini-bridge'], wire_api: 'gemini',
     }],
-    codex: [],
+    codex: [{
+      id: 'codex-gemini', name: 'Codex Gemini', base_url: `http://127.0.0.1:${stubPort}/codex-prefix/v1beta`,
+      api_key: 'sk-codex-gemini', enabled: true, model: 'gemini-codex', models: ['gemini-codex'],
+      wire_api: 'gemini', codex_mode: 'router',
+    }],
   }));
   logFile = path.join(TMP, 'logs', 'requests.jsonl');
   mod = require('../mixrouter.js');
@@ -176,6 +181,87 @@ test('native Gemini logs include thinking tokens in total output', async () => {
     });
     assert.equal(r.status, 200, r.text);
     assert.equal((await logEntryFor('gemini-4-carbon')).out, 10);
+  } finally { stub.response = null; }
+});
+
+test('Codex Responses routes through native Gemini GenerateContent and replays tool signatures', async () => {
+  const signature = 'codex-gemini-tool-signature';
+  stub.hits.length = 0;
+  stub.response = `data: ${JSON.stringify({
+    candidates: [{ content: { role: 'model', parts: [
+      { text: 'I will inspect the file.' },
+      { functionCall: { id: 'google-codex-call', name: 'Read', args: { path: '/tmp/input' } },
+        thoughtSignature: signature },
+    ] }, finishReason: 'STOP' }],
+    modelVersion: 'gemini-codex-upstream',
+    usageMetadata: { promptTokenCount: 12, candidatesTokenCount: 4, thoughtsTokenCount: 3, totalTokenCount: 19 },
+  })}\n\n`;
+  const tools = [{ type: 'function', name: 'Read', description: 'read a file',
+    parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } }];
+  try {
+    const response = await rawRequest('POST', '/v1/responses', { body: {
+      model: 'gemini-codex', stream: true, instructions: 'You are a coding agent.',
+      reasoning: { effort: 'high' }, max_output_tokens: 1024, tools,
+      input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Read the file.' }] }],
+    } });
+    assert.equal(response.status, 200, response.text);
+    assert.match(response.headers['content-type'], /text\/event-stream/);
+    const hit = stub.hits[0];
+    assert.equal(hit.path, '/codex-prefix/v1beta/models/gemini-codex:streamGenerateContent?alt=sse');
+    assert.equal(hit.headers['x-goog-api-key'], 'sk-codex-gemini');
+    assert.equal(hit.body.model, undefined);
+    assert.equal(hit.body.stream, undefined);
+    assert.deepEqual(hit.body.systemInstruction, { parts: [{ text: 'You are a coding agent.' }] });
+    assert.deepEqual(hit.body.contents, [{ role: 'user', parts: [{ text: 'Read the file.' }] }]);
+    assert.deepEqual(hit.body.generationConfig, {
+      maxOutputTokens: 1024, thinkingConfig: { thinkingLevel: 'HIGH', includeThoughts: true },
+    });
+    assert.equal(hit.body.tools[0].functionDeclarations[0].name, 'Read');
+    const frames = response.text.split(/\r?\n\r?\n/).filter(Boolean)
+      .map(frame => frame.split(/\r?\n/).find(line => line.startsWith('data:'))?.slice(5).trim())
+      .filter(Boolean).map(JSON.parse);
+    const completed = frames.find(frame => frame.type === 'response.completed')?.response;
+    assert.ok(completed);
+    assert.ok(completed.output.some(item => item.type === 'message'));
+    const call = completed.output.find(item => item.type === 'function_call');
+    assert.equal(call.name, 'Read');
+    assert.deepEqual(JSON.parse(call.arguments), { path: '/tmp/input' });
+    assert.equal((await logEntryFor('gemini-codex')).wire, 'gemini');
+    assert.equal((await logEntryFor('gemini-codex')).app, 'codex');
+
+    stub.hits.length = 0;
+    const replay = await rawRequest('POST', '/v1/responses', { body: {
+      model: 'gemini-codex', stream: false, tools,
+      input: [call, { type: 'function_call_output', call_id: call.call_id, output: 'file contents' }],
+    } });
+    assert.equal(replay.status, 200, replay.text);
+    const replayHit = stub.hits[0];
+    assert.equal(replayHit.path, '/codex-prefix/v1beta/models/gemini-codex:generateContent');
+    assert.deepEqual(replayHit.body.contents, [
+      { role: 'model', parts: [{ functionCall: {
+        id: 'google-codex-call', name: 'Read', args: { path: '/tmp/input' },
+      }, thoughtSignature: signature }] },
+      { role: 'user', parts: [{ functionResponse: {
+        id: 'google-codex-call', name: 'Read', response: { output: 'file contents' },
+      } }] },
+    ]);
+    const whole = JSON.parse(replay.text);
+    assert.equal(whole.object, 'response');
+    assert.equal(whole.status, 'completed');
+    assert.equal(whole.output[0].content[0].text, 'ok from stub');
+  } finally { stub.response = null; }
+});
+
+test('Codex Gemini stops retrying a pre-output EOF when conversion retries are exhausted', async () => {
+  stub.hits.length = 0;
+  stub.response = '';
+  try {
+    const r = await rawRequest('POST', '/v1/responses', { body: {
+      model: 'gemini-codex', stream: true, input: 'test retry budget',
+    } });
+    assert.equal(r.status, 502, r.text);
+    assert.equal(stub.hits.length, 2);
+    assert.match(JSON.parse(r.text).error.message, /终态前结束/);
   } finally { stub.response = null; }
 });
 

@@ -38,7 +38,8 @@
   明确失败并说明原因。前缀可以是渠道 id、渠道编辑里的「寻址别名」,或归一化后的渠道名。
 - **进程内协议互转**:只挂 OpenAI 型通道的模型也能直接给 Claude Code 用。渠道标
   `wire_api: responses` 就翻 Responses,标 `wire_api: chat` 就翻 Chat Completions,
-  标 `wire_api: gemini` 就翻 Gemini GenerateContent,包括流式输出和多轮工具调用。
+  标 `wire_api: gemini` 就把 Claude Messages 或 Codex Responses 翻成 Gemini GenerateContent,
+  包括流式输出和多轮工具调用。
   客户端不用再挂第二个代理。Claude 的 Responses / Chat 转换渠道卡片上的黄／紫闪电可分别设置 Fast / Ultra Fast，
   只为该渠道的后续请求写入上游 `service_tier`；再次点击当前档关闭，无需重启 Claude Code。
 - **Codex 单卡速度**：每张渠道卡单独记住标准、Fast 或 Ultra Fast。路由从下一次请求按实际渠道发档位；直连切卡时自动带入该卡的选择，已打开的直连客户端重新打开后生效。

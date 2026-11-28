@@ -3,7 +3,10 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { Readable } = require('node:stream');
-const { anthropicToGemini, geminiToAnthropic, geminiErrorOf, relayGeminiStream } = require('../lib/wire-gemini');
+const {
+  anthropicToGemini, responsesToGemini, geminiToResponses, geminiToAnthropic,
+  geminiErrorOf, relayGeminiStream, relayGeminiResponsesStream,
+} = require('../lib/wire-gemini');
 const { memorySink, collectAnthropicMessage } = require('../lib/wire-responses');
 
 const result = (parts, finishReason = 'STOP') => ({
@@ -79,6 +82,103 @@ test('request conversion retains system, schemas, media, tool errors and explici
   assert.deepEqual(request.generationConfig, { maxOutputTokens: 4096, temperature: 0.5 });
   assert.equal(request.stream, undefined);
   assert.equal(request.model, undefined);
+});
+
+test('Responses request maps system, messages, images, reasoning, tools and outputs to Gemini', () => {
+  const signature = 'google-signature';
+  const encrypted = `mixr_gemini_${Buffer.from(JSON.stringify({ kind: 'thought', signature })).toString('base64url')}`;
+  const body = {
+    model: 'ignored-model', instructions: 'system prompt', stream: true,
+    reasoning: { effort: 'high' }, max_output_tokens: 1234, top_p: 0.8,
+    tools: [{ type: 'function', name: 'Read', description: 'read file',
+      parameters: { type: 'object', properties: { path: { type: 'string' } } } }],
+    input: [
+      { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'inspect' },
+        { type: 'input_image', image_url: 'data:image/png;base64,aW1hZ2U=' }] },
+      { type: 'reasoning', summary: [{ type: 'summary_text', text: 'thinking' }], encrypted_content: encrypted },
+      { type: 'function_call', call_id: 'call-1', name: 'Read', arguments: '{"path":"/tmp/a"}' },
+      { type: 'function_call_output', call_id: 'call-1', output: 'file contents' },
+    ],
+  };
+  const out = responsesToGemini(body);
+  assert.equal(out.model, undefined);
+  assert.equal(out.stream, undefined);
+  assert.deepEqual(out.systemInstruction, { parts: [{ text: 'system prompt' }] });
+  assert.deepEqual(out.contents, [
+    { role: 'user', parts: [{ text: 'inspect' }, { inlineData: { mimeType: 'image/png', data: 'aW1hZ2U=' } }] },
+    { role: 'model', parts: [{ text: 'thinking', thought: true, thoughtSignature: signature },
+      { functionCall: { name: 'Read', args: { path: '/tmp/a' } } }] },
+    { role: 'user', parts: [{ functionResponse: { name: 'Read', response: { output: 'file contents' } } }] },
+  ]);
+  assert.deepEqual(out.tools[0].functionDeclarations[0], {
+    name: 'Read', description: 'read file', parametersJsonSchema: body.tools[0].parameters,
+  });
+  assert.deepEqual(out.generationConfig, {
+    maxOutputTokens: 1234, topP: 0.8,
+    thinkingConfig: { thinkingLevel: 'HIGH', includeThoughts: true },
+  });
+});
+
+test('Gemini result maps to a Responses tool item and replays its original call id and signature', () => {
+  const part = { functionCall: { id: 'google-call-id', name: 'Read', args: { path: '/tmp/a' } },
+    thoughtSignature: 'tool-signature' };
+  const response = geminiToResponses(result([part]), 'gemini-model', {
+    tools: [{ type: 'function', name: 'Read', parameters: { type: 'object', properties: { path: { type: 'string' } } } }],
+  });
+  const call = response.output.find(item => item.type === 'function_call');
+  assert.equal(call.name, 'Read');
+  assert.deepEqual(JSON.parse(call.arguments), { path: '/tmp/a' });
+  const replay = responsesToGemini({
+    tools: [{ type: 'function', name: 'Read', parameters: { type: 'object', properties: { path: { type: 'string' } } } }],
+    input: [call, { type: 'function_call_output', call_id: call.call_id, output: 'ok' }],
+  });
+  assert.deepEqual(replay.contents[0].parts[0], part);
+  assert.deepEqual(replay.contents[1].parts[0].functionResponse, {
+    id: 'google-call-id', name: 'Read', response: { output: 'ok' },
+  });
+  assert.equal(response.usage.input_tokens, 50);
+  assert.equal(response.usage.output_tokens, 20);
+});
+
+test('Gemini Responses stream emits valid Responses terminal events and usage', async () => {
+  const json = result([{ text: 'answer' }]);
+  const up = Readable.from([Buffer.from(`data: ${JSON.stringify(json)}\n\n`)]);
+  up.statusCode = 200;
+  const sink = memorySink();
+  const resultStream = await relayGeminiResponsesStream(up, sink.res, 'gemini-model');
+  assert.equal(resultStream.aborted, false);
+  assert.deepEqual(resultStream.usage, {
+    input_tokens: 50, output_tokens: 20, total_tokens: 70,
+    input_tokens_details: { cached_tokens: 20 }, output_tokens_details: { reasoning_tokens: 12 },
+  });
+  assert.match(sink.text(), /"type":"response.output_text.delta"/);
+  assert.match(sink.text(), /"type":"response.completed"/);
+  assert.doesNotMatch(sink.text(), /response.failed/);
+});
+
+test('Gemini Responses stream replays signed text in the original order', async () => {
+  const parts = [
+    { text: 'before' },
+    { text: 'signed text', thoughtSignature: 'signed' },
+    { text: '', thoughtSignature: 'signature-only' },
+    toolParts[0],
+  ];
+  const up = Readable.from([Buffer.from(`data: ${JSON.stringify(result(parts))}\n\n`)]);
+  const { response } = await relayGeminiResponsesStream(up, memorySink().res, 'gemini-model');
+  assert.deepEqual(responsesToGemini({ input: response.output }).contents[0].parts, parts);
+});
+
+test('Gemini Responses stream rejects invalid custom tool input without throwing', async () => {
+  const json = result([{ text: 'Working' }, { functionCall: { name: 'patch', args: {} } }]);
+  const up = Readable.from([Buffer.from(`data: ${JSON.stringify(json)}\n\n`)]);
+  const sink = memorySink();
+  const relayed = await relayGeminiResponsesStream(up, sink.res, 'gemini-model', {
+    tools: [{ type: 'custom', name: 'patch' }],
+  });
+  assert.equal(relayed.aborted, true);
+  assert.match(relayed.error.message, /input/);
+  assert.match(sink.text(), /response.failed/);
+  assert.doesNotMatch(sink.text(), /response.completed/);
 });
 
 test('fragmented UTF-8 SSE preserves tools, signatures, usage and the explicit terminal', async () => {

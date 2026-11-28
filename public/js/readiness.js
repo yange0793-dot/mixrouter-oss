@@ -39,7 +39,7 @@
     },
     codex: {
       label: 'Codex', cfg: '~/.codex/config.toml', clientWire: 'responses',
-      note: 'Codex 固定发 OpenAI Responses；上游协议由渠道的 wire_api 决定（chat 渠道由 mixrouter 现场转换）。',
+      note: 'Codex 固定发 OpenAI Responses；上游协议由渠道的 wire_api 决定（Chat / Gemini 渠道由 Mixrouter 现场转换）。',
     },
   };
   const R_CLIENT_WIRE_LABEL = { messages: 'Anthropic Messages', responses: 'OpenAI Responses', chat: 'OpenAI Chat Completions' };

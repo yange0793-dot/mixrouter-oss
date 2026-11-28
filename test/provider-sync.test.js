@@ -127,6 +127,19 @@ test('Claude 的 chat 渠道同步到 Codex:保持 chat,只能走路由', async 
   assert.equal(copy.codex_mode, 'router');
 });
 
+test('Claude 的 Gemini 渠道同步到 Codex Responses 路由', async () => {
+  mod._state.store.claude = [claudeProvider({
+    id: 'pgemini', wire_api: 'gemini', base_url: 'https://gemini.example/v1beta',
+  })];
+  const r = await request('/api/providers/pgemini/sync', 'POST');
+  assert.equal(r.status, 200);
+  const [copy] = list(diskStore().codex);
+  assert.equal(copy.base_url, 'https://gemini.example/v1beta');
+  assert.equal(copy.model, 'm-one');
+  assert.equal(copy.wire_api, 'gemini');
+  assert.equal(copy.codex_mode, 'router');
+});
+
 test('Codex → Claude:去掉 /v1、model 并入模型列表、槽位留空', async () => {
   mod._state.store.codex = [codexProvider()];
   const r = await request('/api/providers/csync1/sync', 'POST');

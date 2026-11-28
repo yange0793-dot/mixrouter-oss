@@ -341,6 +341,8 @@ echo '{"app":"claude","model":"m","context":{"compactTexts":["…"]}}' | ./mixct
   `./mixctl explain` 能直接告诉你是缺登记、歧义,还是槽位/渠道已失效。
 - **`wire_api: responses` 的渠道不能直连**:它只挂 Codex 型通道,直连 `/v1/messages` 必然失败。
   控制台里那颗「切换」按钮是禁用的,请改用路由模式。
+- **Codex Gemini 渠道**:Codex 客户端继续使用 `/v1/responses`;Gemini 渠道必须经 Mixrouter
+  路由转换,不能直连 Codex,也不支持原生 `/v1/responses/compact`。
 
 客户端配置的读写路径:`MIXR_CLAUDE_SETTINGS`(`~/.claude/settings.json`)、
 `MIXR_CODEX_CONFIG`(`~/.codex/config.toml`)。

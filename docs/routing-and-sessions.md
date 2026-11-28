@@ -223,16 +223,17 @@ sha1 内容指纹,同内容即同对话。
 最近实际落点不等于手动绑定,修改绑定也不会重写历史落点。没有手动绑定的普通请求仍可使用自动渠道记忆;
 识别到的压缩请求单独路由。
 
-## 7. 协议互转(Anthropic ↔ Responses ↔ Chat)
+## 7. 协议互转(Anthropic ↔ Responses ↔ Chat / Gemini)
 
-三条线都是**进程内**双向转换,不用在客户端那侧再挂一个转换代理。落点由渠道的 `wire_api` 决定
-(`lib/routing/endpoints.js` 的 `wireOf`):Claude 组默认 Anthropic,标了 `responses`/`chat` 就走转换;
-Codex 组默认 `responses`,`chat` 型才转换。
+四条线都是**进程内**双向转换,不用在客户端那侧再挂一个转换代理。落点由渠道的 `wire_api` 决定
+(`lib/routing/endpoints.js` 的 `wireOf`):Claude 组默认 Anthropic;Codex 组默认 `responses`,
+标了 `chat` 或 `gemini` 就从 Responses 转换。
 
 | 线路 | 请求方向 | 响应方向 |
 | --- | --- | --- |
 | Anthropic → Responses | `system→instructions`、`tool_use→function_call`、`tool_result→function_call_output`、图片→`input_image`、`max_tokens→max_output_tokens` | Responses 的 JSON/SSE 译回 `message` / `message_start…message_stop`(明文 reasoning 保留为 thinking,usage 穿过翻译层) |
 | Responses → Chat | `instructions→system`、`developer→system`、`function_call→assistant.tool_calls`、`function_call_output→role:tool`、`reasoning` item 丢弃、自动加 `stream_options.include_usage` | chat SSE 译回 responses SSE;**首个文本 delta 之前先发 `response.output_item.added`**;工具调用整包下发 `function_call` item |
+| Responses → Gemini | `instructions→systemInstruction`、消息/图像/工具历史→`contents`、函数声明→`functionDeclarations`、推理强度→`thinkingConfig` | GenerateContent JSON/SSE 译回 Responses JSON/SSE;函数调用保留 Gemini call ID 与 `thoughtSignature` 供后续轮次回放 |
 
 几条容易踩的实现约定(实测得出,已进回归):
 
