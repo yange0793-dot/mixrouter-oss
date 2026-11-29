@@ -402,10 +402,14 @@ function runStream(chunks, { error = false } = {}) {
     const up = new PassThrough();
     const res = sink();
     const usages = [];
-    wire.streamChatAsResponses(up, res, 'm', u => usages.push(u), { 'Content-Type': 'application/json' });
+    const rawUsages = [];
+    wire.streamChatAsResponses(up, res, 'm', (u, response, rawUsage) => {
+      usages.push(u);
+      rawUsages.push(rawUsage);
+    }, { 'Content-Type': 'application/json' });
     for (const c of chunks) up.write(c);
     if (error) up.emit('error', new Error('upstream died')); else up.end();
-    setImmediate(() => setImmediate(() => resolve({ res, usages })));
+    setImmediate(() => setImmediate(() => resolve({ res, usages, rawUsages })));
   });
 }
 const F = c => `data: ${JSON.stringify(c)}\n\n`;
@@ -443,7 +447,7 @@ test('streamChatAsResponses:上游断流也要收尾,不能把客户端挂住', 
 });
 
 test('streamChatAsResponses:usage 取最后一次并回报给调用方(统计靠它)', async () => {
-  const { res, usages } = await runStream([
+  const { res, usages, rawUsages } = await runStream([
     F({ choices: [{ delta: { content: 'a' } }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }),
     F({ choices: [{ delta: {} }], usage: { prompt_tokens: 5, completion_tokens: 6, total_tokens: 11, prompt_tokens_details: { cached_tokens: 2 } } }),
     'data: [DONE]\n\n',
@@ -451,6 +455,18 @@ test('streamChatAsResponses:usage 取最后一次并回报给调用方(统计靠
   assert.deepStrictEqual(usages, [{ input_tokens: 5, output_tokens: 6, total_tokens: 11, input_tokens_details: { cached_tokens: 2 }, output_tokens_details: { reasoning_tokens: 0 } }]);
   const done = events(res.text).find(e => e.type === 'response.completed');
   assert.deepStrictEqual(done.response.usage, usages[0], '终态里也要带同一份 usage');
+  assert.deepStrictEqual(rawUsages, [{ prompt_tokens: 5, completion_tokens: 6, total_tokens: 11, prompt_tokens_details: { cached_tokens: 2 } }]);
+});
+
+test('streamChatAsResponses:显式全零 usage 作为原始对象传给回调第三参', async () => {
+  const rawUsage = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 };
+  const { res, usages, rawUsages } = await runStream([
+    F({ choices: [], usage: rawUsage }),
+    'data: [DONE]\n\n',
+  ]);
+  assert.deepStrictEqual(rawUsages, [rawUsage]);
+  assert.deepStrictEqual(usages, [{ input_tokens: 0, output_tokens: 0, total_tokens: 0, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } }]);
+  assert.deepStrictEqual(events(res.text).find(e => e.type === 'response.completed').response.usage, usages[0]);
 });
 
 test('streamChatAsResponses:工具调用按 index 分别攒参、整包下发,不与正文串块', async () => {
@@ -468,6 +484,50 @@ test('streamChatAsResponses:工具调用按 index 分别攒参、整包下发,�
   assert.strictEqual(out[1].arguments, '{"a":1}', '两个分片要攒成一个完整 JSON,不是后一片覆盖前一片');
   assert.strictEqual(out[2].name, 'g');
   assert.strictEqual(out[0].content[0].text, '想', '正文不受工具分片影响');
+});
+
+test('streamChatAsResponses:重复完整工具名只取一次,并行工具仍按 index 拼接参数', async () => {
+  const { res } = await runStream([
+    F({ choices: [{ delta: { tool_calls: [
+      { index: 1, id: 'c1', function: { name: 'read', arguments: '{"path":"' } },
+      { index: 0, id: 'c0', function: { name: 'search', arguments: '{"query":"' } },
+    ] } }] }),
+    F({ choices: [{ delta: { tool_calls: [
+      { index: 0, function: { name: 'search', arguments: 'weather' } },
+      { index: 1, function: { name: 'read', arguments: 'README' } },
+    ] } }] }),
+    F({ choices: [{ delta: { tool_calls: [
+      { index: 1, function: { name: 'read', arguments: '.md"}' } },
+      { index: 0, function: { name: 'search', arguments: '"}' } },
+    ] }, finish_reason: 'tool_calls' }] }),
+    'data: [DONE]\n\n',
+  ]);
+  const ev = events(res.text);
+  const out = ev.find(e => e.type === 'response.completed').response.output;
+  assert.deepStrictEqual(out.map(({ type, call_id, name, arguments: args }) => ({ type, call_id, name, arguments: args })), [
+    { type: 'function_call', call_id: 'c0', name: 'search', arguments: '{"query":"weather"}' },
+    { type: 'function_call', call_id: 'c1', name: 'read', arguments: '{"path":"README.md"}' },
+  ]);
+  assert.deepStrictEqual(ev.filter(e => e.type === 'response.output_item.added').map(e => e.item.name), ['search', 'read']);
+  assert.deepStrictEqual(ev.filter(e => e.type === 'response.function_call_arguments.delta').map(e => e.delta), out.map(o => o.arguments));
+  assert.deepStrictEqual(ev.filter(e => e.type === 'response.output_item.done').map(e => e.item), out);
+});
+
+test('streamChatAsResponses:首帧无工具名时捕获后续首个非空名,参数分片不丢失', async () => {
+  const { res } = await runStream([
+    F({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'c0', function: { arguments: '{"query":"' } }] } }] }),
+    F({ choices: [{ delta: { tool_calls: [{ index: 0, function: { name: '', arguments: 'wea' } }] } }] }),
+    F({ choices: [{ delta: { tool_calls: [{ index: 0, function: { name: 'search', arguments: 'ther' } }] } }] }),
+    F({ choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: '"}' } }] }, finish_reason: 'tool_calls' }] }),
+    'data: [DONE]\n\n',
+  ]);
+  const ev = events(res.text);
+  const out = ev.find(e => e.type === 'response.completed').response.output;
+  assert.strictEqual(out.length, 1);
+  assert.strictEqual(out[0].call_id, 'c0');
+  assert.strictEqual(out[0].name, 'search');
+  assert.strictEqual(out[0].arguments, '{"query":"weather"}');
+  assert.strictEqual(ev.find(e => e.type === 'response.output_item.added').item.name, 'search');
 });
 
 test('streamChatAsResponses:畸形/无关行一律跳过,不中断也不写坏事件', async () => {
@@ -489,9 +549,10 @@ test('streamChatAsResponses:畸形/无关行一律跳过,不中断也不写坏�
 });
 
 test('streamChatAsResponses:一个字都没吐就 [DONE],收尾仍要给出合法的空 output', async () => {
-  const { res, usages } = await runStream(['data: [DONE]\n\n']);
+  const { res, usages, rawUsages } = await runStream(['data: [DONE]\n\n']);
   assert.deepStrictEqual(types(res.text), ['response.created', 'response.completed']);
   assert.deepStrictEqual(events(res.text).find(e => e.type === 'response.completed').response.output, []);
   assert.deepStrictEqual(usages, [{ input_tokens: 0, output_tokens: 0, total_tokens: 0, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } }]);
+  assert.deepStrictEqual(rawUsages, [null], '未收到上游 usage 时第三参不能是合成的全零对象');
   assert.strictEqual(res.ended, true);
 });

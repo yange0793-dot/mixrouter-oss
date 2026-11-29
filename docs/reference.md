@@ -595,6 +595,7 @@ MIXR_DATA_DIR=/absolute/path node scripts/diagnose-upstream.js --mode provider -
 | `attempts` / `failover` | 实际网络尝试次数 / 是否发生过失败转移 |
 | `request_id` | 本进程请求 ID，可关联有界内存尝试过程；旧日志没有此字段，过程过期不补造 |
 | `err` / `err_class` | 终态错误文本 / 错误分型 |
+| `usage_recorded` | 当前尝试实际解析到上游有效用量时为 `true`，允许 `in` / `out` 为真实的 `0`；未收到用量时为 `false`。旧日志缺失该字段时不补造，不改变 token 汇总 |
 | `retry_reason` | 最近一次已执行的恢复类型:`resource_binding_recovery` 为 Azure 资源 ID 投影,`native_history_recovery` 为官方 AgentRouter 窄历史错误投影,`projected_resource_retry` 为重复发送已投影历史;`unprojected_resource_retry` 为历史不改写的资源错误重投,`encrypted_reasoning_downgrade` 为加密推理有损降级,`chat_preoutput_retry` 为 Codex Chat 输出前重试 |
 | `resource_recovery_skipped` | 资源投影或恢复未执行的固定分类,多个不同原因按首次出现用 `+` 连接;可能与成功重投的 `retry_reason` 同时存在,不表示历史已被投影 |
 | `bytes_in` | 客户端请求体字节数(不是 token)。大上下文/带截图时可达十几 MB,而首字延迟主要由它决定 —— 上游面板只从收完请求体开始计时 |

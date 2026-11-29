@@ -7,6 +7,9 @@
 
 #### 改进
 
+- 请求日志新增 `usage_recorded`，区分上游明确返回零 token 与未提供用量；历史日志和用量汇总保持兼容。
+- Responses 到 Chat 的流式桥接保留首个非空工具名，避免兼容网关重复下发完整名称时拼成重复名称；参数仍按分片累计。
+- 渠道、路由预览、压缩与接入配置的 JSON 写接口统一校验媒体类型，非 JSON 请求返回 415；无体测活及预览动作保持兼容。
 - 新增 Gemini 原生端点 `POST /v1beta/models/<model>:generateContent`、
   `:streamGenerateContent` 与 `:countTokens`：按 Claude 组的模型登记路由，用渠道 Key 出站，
   SSE 与整包 JSON 原样透传，用量按 `usageMetadata` 记账。客户端带来的 `?key=` 不转发；
