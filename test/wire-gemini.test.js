@@ -63,6 +63,44 @@ test('orphan function arguments and interrupted tool headers never emit executab
   }
 });
 
+test('gateway JSON argument fragments are assembled without changing literal arguments parameters', async () => {
+  for (const literal of [false, true]) {
+    const chunks = literal ? ['{"literal":true}'] : ['{"command":', '"pwd"', '}'];
+    const frames = [
+      { functionCall: { name: 'bash', args: {} } },
+      ...chunks.map(argumentsText => ({ functionCall: { name: '', args: { arguments: argumentsText } } })),
+    ];
+    const up = Readable.from(frames.map((part, i) => Buffer.from(`data: ${JSON.stringify({
+      candidates: [{ content: { parts: [part] }, ...(i === frames.length - 1 ? { finishReason: 'STOP' } : {}) }],
+    })}\n\n`)));
+    up.statusCode = 200;
+    const sink = memorySink();
+    const relayed = await relayGeminiStream(up, sink.res, 'gemini', {
+      tools: [{ name: 'bash', input_schema: { type: 'object', properties: {
+        [literal ? 'arguments' : 'command']: { type: 'string' },
+      } } }],
+    });
+    assert.equal(relayed.aborted, false);
+    const message = collectAnthropicMessage(sink.text());
+    assert.deepEqual(message.content[0].input, literal ? { arguments: chunks[0] } : { command: 'pwd' });
+  }
+});
+
+test('incomplete JSON argument fragments fail without dispatching a tool', async () => {
+  const frames = [
+    { functionCall: { name: 'bash', args: {} } },
+    { functionCall: { name: '', args: { arguments: '{"command":' } } },
+  ];
+  const up = Readable.from(frames.map((part, i) => Buffer.from(`data: ${JSON.stringify({
+    candidates: [{ content: { parts: [part] }, ...(i === 1 ? { finishReason: 'STOP' } : {}) }],
+  })}\n\n`)));
+  up.statusCode = 200;
+  const sink = memorySink();
+  const relayed = await relayGeminiStream(up, sink.res, 'gemini');
+  assert.equal(relayed.aborted, true);
+  assert.doesNotMatch(sink.text(), /"type":"tool_use"/);
+});
+
 test('malformed collection fields do not throw during Gemini request conversion', () => {
   for (const field of ['system', 'messages', 'tools']) {
     for (const value of [42, true, {}]) {
