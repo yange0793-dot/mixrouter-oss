@@ -802,3 +802,122 @@ test('#15 Codex:main/reviewer 连排、阈值卡不进槽位行;直连时渠道�
   assert.match(h.get('codex-direct-fields').innerHTML, /<label class="field direct-control"><span class="direct-provider" title="直连渠道 Beta">Beta<\/span><select id="codex-direct-model"/);
   assert.equal(h.get('codex-model-status').textContent, '当前直连 · 模型配置已读取');
 });
+
+function subagentFixture() {
+  const data = codexCompactUiFixture();
+  data.live.codex.default_subagent_model = '';
+  data.providers.codex.push({ id: 'alt', name: 'Alternate', enabled: true, model: 'alt-default', models: ['alt-extra'] });
+  data.slots.codex = ['main', 'reviewer', 'worker', 'subagent', 'off'].map(name => ({
+    name, alias: 'mixr-' + name, enabled: name !== 'off', provider: name === 'off' ? 'o2' : 'o1',
+    model: 'gpt-test', configured_model: '',
+  }));
+  return data;
+}
+
+test('子代理行紧随审查模型；同名旧槽不抢默认，外部配置保留原文', async () => {
+  const data = subagentFixture(), h = await harness(data);
+  h.run("view='providers'; setApp('codex')");
+  const rows = h.get('codex-model-fields').innerHTML;
+  const row = rows.slice(rows.indexOf('id="codex-slot-subagent"'));
+  assert.ok(rows.indexOf('id="codex-slot-reviewer"') < rows.indexOf('id="codex-slot-subagent"'));
+  assert.match(row, /subagent · 子代理模型/);
+  assert.match(row, /value="" selected>跟随主模型/);
+  for (const id of ['provider:o1', 'provider:alt', 'mixr-main', 'mixr-reviewer', 'mixr-worker'])
+    assert.ok(row.includes(`value="${id}"`));
+  assert.doesNotMatch(row, /value="(?:provider:o2|mixr-off)"/);
+  const ids = [...(rows + h.get('slots-rows').innerHTML).matchAll(/ id="([^"]+)"/g)].map(m => m[1]);
+  assert.equal(ids.length, new Set(ids).size);
+  assert.match(h.get('slots-rows').innerHTML, /删除 subagent 槽/);
+  data.live.codex.default_subagent_model = 'legacy<&>';
+  await h.run('refresh()');
+  assert.match(h.get('codex-model-fields').innerHTML, /selected disabled>当前配置：legacy&lt;&amp;&gt;/);
+  assert.equal(h.requests.filter(r => r.method !== 'GET').length, 0);
+});
+
+test('编辑未用作默认的同名旧槽使用普通槽位接口，不选中子代理模型', async () => {
+  const h = await harness(subagentFixture(), { persistSlots: true });
+  h.run("view='providers'; setApp('codex'); onSlotModelPick('codex','subagent','__custom__')");
+  await h.run("commitSlotModel('codex','subagent','legacy-target')");
+  assert.deepEqual(h.requests.filter(r => r.method !== 'GET').map(r => [r.method, r.url, r.body]), [
+    ['PUT', '/api/slots', { codex: { subagent: { provider: 'o1', model: 'legacy-target' } } }],
+  ]);
+  assert.match(h.get('codex-model-fields').innerHTML, /value="" selected>跟随主模型/);
+});
+
+test('路由子代理按渠道继承、选模型或手写均原子提交；改用已有槽或跟随不写槽', async () => {
+  const data = subagentFixture(), h = await harness(data);
+  h.run("view='providers'; setApp('codex'); setCodexCompactValue('750k')");
+  const bodies = [];
+  h.fetchStub(async (url, options) => {
+    assert.equal(url, '/api/codex/config');
+    assert.equal(options.method, 'POST');
+    const body = JSON.parse(options.body);
+    assert.equal(body.revision, data.live.codex.revision);
+    bodies.push(body);
+    if (body.provider) Object.assign(data.slots.codex.find(s => s.name === 'subagent'),
+      { provider: body.provider, configured_model: body.model, model: body.model || 'alt-default' });
+    Object.assign(data.live.codex, { revision: 'sub-' + bodies.length, default_subagent_model: body.default_subagent_model || '' });
+    return reply(200, { ok: true, codex: data.live.codex, ...(body.provider ? { slots: data.slots } : {}) });
+  });
+  await h.run("saveCodexSubagent('provider:alt')");
+  const row = h.get('codex-model-fields').innerHTML.split('id="codex-slot-subagent"')[1];
+  assert.match(row, /value="provider:alt" selected/);
+  assert.match(row, /value="alt-extra"/);
+  assert.doesNotMatch(row, /value="gpt-test"/);
+  await h.run("onSlotModelPick('codex','subagent','alt-extra')");
+  h.run("onSlotModelPick('codex','subagent','__custom__'); updateSlotModelDraft('codex','subagent','typed')");
+  await h.run("commitSlotModel('codex','subagent',' typed ')");
+  for (const choice of ['mixr-main', 'mixr-reviewer', 'mixr-worker', '']) await h.run(`saveCodexSubagent('${choice}')`);
+  assert.deepEqual(bodies.map(({ revision, ...fields }) => fields), [
+    ...['', 'alt-extra', 'typed'].map(model => ({ action: 'subagent_model', default_subagent_model: 'mixr-subagent', provider: 'alt', model })),
+    ...['mixr-main', 'mixr-reviewer', 'mixr-worker', null].map(value => ({ action: 'subagent_model', default_subagent_model: value })),
+  ]);
+  assert.equal(h.run('codexCompactDraft.value'), '750k');
+  assert.equal(h.run('codexCompactDraft.revision'), 'compact-one');
+  assert.match(h.get('codex-model-status').textContent, /不改动当前会话/);
+});
+
+test('子代理手写草稿按开始编辑版本提交；并发不重发，冲突后保留原文', async () => {
+  const data = subagentFixture();
+  data.live.codex.default_subagent_model = 'mixr-subagent';
+  const h = await harness(data);
+  h.run("view='providers'; setApp('codex'); onSlotModelPick('codex','subagent','__custom__'); updateSlotModelDraft('codex','subagent','draft')");
+  data.live.codex.revision = 'external';
+  await h.run('refresh()');
+  let release;
+  h.fetchStub(() => new Promise(resolve => { release = resolve; }));
+  const saving = h.run("commitSlotModel('codex','subagent','draft')");
+  assert.equal(h.get('codex-model-subagent').disabled, true);
+  await h.run("saveCodexSubagent('mixr-worker')");
+  const posts = h.requests.filter(r => r.method === 'POST');
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].body.revision, 'compact-one');
+  release(reply(409, { error: 'revision conflict' })); await saving;
+  assert.equal(h.get('codex-model-subagent').disabled, false);
+  assert.equal(h.get('slot-model-codex-subagent').value, 'draft');
+  assert.match(h.get('codex-model-status').textContent, /保存失败/);
+});
+
+test('直连子代理使用真实模型或 null；即使响应带 runtime 也不报告父会话热切换', async () => {
+  const data = subagentFixture();
+  Object.assign(data.live.codex, { router: false, connection_mode: 'direct', direct_provider_id: 'o1',
+    model: 'gpt-test', review_model: '', default_subagent_model: 'old-external' });
+  const h = await harness(data);
+  h.run("view='providers'; setApp('codex')");
+  assert.match(h.get('codex-direct-fields').innerHTML, /value="old-external" selected/);
+  h.fetchStub(async (url, options) => {
+    assert.equal(url, '/api/codex/config');
+    const body = JSON.parse(options.body);
+    Object.assign(data.live.codex, { default_subagent_model: body.default_subagent_model || '', revision: 'next' });
+    return reply(200, { ok: true, codex: data.live.codex, runtime: { status: 'applied', updated: 4 } });
+  });
+  await h.run("saveCodexDirectModel('default_subagent_model','__custom__')");
+  await h.run("saveCodexDirectModel('default_subagent_model','new-real')");
+  await h.run("saveCodexDirectModel('default_subagent_model','')");
+  assert.deepEqual(h.requests.filter(r => r.method === 'POST').map(r => r.body), [
+    { action: 'direct_models', revision: 'compact-one', default_subagent_model: 'new-real' },
+    { action: 'direct_models', revision: 'next', default_subagent_model: null },
+  ]);
+  assert.match(h.get('codex-model-status').textContent, /不改动当前会话/);
+  assert.doesNotMatch(h.get('codex-model-status').textContent, /热切换|个会话已切换/);
+});

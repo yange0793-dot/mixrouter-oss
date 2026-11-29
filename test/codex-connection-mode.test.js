@@ -287,6 +287,97 @@ test('Codex direct model edits save real main/reviewer independently without cha
   assert.equal(fs.readFileSync(claudeFile, 'utf8'), claudeText);
 });
 
+const saveChild = (alias, extra) => request('/api/codex/config', {
+  action: 'subagent_model', revision: config.read(file).revision, default_subagent_model: alias, ...extra,
+});
+
+test('routed child defaults use the chosen channel/model or existing slot without changing the parent or reviewer', async () => {
+  fs.appendFileSync(file, '[agents]\ndefault_subagent_reasoning_effort = "high"\nmax_threads = 6\n');
+  const before = snapshot(), model = 'unregistered-child';
+  await request('/api/slots', { codex: { worker: { provider: 'other', model: 'worker-target' } } }, 'PUT');
+  assert.equal((await request('/api/codex/config', undefined, 'GET')).body.codex.default_subagent_model, '');
+  let result = await saveChild('mixr-subagent', { provider: 'native', model });
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  assert.equal(result.body.codex.default_subagent_model, 'mixr-subagent');
+  assert.equal(result.body.slots.codex.find(s => s.alias === 'mixr-subagent').configured_model, model);
+  const doc = config.read(file).document;
+  assert.equal(doc.get('agents', 'default_subagent_model'), 'mixr-subagent');
+  assert.equal(doc.get('agents', 'default_subagent_reasoning_effort'), 'high');
+  assert.equal(doc.get('agents', 'max_threads'), 6);
+  assert.equal(doc.get('model'), 'mixr-main');
+  assert.equal(doc.get('review_model'), 'mixr-reviewer');
+  assert.deepEqual(router._state.slotMap.codex.main, before.slots.codex.main);
+  assert.deepEqual(router._state.slotMap.codex.reviewer, before.slots.codex.reviewer);
+  assert.deepEqual(diskStore().codex, JSON.parse(before.files['providers.json']).codex);
+  assert.equal(router.resolveRoute('mixr-subagent', {}, 'codex').provider.id, 'native');
+  assert.equal(router.resolveRoute('mixr-subagent', {}, 'codex').model, model);
+  assert.equal(JSON.parse(fs.readFileSync(catalogFile)).models.find(m => m.slug === 'mixr-subagent').x_mixrouter.target, model);
+  assert.equal((await saveChild('mixr-subagent', { provider: 'other', model: '' })).status, 200);
+  assert.equal(router.resolveRoute('mixr-subagent', {}, 'codex').model, other.model);
+  const slots = fs.readFileSync(slotsFile, 'utf8');
+  result = await saveChild('mixr-worker');
+  assert.equal(result.body.codex.default_subagent_model, 'mixr-worker');
+  assert.equal((await saveChild(null)).body.codex.default_subagent_model, '');
+  assert.equal(config.read(file).document.get('agents', 'default_subagent_model'), undefined);
+  assert.equal(fs.readFileSync(slotsFile, 'utf8'), slots, 'selecting an alias or following must not change any slot');
+  assert.equal((await saveChild('mixr-worker')).status, 200);
+  await request('/api/slots', { codex: { subagent: null } }, 'PUT');
+  assert.equal(config.read(file).document.get('agents', 'default_subagent_model'), 'mixr-worker');
+  await request('/api/slots', { codex: { worker: null } }, 'PUT');
+  assert.equal(config.read(file).document.get('agents', 'default_subagent_model'), undefined);
+});
+
+test('child selection rejects stale, unmanaged or unusable targets without partially writing a slot', async () => {
+  fs.appendFileSync(file, '[agents]\ndefault_subagent_model = "external-child"\n');
+  router._state.store.codex.find(p => p.id === 'other').enabled = false;
+  const before = snapshot();
+  for (const [alias, fields, status] of [
+    ['mixr-subagent', { provider: 'native', model: 'valid', revision: 'stale' }, 409],
+    ['mixr-subagent', { provider: 'other', model: 'valid' }, 400],
+    ['mixr-subagent', { provider: 'claude', model: 'valid' }, 400],
+    ['mixr-subagent', { provider: 'native', model: 'mixr-main' }, 400],
+    ['mixr-worker', { provider: 'native' }, 400],
+    ['not-a-slot', {}, 400], ['mixr-missing', {}, 400], [undefined, {}, 400],
+    [null, { model: 'orphan' }, 400],
+  ]) assert.equal((await saveChild(alias, fields)).status, status);
+  assert.deepEqual(snapshot(), before);
+  fs.writeFileSync(file, initial().replace(router.ROUTER_TOKEN, 'not-managed'));
+  const unmanaged = snapshot();
+  assert.equal((await saveChild('mixr-subagent', { provider: 'native' })).status, 400);
+  assert.deepEqual(snapshot(), unmanaged);
+  fs.writeFileSync(file, 'profile = "custom"\n' + initial());
+  const profile = snapshot();
+  assert.equal((await saveChild(null)).status, 400);
+  assert.deepEqual(snapshot(), profile);
+});
+
+test('direct child uses a real model, survives catalog sync, and can inherit without switching active main threads', async () => {
+  await saveChild('mixr-subagent', { provider: 'native', model: 'routed-child' });
+  const slots = snapshot().slots;
+  let switched = await request('/api/switch/native', { mode: 'direct' });
+  assert.equal(switched.body.live.default_subagent_model, 'routed-child', 'direct must not send the router alias upstream');
+  const save = value => request('/api/codex/config', { action: 'direct_models',
+    revision: config.read(file).revision, default_subagent_model: value });
+  assert.equal((await save('mixr-main')).status, 400);
+  let result = await save('custom-direct-child');
+  assert.equal(result.body.codex.default_subagent_model, 'custom-direct-child');
+  assert.equal(result.body.runtime, undefined);
+  assert.equal(result.body.codex.model, 'real-main');
+  assert.equal(result.body.codex.review_model, 'real-main');
+  result = await request('/api/codex/config', { action: 'sync_catalog', revision: result.body.codex.revision });
+  assert.ok(result.body.codex.model_options.includes('custom-direct-child'));
+  assert.equal(JSON.parse(fs.readFileSync(catalogFile)).models.find(m => m.slug === 'custom-direct-child').visibility, 'list');
+  assert.equal((await save(null)).body.codex.default_subagent_model, '');
+  assert.equal(config.read(file).document.get('agents', 'default_subagent_model'), undefined);
+  assert.deepEqual(snapshot().slots, slots);
+  assert.equal((await saveChild('mixr-subagent')).status, 400, 'direct mode must not accept a router alias');
+  await request('/api/router/codex', {});
+  await saveChild('mixr-subagent');
+  switched = await request('/api/switch/other', { mode: 'direct' });
+  assert.equal(switched.body.live.default_subagent_model, '');
+  assert.ok(switched.body.warnings.some(w => w.includes('跟随主模型')));
+});
+
 test('Codex dependent models follow consecutive direct switches and return to router aliases', async () => {
   for (const provider of ['native', 'other']) {
     const result = await request(`/api/switch/${provider}`, { mode: 'direct' });

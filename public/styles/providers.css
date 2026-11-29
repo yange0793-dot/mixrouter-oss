@@ -380,7 +380,7 @@ body[data-client="codex"][data-codex-mode="direct"] #kf-health { display: none; 
 }
 
 /* ---- 7. Codex client panel on this page ----------------------------------- */
-/* Two slots, one threshold panel: title beside the controls, facts on one line,
+/* Model rows and threshold panel: title beside the controls, facts on one line,
    explanation folded. Help text is reference material and opens on demand. */
 #view-providers .codex-models {
   grid-template-columns: minmax(0, 1fr) auto;
@@ -397,10 +397,11 @@ body[data-client="codex"][data-codex-mode="direct"] #kf-health { display: none; 
 #view-providers #codex-model-status.ok { color: var(--ok-text); }
 #view-providers #codex-model-status.warn { color: var(--warn-text); }
 #view-providers #codex-model-status.err { color: var(--err-text); }
-/* main 与 reviewer 连排,阈值卡作为次级块放在两行之后。 */
+/* 模型区视觉顺序与键盘顺序一致。 */
 #view-providers #codex-slot-reviewer { order: 1; }
-#view-providers #codex-compact-panel { order: 2; margin-top: 4px; }
-#view-providers #codex-config-details { order: 3; }
+#view-providers #codex-slot-subagent { order: 2; }
+#view-providers #codex-compact-panel { order: 3; margin-top: 4px; }
+#view-providers #codex-config-details { order: 4; }
 /* 直连:渠道名是控件标签,和下拉同一行。 */
 #view-providers .codex-direct-line { align-items: center; }
 #view-providers .codex-direct-line > .slot-ident { align-self: center; }

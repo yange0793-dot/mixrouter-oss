@@ -11,14 +11,18 @@ const codexSlotStatus = { name: '', error: '' };
 // 直连模型保存:结果提示只属于产生它的配置版本,revision 一变就不再显示,不留旧的成功提示;
 // pending 是保存中的选择,请求返回前下拉框显示它,不闪回旧值。
 const codexDirectSave = { revision: '', pending: null };
+const SUBAGENT_KEY = 'default_subagent_model';
+const SUBAGENT_SAVED = '子代理默认模型已保存；新会话读取配置后使用，不改动当前会话。';
+let subagentPending = null;
 const slotConfiguredModel = s => Object.hasOwn(s, 'configured_model') ? s.configured_model || '' : s.model || '';
-const slotBusy = (app, name) => slotSaving.has(app + ':' + name);
+const slotBusy = (app, name) => slotSaving.has(app + ':' + name) || (app === 'codex' && !!subagentPending);
 function onSlotModelPick(app, name, value) {
   const s = (slotsOf()[app] || []).find(x => x.name === name);
   if (!online || !s?.provider || slotBusy(app, name)) return;
   if (value === SLOT_MODEL_CUSTOM) {
     const original = slotConfiguredModel(s);
-    slotModelEdit[app] = { name, value: original, original, provider: s.provider };
+    const childDefault = app === 'codex' && name === 'subagent' && state.live.codex[SUBAGENT_KEY] === s.alias;
+    slotModelEdit[app] = { name, value: original, original, provider: s.provider, ...(childDefault ? { revision: state.live.codex.revision } : {}) };
     renderSlots(true);
     $('slot-model-' + app + '-' + name)?.focus();
     return;
@@ -36,6 +40,9 @@ async function commitSlotModel(app, name, value) {
   if (s?.provider !== edit.provider) {
     toast('槽位渠道已变化，手写模型未保存；请重新选择渠道', 'err');
     return false;
+  }
+  if (edit.revision !== undefined) {
+    return saveCodexSubagent('provider:' + edit.provider, value.trim(), edit.revision);
   }
   slotModelEdit[app] = null;
   const ok = await setSlot(app, name, 'model', (value || '').trim());
@@ -128,13 +135,75 @@ function slotLine(s, providerCell, modelCell, badge, clear, attributes = '') {
 function codexSlotRow(s) {
   const locked = !online || slotBusy('codex', s.name);
   const label = s.name === 'main' ? 'main · 主模型' : s.name === 'reviewer' ? 'reviewer · 审查模型' : s.name;
-  return `<div class="rc-line codex-slot-line" id="codex-slot-${esc(s.name)}">
+  const id = esc(s.name), childSlot = s.name === 'subagent';
+  return `<div class="rc-line codex-slot-line" id="${childSlot ? 'codex-custom-subagent-binding' : 'codex-slot-' + id}">
     <div class="field slot-ident">${esc(label)}<span class="mono">${esc(s.alias)}</span></div>
-    <label class="field">渠道<select id="codex-model-${esc(s.name)}" aria-label="${esc(s.name)} 渠道" onchange="setSlot('codex','${s.name}','provider',this.value)" ${locked ? 'disabled' : ''}>${slotChannelOptions(s.provider, 'codex')}</select></label>
+    <label class="field">渠道<select id="${childSlot ? 'codex-custom-binding-provider' : 'codex-model-' + id}" aria-label="${esc(s.name)} 渠道" onchange="setSlot('codex','${s.name}','provider',this.value)" ${locked ? 'disabled' : ''}>${slotChannelOptions(s.provider, 'codex')}</select></label>
     <label class="field">落点模型${slotModelCell(s, 'codex')}</label>
     <span class="slot-state">${slotBadge(s, false)}</span>
     ${s.provider ? `<button class="iconbtn danger" title="删除 ${esc(s.name)} 槽" aria-label="删除 ${esc(s.name)} 槽" onclick="clearSlot('codex','${s.name}')" ${locked ? 'disabled' : ''}>×</button>` : ''}
   </div>`;
+}
+function subagentLocked() {
+  const live = state?.live?.codex;
+  return !online || codexConnectionMode() !== 'router' || !!live.profile || !live.revision
+    || live.hot_routing?.enabled === false || typeof live[SUBAGENT_KEY] !== 'string'
+    || !!subagentPending || savingCodexCompact || savingCodexDirect || [...slotSaving].some(k => k.startsWith('codex:'));
+}
+function syncSubagentLock() {
+  const locked = subagentLocked();
+  const choice = $('codex-model-subagent');
+  if (choice) choice.disabled = locked;
+  const model = $('slot-model-codex-subagent');
+  if (model && (subagentPending || state?.live?.codex?.[SUBAGENT_KEY] === 'mixr-subagent')) model.disabled = locked;
+}
+function codexSubagentRow() {
+  const value = state.live.codex?.[SUBAGENT_KEY] || '';
+  const channels = providers('codex').filter(p => p.enabled && p.model && p.has_key !== false && (!p.keys?.length || p.keys.some(k => k.enabled !== false)));
+  const slots = (slotsOf().codex || []).filter(s => s.enabled && s.model && channels.some(p => p.id === s.provider));
+  const slot = slots.find(s => s.alias === value);
+  const dedicated = slot?.name === 'subagent';
+  const selected = subagentPending?.choice ?? (dedicated ? 'provider:' + slot.provider : slot ? slot.alias : value ? 'external' : '');
+  const option = (id, text, disabled = false) => `<option value="${esc(id)}"${id === selected ? ' selected' : ''}${disabled ? ' disabled' : ''}>${esc(text)}</option>`;
+  const choices = option('', '跟随主模型')
+    + (value && !slot ? option('external', '当前配置：' + value, true) : '')
+    + `<optgroup label="渠道">${channels.map(p => option('provider:' + p.id, p.name)).join('')}</optgroup>`
+    + `<optgroup label="已有槽位">${slots.filter(s => s.name !== 'subagent' || !dedicated).map(s => option(s.alias, `${s.alias} · ${s.provider_name || channels.find(p => p.id === s.provider)?.name} · ${s.model}`)).join('')}</optgroup>`;
+  const provider = channels.find(p => 'provider:' + p.id === selected);
+  const target = provider && { name: 'subagent', provider: provider.id, model: provider.model,
+    configured_model: subagentPending ? subagentPending.model : slotConfiguredModel(slot) };
+  const display = selected === 'external' ? value : slots.find(s => s.alias === selected)?.model || '跟随主模型';
+  return `<div class="rc-line codex-slot-line" id="codex-slot-subagent">
+    <div class="field slot-ident">subagent · 子代理模型<span class="mono">${SUBAGENT_KEY}</span></div>
+    <label class="field">渠道 / 槽位<select id="codex-model-subagent" aria-label="subagent 渠道或槽位" onchange="saveCodexSubagent(this.value)" ${subagentLocked() ? 'disabled' : ''}>${choices}</select></label>
+    <label class="field">落点模型${target ? slotModelCell(target, 'codex') : `<select aria-label="subagent 落点模型" disabled><option>${esc(display)}</option></select>`}</label>
+    <span class="slot-state"><span class="badge ${value ? 'info' : 'off'}">${subagentPending ? '保存中' : !online ? '离线' : value ? '独立指定' : '默认跟随'}</span></span>
+  </div>`;
+}
+async function saveCodexSubagent(choice, model = '', revision = state.live.codex.revision) {
+  if (curApp !== 'codex' || subagentLocked()) return false;
+  const provider = choice.startsWith('provider:') ? choice.slice(9) : '';
+  const body = { action: 'subagent_model', revision, default_subagent_model: provider ? 'mixr-subagent' : choice || null };
+  if (provider) Object.assign(body, { provider, model });
+  subagentPending = { choice, model };
+  codexSlotStatus.name = 'subagent'; codexSlotStatus.error = '';
+  renderSlots(true);
+  try {
+    const r = await api('/api/codex/config', { method: 'POST', body: JSON.stringify(body) });
+    if (!r.ok || r.codex?.[SUBAGENT_KEY] !== (body.default_subagent_model || '') || !r.codex.revision)
+      throw new Error('响应未确认子代理默认模型，请重新读取配置');
+    state.live.codex = r.codex;
+    if (r.slots?.codex) state.slots = { ...state.slots, codex: r.slots.codex };
+    codexSlotRevision++;
+    if (slotModelEdit.codex?.name === 'subagent') slotModelEdit.codex = null;
+    if (provider && !r.slots?.codex) await refresh();
+    toastWithBackupWarnings(SUBAGENT_SAVED, r);
+    renderProviders(); renderOverviewPage();
+    return true;
+  } catch (e) {
+    codexSlotStatus.error = e.message;
+    toast('子代理默认模型保存失败：' + e.message, 'err'); return false;
+  } finally { subagentPending = null; renderSlots(true); }
 }
 function renderCodexConfig() {
   const live = state?.live?.codex || {};
@@ -168,6 +237,7 @@ function renderCodexCompact() {
   if (!panel || !input) return;
   panel.hidden = !state || curApp !== 'codex';
   if (!state || curApp !== 'codex') return;
+  syncSubagentLock();
   const live = state.live?.codex || {}, compact = live.compaction;
   const focused = document.activeElement === input;
   if (!codexCompactDraft || (!codexCompactDraft.dirty && !focused && !savingCodexCompact && !codexCompactLoadTask)) {
@@ -189,8 +259,8 @@ function renderCodexCompact() {
   $('codex-compact-warnings').textContent = `推算依据：上下文窗口 ${token(compact?.context_window)}（来源：${source}）；不是当前会话实测值。` + (warnings.length ? ' ' + warnings.join(' ') : '');
   const gate = codexCompactGate(), busy = savingCodexCompact || !!codexCompactLoadTask;
   input.disabled = !!gate || busy;
-  $('codex-compact-save').disabled = !!gate || busy || !codexCompactDraft.dirty;
-  $('codex-compact-auto').disabled = !!gate || busy;
+  $('codex-compact-save').disabled = !!gate || busy || !!subagentPending || !codexCompactDraft.dirty;
+  $('codex-compact-auto').disabled = !!gate || busy || !!subagentPending;
   $('codex-compact-reload').disabled = !online || busy;
   panel.setAttribute('aria-busy', String(busy));
   input.setAttribute('aria-invalid', String(!!codexCompactError));
@@ -239,7 +309,7 @@ async function loadCodexCompact() {
   } finally { codexCompactLoadTask = null; renderCodexCompact(); }
 }
 async function saveCodexCompact(forcedValue) {
-  if (curApp !== 'codex' || savingCodexCompact || codexCompactLoadTask || !codexCompactDraft) return;
+  if (curApp !== 'codex' || subagentPending || savingCodexCompact || codexCompactLoadTask || !codexCompactDraft) return;
   const gate = codexCompactGate();
   if (gate) { codexCompactError = gate; renderCodexCompact(); return; }
   if (forcedValue !== 'auto' && !codexCompactDraft.dirty) return;
@@ -257,7 +327,7 @@ async function saveCodexCompact(forcedValue) {
   const live = state.live.codex, target = live.config_file || live.config_path || APPS.codex.cfg;
   const meaning = raw === 'auto' ? '只删除顶层 model_auto_compact_token_limit，恢复 Codex 默认；不禁用自动压缩' : `将顶层 model_auto_compact_token_limit 设为 ${value} tokens`;
   if (!await askConfirm('保存 Codex 自动压缩阈值', `${meaning}。\n目标文件：${target}（原文件自动备份）。不改上下文窗口、模型槽位或其他配置。\nCodex 上限为上下文窗口的 90%；profile、项目或 CLI 可能覆盖。磁盘保存不会热改活会话；客户端需重新读取配置（必要时重新打开）并新开会话。`, raw === 'auto' ? '恢复默认' : '保存阈值')) return;
-  if (codexCompactGate() || savingCodexCompact || codexCompactLoadTask) { renderCodexCompact(); return; }
+  if (codexCompactGate() || subagentPending || savingCodexCompact || codexCompactLoadTask) { renderCodexCompact(); return; }
   if (editRevision !== codexCompactEditRevision || revision !== codexCompactDraft.revision) {
     codexCompactError = '确认期间阈值草稿已变化，请重新确认当前值。'; renderCodexCompact(); return;
   }
@@ -299,9 +369,10 @@ function renderCodexModelStatus() {
       : ['当前直连 · 模型配置已读取', 'ok'])
     : !online ? ['控制台离线，生效状态待确认', 'warn']
     : codexSlotStatus.error ? [`${name} 保存失败，已恢复原选择`, 'err']
-    : [...slotSaving].some(key => key.startsWith('codex:')) ? ['保存中…', 'busy']
+    : subagentPending || [...slotSaving].some(key => key.startsWith('codex:')) ? ['保存中…', 'busy']
     : live.error ? ['Codex 配置读取失败，生效状态待确认', 'err']
     : live.router && live.hot_routing?.enabled === false ? ['Codex 路由配置未受管，未同步客户端默认模型与列表', 'warn']
+    : live.router && name === 'subagent' ? [SUBAGENT_SAVED, 'ok']
     : live.router ? [`${name ? name + ' 已更新；' : ''}下一次槽位请求即时使用当前落点`, 'ok']
     : live.base_url ? ['Codex 当前直连，不使用槽位', ''] : ['Codex 尚未接入路由', ''];
   status.textContent = text;
@@ -314,12 +385,14 @@ function renderCodexDirectModels(force) {
   const known = [...new Set([...(live.model_options || []),
     ...providers('codex').filter(p => p.id === codexDirectProviderId()).flatMap(p => [p.model, ...(p.models || [])]),
     live.model, live.review_model, pending?.value].filter(id => id && !id.startsWith('mixr-')))];
-  const rows = [['model', '主模型'], ['review_model', 'reviewer · 审查模型']].map(([key, label]) => {
+  const models = [['model', '主模型'], ['review_model', 'reviewer · 审查模型'], [SUBAGENT_KEY, 'subagent · 子代理模型']];
+  const rows = models.map(([key, label]) => {
     const selected = (pending?.key === key ? pending.value : live[key]) || '', id = 'codex-direct-' + key;
     const control = codexDirectEdit === key
       ? `<input id="${id}" type="text" aria-label="${label}" value="${esc(codexDirectValue)}" spellcheck="false" autocomplete="off" oninput="codexDirectValue=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();saveCodexDirectModel('${key}',this.value)}if(event.key==='Escape'){codexDirectEdit='';renderCodexDirectModels(true)}" ${locked ? 'disabled' : ''}><button class="small" onclick="saveCodexDirectModel('${key}',$('${id}').value)" ${locked ? 'disabled' : ''}>保存</button>`
       : `<select id="${id}" aria-label="${label}" onchange="saveCodexDirectModel('${key}',this.value)" ${locked ? 'disabled' : ''}>
-          ${key === 'review_model' ? `<option value="" ${selected ? '' : 'selected'}>跟随主模型</option>` : ''}
+          ${key !== 'model' ? `<option value="" ${selected ? '' : 'selected'}>跟随主模型</option>` : ''}
+          ${key === SUBAGENT_KEY && selected && !known.includes(selected) ? `<option value="${esc(selected)}" selected>${esc(selected)}</option>` : ''}
           ${known.map(model => `<option value="${esc(model)}" ${selected === model ? 'selected' : ''}>${esc(model)}</option>`).join('')}
           <option value="__custom__">自定义模型…</option>
         </select>`;
@@ -328,28 +401,32 @@ function renderCodexDirectModels(force) {
     return `<div class="rc-line codex-direct-line"><div class="field slot-ident">${label}<span class="mono">${key}</span></div><label class="field direct-control"><span class="direct-provider" title="直连渠道 ${esc(provider)}">${esc(provider)}</span>${control}</label></div>`;
   }).join('');
   if (fields.innerHTML !== rows && (force || !fields.contains(document.activeElement))) fields.innerHTML = rows;
-  for (const key of ['model', 'review_model']) $('codex-direct-' + key).disabled = locked;
+  for (const [key] of models) $('codex-direct-' + key).disabled = locked || (key === SUBAGENT_KEY && (!live.revision || typeof live[key] !== 'string'));
   for (const button of fields.querySelectorAll('button')) button.disabled = locked;
   renderCodexModelStatus();
 }
 async function saveCodexDirectModel(key, value) {
   const live = state?.live?.codex;
-  if (!online || savingCodexDirect || !live || live.error || live.profile || codexConnectionMode() !== 'direct') return;
+  if (!online || subagentPending || savingCodexDirect || !live || live.error || live.profile || codexConnectionMode() !== 'direct') return;
+  if (key === SUBAGENT_KEY && (!live.revision || typeof live[key] !== 'string')) return;
   if (value === '__custom__') {
     codexDirectEdit = key; codexDirectValue = live[key] || '';
     renderCodexDirectModels(true); $('codex-direct-' + key).focus(); return;
   }
   value = value.trim();
-  if ((!value && key !== 'review_model') || value.startsWith('mixr-')) return toast('请输入真实模型名', 'err');
+  if ((!value && key !== 'review_model' && key !== SUBAGENT_KEY) || value.startsWith('mixr-')) return toast('请输入真实模型名', 'err');
   savingCodexDirect = true; codexDirectMessage = ''; codexDirectSave.pending = { key, value };
   renderCodexDirectModels(true);
   try {
     const result = await api('/api/codex/config', { method: 'POST',
       body: JSON.stringify({ action: 'direct_models', [key]: value || null, revision: live.revision }) });
+    if (key === SUBAGENT_KEY && (!result.ok || result.codex?.[key] !== value || !result.codex.revision))
+      throw new Error('响应未确认子代理默认模型，请重新读取配置');
     state.live.codex = result.codex; codexSlotRevision++; codexCompactStateRevision++;
-    codexDirectEdit = ''; codexDirectSave.revision = result.codex.revision;
+    if (codexDirectEdit === key) codexDirectEdit = '';
+    codexDirectSave.revision = result.codex.revision;
     const runtime = result.runtime;
-    codexDirectMessage = runtime?.status === 'applied'
+    codexDirectMessage = key === SUBAGENT_KEY ? SUBAGENT_SAVED : runtime?.status === 'applied'
       ? `模型已热切换，${runtime.updated} 个会话的下一轮使用 ${result.codex.model}`
       : runtime?.status === 'partial'
         ? `模型已保存，${runtime.updated} 个会话已切换，${runtime.failed} 个会话待同步`
@@ -385,10 +462,9 @@ function renderCodexModels(force) {
   if (direct) { renderCodexDirectModels(force); return; }
   const rows = ['main', 'reviewer'].map(name => codexSlotRow(
     (slotsOf().codex || []).find(s => s.name === name) || { name, alias: 'mixr-' + name, provider: '', model: '', configured_model: '' }
-  )).join('');
+  )).join('') + codexSubagentRow();
   const focused = fields.contains(document.activeElement) ? document.activeElement.id : '';
-  // 阈值面板留在 #codex-model-fields 之外(静态标记里就排在两行槽位之后):重绘槽位不碰它的草稿,
-  // 键盘顺序 main → reviewer → 阈值与视觉顺序一致。
+  // 阈值面板在三行模型之后；重绘模型时保留阈值草稿与键盘顺序。
   if (fields._codexRows !== rows && (force || !focused)) {
     fields.innerHTML = rows; fields._codexRows = rows;
     if (focused) $(focused)?.focus();
@@ -399,6 +475,7 @@ function renderCodexModels(force) {
     const model = $('slot-model-codex-' + name);
     if (model) model.disabled = !online || slotBusy('codex', name) || !s?.provider;
   }
+  syncSubagentLock();
 }
 // 老页面入口仍沿用同一保存路径,不再有第二套 Codex 槽位状态。
 function switchCodexModel(name, provider) { return setSlot('codex', name, 'provider', provider); }
@@ -417,11 +494,13 @@ function renderSlots(force) {
     : '自定义槽位同步到 Mixrouter 管理的 Codex 模型列表；选择 mixr-<槽名> 后，下一次路由请求即使用当前落点。';
   $('slots-apply').hidden = !isClaude;
   $('slots-apply').disabled = !isClaude || !online || slotSaving.size > 0 || !!slotModelEdit.claude;
-  const list = slotsOf()[curApp] || [];
-  renderSlotsSummary(isClaude ? list : list.filter(s => !['main', 'reviewer'].includes(s.name)), isClaude);
+  // 未用作默认的同名旧槽仍可独立维护；上方正在编辑该绑定时不重复渲染其模型控件。
+  const activeChild = !!subagentPending || state.live?.codex?.[SUBAGENT_KEY] === 'mixr-subagent';
+  const list = (slotsOf()[curApp] || []).filter(s => isClaude || (!['main', 'reviewer'].includes(s.name) && (s.name !== 'subagent' || !activeChild)));
+  renderSlotsSummary(list, isClaude);
   const rows = isClaude
     ? list.map(claudeSlotRow).join('')
-    : list.filter(s => !['main', 'reviewer'].includes(s.name)).map(codexSlotRow).join('') + `<div class="rc-line">
+    : list.map(codexSlotRow).join('') + `<div class="rc-line">
         <label class="field slot-ident">新槽位<span class="mono">别名 mixr-&lt;槽名&gt;</span></label>
         <label class="field" style="flex:1">槽位名<input id="slot-new-name" value="${esc(codexSlotDraft.name)}" oninput="codexSlotDraft.name=this.value" placeholder="如 worker" autocomplete="off" spellcheck="false" ${online ? '' : 'disabled'}></label>
         <label class="field" style="flex:2">渠道<select id="slot-new-provider" onchange="codexSlotDraft.provider=this.value" ${online ? '' : 'disabled'}>${slotChannelOptions(codexSlotDraft.provider, 'codex')}</select></label>
@@ -479,6 +558,11 @@ async function putSlot(app, name, value) {
 }
 async function setSlot(app, name, field, value) {
   if (slotBusy(app, name)) return false;
+  if (app === 'codex' && name === 'subagent' && field === 'model' && state.live.codex[SUBAGENT_KEY] === 'mixr-subagent') {
+    const slot = slotsOf().codex.find(s => s.name === name);
+    if (!slot?.provider) return false;
+    return saveCodexSubagent('provider:' + slot.provider, value);
+  }
   if (field === 'provider' && !value) return clearSlot(app, name);
   const s = (slotsOf()[app] || []).find(x => x.name === name);
   if (!s && !(app === 'codex' && ['main', 'reviewer'].includes(name))) return false;
@@ -505,7 +589,7 @@ async function addCodexSlot() {
   const provider = $('slot-new-provider').value;
   codexSlotDraft.name = $('slot-new-name').value; codexSlotDraft.provider = provider;
   if (!/^[a-z0-9][a-z0-9-]{0,23}$/.test(name)) return toast('槽位名只能用小写字母、数字、连字符（≤24 位）', 'err');
-  if (['main', 'reviewer'].includes(name) || (slotsOf().codex || []).some(s => s.name === name)) return toast('槽位名已存在，请使用不同名称', 'err');
+  if (['main', 'reviewer', 'subagent'].includes(name) || (slotsOf().codex || []).some(s => s.name === name)) return toast('槽位名已存在或已保留，请使用不同名称', 'err');
   if (!providers('codex').some(p => p.id === provider && p.enabled && p.model)) return toast('请选择已启用且有默认模型的渠道', 'err');
   if (await putSlot('codex', name, { provider })) {
     toast(`槽位 ${name} 已添加，别名 mixr-${name}`, 'ok');
