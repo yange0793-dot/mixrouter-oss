@@ -19,6 +19,50 @@ const toolParts = [
   { functionCall: { id: 'google-call-2', name: 'Read', args: { file_path: '/tmp/two' } } },
 ];
 
+test('streamed function names and arguments form complete calls before emission', async () => {
+  const frames = [
+    { functionCall: { name: 'codemode', args: {}, id: 'call-1' }, thoughtSignature: 'signed-call' },
+    { functionCall: { name: '', args: { code: 'return await tools.bash({command: "pwd"})' } } },
+    { functionCall: { name: 'search', args: { query: 'Pi coding agent' } } },
+  ].map((part, index) => ({
+    candidates: [{ content: { parts: [part] }, ...(index === 2 ? { finishReason: 'STOP' } : {}) }],
+  }));
+  const up = Readable.from(frames.map(frame => Buffer.from(`data: ${JSON.stringify(frame)}\n\n`)));
+  up.statusCode = 200;
+  const sink = memorySink();
+  const relayed = await relayGeminiStream(up, sink.res, 'gemini');
+  assert.equal(relayed.aborted, false);
+  const message = collectAnthropicMessage(sink.text());
+  assert.equal(message.stop_reason, 'tool_use');
+  assert.deepEqual(anthropicToGemini({ messages: [message] }).contents[0].parts, [
+    {
+      functionCall: {
+        name: 'codemode',
+        args: { code: 'return await tools.bash({command: "pwd"})' },
+        id: 'call-1',
+      },
+      thoughtSignature: 'signed-call',
+    },
+    { functionCall: { name: 'search', args: { query: 'Pi coding agent' } } },
+  ]);
+});
+
+test('orphan function arguments and interrupted tool headers never emit executable calls', async () => {
+  for (const part of [
+    { functionCall: { name: '', args: { command: 'pwd' } } },
+    { functionCall: { name: 'bash', args: {} } },
+  ]) {
+    const up = Readable.from([Buffer.from(`data: ${JSON.stringify({
+      candidates: [{ content: { parts: [part] } }],
+    })}\n\n`)]);
+    up.statusCode = 200;
+    const sink = memorySink();
+    const relayed = await relayGeminiStream(up, sink.res, 'gemini');
+    assert.equal(relayed.aborted, true);
+    assert.doesNotMatch(sink.text(), /"type":"tool_use"/);
+  }
+});
+
 test('malformed collection fields do not throw during Gemini request conversion', () => {
   for (const field of ['system', 'messages', 'tools']) {
     for (const value of [42, true, {}]) {
