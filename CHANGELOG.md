@@ -7,6 +7,9 @@
 
 #### 改进
 
+- 控制台统一为中性工作界面与琥珀强调色，收紧侧栏与顶栏，保留明暗主题、键盘焦点和移动导航。
+  概览接入路线、异常摘要和今日指标改为分隔线布局，真实小时趋势直接可见；渠道、用量和诊断
+  统一控件尺寸、操作层级与窄屏换行，减少重复边框、整卡染色及装饰阴影。
 - 新增 Gemini 原生端点 `POST /v1beta/models/<model>:generateContent`、
   `:streamGenerateContent` 与 `:countTokens`：按 Claude 组的模型登记路由，用渠道 Key 出站，
   SSE 与整包 JSON 原样透传，用量按 `usageMetadata` 记账。客户端带来的 `?key=` 不转发；

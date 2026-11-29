@@ -105,7 +105,7 @@
         </div>
         <!-- 当前页 .head > .actions 由 workspace.js 原样搬进来(同一批 DOM 节点),切页时再放回原处。 -->
         <div class="topbar-page-actions" id="topbar-page-actions"></div>
-        <button class="small quiet topbar-refresh" id="refresh-btn" onclick="refresh()" aria-label="刷新控制台状态">刷新</button>
+        <button class="small quiet topbar-refresh" id="refresh-btn" onclick="refresh()" aria-label="刷新控制台状态" title="刷新控制台状态"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 12a9 9 0 0 1 15.4-6.4L21 8"/><path d="M21 3v5h-5M21 12a9 9 0 0 1-15.4 6.4L3 16"/><path d="M8 16H3v5"/></svg></button>
       </div>
     </header>
     <main id="main" tabindex="-1">
@@ -114,7 +114,7 @@
       <!-- 概览只读:不放任何输入/选择/保存控件,每项配置只在管它的那一页编辑。
            本页的按钮只有刷新与跳转,不发写请求。 -->
       <section id="view-overview" aria-labelledby="overview-title" class="overview-view">
-        <div class="head overview-heading"><div><h1 id="overview-title">概览</h1><p class="overview-intro">检查客户端路由、需要关注的配置与今日运行概况。</p></div><div class="overview-gateway" role="status" aria-live="polite"><span id="ov-gateway-state">正在连接本机服务</span><span class="overview-gateway-host">本机服务 <code>127.0.0.1:<span id="ov-proxy-port">—</span></code></span></div></div>
+        <div class="head overview-heading"><div><h1 id="overview-title">概览</h1></div><div class="overview-gateway" role="status" aria-live="polite"><span id="ov-gateway-state">正在连接本机服务</span><span class="overview-gateway-host"><code>127.0.0.1:<span id="ov-proxy-port">—</span></code></span></div></div>
         <div class="overview-grid">
           <section class="panel overview-routing" aria-label="客户端接入与待处理事项">
             <section class="route-board" aria-labelledby="overview-client-title">

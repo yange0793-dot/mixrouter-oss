@@ -5,22 +5,32 @@
 /* Line icons (18×18, stroke 1.5) used as CSS masks: only the alpha channel counts, so the stroke
    color inside the SVG is irrelevant and the icon always paints in the element's own token. */
 #view-usage, #topbar-page-actions .usage-head-actions {
+  --radius-lg: 8px;
+  --radius-xl: 8px;
+  --radius-pill: 4px;
   --usage-icon-sync: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.6 8.2A5.5 5.5 0 0 1 13.9 6.4M14.3 3.4v3.3H11M14.4 9.8A5.5 5.5 0 0 1 4.1 11.6M3.7 14.6v-3.3H7'/%3E%3C/svg%3E");
   --usage-icon-next: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 4.5 4.5 4.5L7 13.5'/%3E%3C/svg%3E");
   --usage-icon-prev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M11 4.5 6.5 9l4.5 4.5'/%3E%3C/svg%3E");
 }
+#view-usage { min-width: 0; }
+#view-usage, #view-usage *,
+#topbar-page-actions .usage-head-actions,
+#topbar-page-actions .usage-head-actions * { letter-spacing: 0; }
+#view-usage button, #view-usage button:hover,
+#topbar-page-actions .usage-head-actions button,
+#topbar-page-actions .usage-head-actions button:hover { box-shadow: none; }
 
 /* ---- Top bar: one sync cluster ---------------------------------------------- */
 /* 立即同步 + 间隔下拉 + 最近同步拼成一个分段按钮组:一条外框,内部只用细竖线分隔;
    「数据来源」是安静的文字按钮,不和同步抢注意力。 */
 #view-usage .usage-head-actions,
-#topbar-page-actions .usage-head-actions { flex-wrap: nowrap; gap: 6px; align-items: center; }
+#topbar-page-actions .usage-head-actions { flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; max-width: 100%; }
 #view-usage .usage-sync-group,
 #topbar-page-actions .usage-sync-group {
   display: inline-flex; align-items: stretch; flex-wrap: nowrap; flex-shrink: 0; gap: 0;
   height: 32px; padding: 0; overflow: hidden;
   background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius);
-  box-shadow: var(--highlight), var(--shadow-xs);
+  box-shadow: none;
 }
 /* 组外框裁掉了外扩的焦点环,组内控件的焦点环收进内侧。 */
 #view-usage .usage-sync-group :focus-visible,
@@ -83,13 +93,31 @@
 /* 页名与同步控件都搬进了顶栏,.head 只剩一个读屏标题,高度为 0:不再留它的 18px 下边距,
    intro 与其他页的 .sub 落在同一高度。 */
 #view-usage > .head { margin-bottom: 0; }
-body[data-view="usage"] main { max-width: none; padding: 16px 24px 32px; }
-body[data-view="usage"] { --bg: var(--surface); }
 #view-usage .usage-intro { margin: 0 0 14px; max-width: 75ch; font-size: 12px; line-height: 1.6; color: var(--dim); }
 #view-usage .usage-source { margin-bottom: 16px; }
 #view-usage .usage-source h2 { font-size: 15px; font-weight: 600; letter-spacing: 0; margin-bottom: 8px; }
 #view-usage #usage-source-detail { margin: 0; font-size: var(--fs-sm); line-height: 1.6; color: var(--dim); }
 #view-usage #usage-source-detail p + p { margin-top: 6px; }
+
+/* ---- Today strip: the first row of the page ------------------------------- */
+/* 「今日 Tokens」固定为本地日历日口径,放在筛选面板之前:新用户第一眼看到今天花了多少。
+   样式与指标卡同族:大数字 + 三段拆分,但不参与 .usage-grid 的四列分栏。 */
+#view-usage .usage-today {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px;
+  margin: 0 0 16px; padding: 0 0 16px;
+  background: transparent; border: 0; border-bottom: 1px solid var(--border); border-radius: 0;
+}
+#view-usage .usage-today-label {
+  font-size: 12.5px; color: var(--dim); white-space: nowrap;
+}
+#view-usage .usage-today > b {
+  font: 600 26px/1.2 var(--sans); letter-spacing: 0; color: var(--text);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+#view-usage .usage-today > small {
+  display: flex; flex-wrap: wrap; gap: 0 10px; font-size: 12px; color: var(--dim);
+}
+#view-usage .usage-today .usage-split { white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* ---- Filter bar ------------------------------------------------------------- */
 /* 协议组是分段控件;区间/供应商/模型/状态是「标签 + 值」一体的紧凑下拉,与分段控件同高。
@@ -116,9 +144,9 @@ body[data-view="usage"] { --bg: var(--surface); }
 #view-usage .usage-apps button[aria-pressed="true"] {
   background: var(--thumb); color: var(--text); font-weight: 600; border: 0;
 }
-/* 协议组用轻阴影区分选中态,明细页签只用底色。 */
+/* 选中态沿用中性底色,不用浮起的阴影。 */
 #view-usage .usage-apps button.active,
-#view-usage .usage-apps button[aria-pressed="true"] { box-shadow: var(--shadow-xs), var(--highlight); }
+#view-usage .usage-apps button[aria-pressed="true"] { box-shadow: none; }
 #view-usage .usage-apps button:focus-visible,
 #view-usage .usage-detail-tabs button:focus-visible { outline-offset: -2px; }
 
@@ -127,7 +155,7 @@ body[data-view="usage"] { --bg: var(--surface); }
   gap: 8px; margin: 0; min-width: 0;
 }
 #view-usage .usage-filter {
-  display: inline-flex; flex-direction: row; align-items: center; gap: 0; flex: 0 0 auto; min-width: 0;
+  display: inline-flex; flex-direction: row; align-items: center; gap: 0; flex: 0 0 auto; min-width: 0; max-width: 100%;
   height: var(--control-h); padding: 0 0 0 10px; overflow: hidden;
   background: var(--input); border: 1px solid var(--border); border-radius: var(--radius);
   color: var(--dim); font-size: 12.5px; cursor: pointer;
@@ -135,9 +163,10 @@ body[data-view="usage"] { --bg: var(--surface); }
 }
 #view-usage .usage-filter:hover { border-color: var(--border-strong); }
 #view-usage .usage-filter:focus-within { border-color: var(--accent); box-shadow: var(--focus-ring); }
-#view-usage .usage-filter > span:not(.sr-only) { padding: 0 2px 0 0; white-space: nowrap; color: var(--dim); }
+#view-usage .usage-filter > span:not(.sr-only) { flex: 0 0 auto; padding: 0 2px 0 0; white-space: nowrap; color: var(--dim); }
 #view-usage .usage-filter select {
   -webkit-appearance: none; appearance: none;
+  flex: 1 1 auto; min-width: 0; max-width: 100%;
   height: 100%; min-height: 0; margin: 0; padding: 0 28px 0 6px; border: 0; border-radius: 0;
   background-color: transparent; box-shadow: none;
   color: var(--text); font-size: 13px; font-weight: 500; text-overflow: ellipsis;
@@ -152,14 +181,14 @@ body[data-view="usage"] { --bg: var(--surface); }
 #view-usage .usage-date-filter .ic { width: 16px; height: 16px; margin-right: 2px; }
 #view-usage .usage-custom-range { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: -6px 0 16px; }
 #view-usage .usage-custom-range[hidden] { display: none; }
-#view-usage .usage-custom-range label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--dim); }
-#view-usage .usage-custom-range input { width: 150px; min-height: 34px; font-size: 13px; }
+#view-usage .usage-custom-range label { display: flex; flex-direction: column; flex: 0 1 180px; gap: 4px; min-width: 0; max-width: 100%; font-size: 12px; color: var(--dim); }
+#view-usage .usage-custom-range input { width: 100%; min-width: 0; max-width: 100%; min-height: 34px; font-size: 13px; }
 #view-usage .usage-custom-range .usage-date-separator { align-self: center; padding-top: 16px; color: var(--dim); }
 #view-usage #usage-date-error { align-self: center; padding-top: 16px; margin: 0; font-size: 12px; }
 /* 选了具体值的筛选带一圈淡强调色:一眼看出哪些筛选正在生效。区间总有值,不参与。 */
 #view-usage .usage-filter[data-active="true"] {
   border-color: var(--accent-line);
-  background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--input);
+  background: var(--accent-soft);
 }
 /* 「清除筛选」:没有筛选时是安静的文字按钮,有筛选才给强调色。 */
 #view-usage #usage-clear-filters {
@@ -189,9 +218,9 @@ body[data-view="usage"] { --bg: var(--surface); }
   font-size: 12px; color: var(--dim);
 }
 #view-usage .usage-grid .metric > b { white-space: nowrap; }
-#view-usage .usage-grid .metric > b { font-size: 24px; line-height: 1.25; margin-top: 4px; letter-spacing: -.3px; }
+#view-usage .usage-grid .metric > b { font-size: 24px; line-height: 1.25; margin-top: 4px; letter-spacing: 0; }
 /* 副标题只在空格和标点处换行:窄卡片里不把「缓存读取」「取消」从词中间拆开。 */
-#view-usage .usage-grid .metric small { word-break: keep-all; margin-top: 5px; font-size: 12px; }
+#view-usage .usage-grid .metric small { overflow-wrap: anywhere; margin-top: 5px; font-size: 12px; }
 /* 成功率保留语义色:<95% 告警色,<85% 错误色(由 usage.js 切 is-low / is-bad)。 */
 #view-usage .usage-grid .metric > b.is-low { color: var(--warn-text); }
 #view-usage .usage-grid .metric > b.is-bad { color: var(--err-text); }
@@ -212,7 +241,7 @@ body[data-view="usage"] { --bg: var(--surface); }
 }
 #view-usage .usage-grid .metric-label > b.metric-fail[hidden] { display: none; }
 #view-usage .usage-analytics { border-top: 1px solid var(--border); margin-top: 20px; }
-#view-usage .usage-analytics > summary { display: flex; align-items: center; gap: 8px; padding: 14px 0; list-style: none; font-size: 13px; font-weight: 600; color: var(--text); }
+#view-usage .usage-analytics > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 0; list-style: none; font-size: 13px; font-weight: 600; color: var(--text); }
 #view-usage .usage-analytics > summary::-webkit-details-marker { display: none; }
 #view-usage .usage-analytics > summary::before { content: ""; width: 14px; height: 14px; background: currentColor; mask: var(--usage-icon-next) center / contain no-repeat; }
 #view-usage .usage-analytics[open] > summary::before { transform: rotate(90deg); }
@@ -239,11 +268,11 @@ body[data-view="usage"] { --bg: var(--surface); }
 }
 #view-usage .usage-more-metrics > summary:hover { color: var(--text); background: var(--nav-hover); }
 #view-usage .usage-more-metrics .usage-more-grid {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 220px)); gap: 10px; margin-top: 8px;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 16px; margin-top: 12px;
 }
 #view-usage .usage-more-grid > div {
-  display: flex; flex-direction: column; gap: 4px; padding: 12px 14px;
-  background: var(--panel); border: 1px solid var(--border-soft); border-radius: var(--radius); box-shadow: none;
+  display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 0;
+  background: transparent; border: 0; border-radius: 0; box-shadow: none;
 }
 #view-usage .usage-more-grid > div > span { font-size: 12.5px; color: var(--dim); }
 #view-usage .usage-more-grid > div > b { font: 600 18px/1.25 var(--sans); color: var(--text); font-variant-numeric: tabular-nums; }
@@ -253,9 +282,9 @@ body[data-view="usage"] { --bg: var(--surface); }
    周数多或窄屏时单列:标题 → 窗口指标 → 日历/图例 → 趋势。 */
 #view-usage .usage-chart {
   display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "side" "body" "foot" "trend";
-  align-items: start; gap: 0 32px; padding: 18px 20px 16px; margin: 0 0 16px;
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
-  box-shadow: var(--highlight), var(--shadow-sm);
+  align-items: start; gap: 0 24px; padding: 16px 0; margin: 0;
+  background: transparent; border: 0; border-top: 1px solid var(--border-soft); border-radius: 0;
+  box-shadow: none;
 }
 #view-usage .usage-chart-head {
   grid-area: head; display: flex; align-items: flex-start; justify-content: space-between;
@@ -269,16 +298,17 @@ body[data-view="usage"] { --bg: var(--surface); }
 #view-usage .usage-chart-side {
   grid-area: side; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0;
   max-width: 640px; margin: 0 0 16px; padding: 0;
-  background: var(--panel); border: 1px solid var(--border-soft); border-radius: var(--radius);
+  background: transparent; border: 0; border-radius: 0;
 }
 #view-usage .usage-side-row {
-  display: flex; flex-direction: row; align-items: baseline; justify-content: space-between; gap: 10px;
-  min-width: 0; padding: 9px 14px; max-width: none;
+  display: flex; flex-wrap: wrap; flex-direction: row; align-items: baseline; justify-content: space-between; gap: 4px 10px;
+  min-width: 0; padding: 0 16px; max-width: none;
   background: transparent; border: 0; border-radius: 0;
 }
 #view-usage .usage-side-row + .usage-side-row { border-left: 1px solid var(--border-soft); }
+#view-usage .usage-side-row:first-child { padding-left: 0; }
 #view-usage .usage-side-row > span {
-  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  min-width: 0; overflow-wrap: anywhere;
   font-size: 12.5px; line-height: 1.4; color: var(--dim);
 }
 #view-usage .usage-side-row > b {
@@ -324,12 +354,12 @@ body[data-view="usage"] { --bg: var(--surface); }
 #view-usage .heatmap-cell[data-future="true"] { background: transparent; box-shadow: inset 0 0 0 1px var(--border-soft); }
 #view-usage #usage-chart-empty { margin: 10px 0 0; padding: 0; font-size: 12.5px; line-height: 1.5; color: var(--dim); }
 
-/* 浮层:上下两行(日期 / 读数),--raised 底、大圆角、重阴影,数字等宽。 */
+/* 浮层保留日期与真实读数,以细边框区分背景。 */
 #view-usage #usage-chart-tooltip {
   position: absolute; z-index: 5; pointer-events: none;
   width: max-content; min-width: 128px; max-width: min(240px, calc(100% - 16px)); padding: 8px 11px;
   background: var(--raised); border: 1px solid var(--border); border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg); white-space: pre;
+  box-shadow: none; white-space: pre-line; overflow-wrap: anywhere;
   font: 600 13px/1.5 var(--sans); color: var(--text); font-variant-numeric: tabular-nums;
 }
 #view-usage #usage-chart-tooltip::first-line { font-size: 12px; font-weight: 500; color: var(--dim); }
@@ -375,7 +405,7 @@ body[data-view="usage"] { --bg: var(--surface); }
 #view-usage .usage-trend-plot [data-trend-index]:hover .usage-trend-bar { opacity: .7; }
 #view-usage .usage-trend-plot [data-trend-index]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 #view-usage .usage-trend-plot [data-trend-index]:is(:hover, :focus-visible) .usage-trend-hit { fill: var(--chart-area); }
-#view-usage .usage-trend-tooltip { position: absolute; z-index: 5; pointer-events: none; padding: 8px 11px; max-width: calc(100% - 16px); background: var(--raised); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-lg); color: var(--text); font: 600 13px/1.5 var(--sans); font-variant-numeric: tabular-nums; white-space: pre-line; }
+#view-usage .usage-trend-tooltip { position: absolute; z-index: 5; pointer-events: none; padding: 8px 11px; max-width: calc(100% - 16px); background: var(--raised); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: none; color: var(--text); font: 600 13px/1.5 var(--sans); font-variant-numeric: tabular-nums; white-space: pre-line; overflow-wrap: anywhere; }
 #view-usage .usage-trend .usage-trend-table { margin: 4px 0 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 #view-usage .usage-trend .usage-trend-table > summary { width: fit-content; min-height: 32px; padding: 4px 0; font-size: 12px; font-weight: 400; color: var(--dim); }
 #view-usage .usage-trend .usage-trend-table[open] > summary { border-bottom: 0; }
@@ -396,7 +426,7 @@ body[data-view="usage"] { --bg: var(--surface); }
 /* ---- Status line, daily table ------------------------------------------------ */
 #view-usage .usage-note {
   display: flex; align-items: baseline; gap: 8px; margin: 0 0 12px;
-  font-size: 12.5px; line-height: 1.6; color: var(--dim); font-variant-numeric: tabular-nums;
+  font-size: 12.5px; line-height: 1.6; color: var(--dim); font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
 }
 #view-usage .usage-note::before {
   content: ""; width: 6px; height: 6px; flex-shrink: 0; border-radius: 50%;
@@ -410,18 +440,18 @@ body[data-view="usage"] { --bg: var(--surface); }
 #view-usage #usage-data-frame[data-stale="true"], #view-usage #usage-data-frame.is-stale { opacity: .72; }
 
 #view-usage .usage-trend-table {
-  margin: 0 0 20px; overflow: hidden;
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
-  box-shadow: var(--highlight), var(--shadow-sm);
+  min-width: 0; margin: 0 0 16px;
+  background: transparent; border: 0; border-top: 1px solid var(--border); border-radius: 0;
+  box-shadow: none;
 }
 #view-usage .usage-trend-table > summary {
-  padding: 11px 16px; font-size: var(--fs-sm); font-weight: 600; color: var(--text);
+  padding: 12px 0; font-size: var(--fs-sm); font-weight: 600; color: var(--text);
 }
 #view-usage .usage-trend-table > summary::before { color: var(--dim); }
 #view-usage .usage-trend-table > summary:hover { background: var(--nav-hover); }
 #view-usage .usage-trend-table[open] > summary { border-bottom: 1px solid var(--border); }
 #view-usage .usage-trend-table .table-wrap {
-  margin: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent;
+  min-width: 0; max-width: 100%; margin: 0; overflow-x: auto; border: 0; border-radius: 0; box-shadow: none; background: transparent;
 }
 #view-usage .usage-trend-table table { min-width: 560px; }
 
@@ -430,8 +460,8 @@ body[data-view="usage"] { --bg: var(--surface); }
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 0;
   border-bottom: 1px solid var(--border);
 }
-#view-usage .usage-detail-tabs { display: inline-flex; align-items: stretch; gap: 20px; height: 46px; padding: 0; border: 0; border-radius: 0; background: transparent; }
-#view-usage .usage-detail-tabs button { display: inline-flex; align-items: center; gap: 6px; height: 100%; min-height: 0; padding: 0 2px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--dim); font-size: 13px; box-shadow: none; }
+#view-usage .usage-detail-tabs { display: inline-flex; flex-wrap: wrap; align-items: stretch; gap: 0 20px; min-height: 44px; height: auto; padding: 0; border: 0; border-radius: 0; background: transparent; }
+#view-usage .usage-detail-tabs button { display: inline-flex; align-items: center; gap: 6px; height: auto; min-height: 44px; padding: 0 2px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--dim); font-size: 13px; box-shadow: none; white-space: nowrap; }
 #view-usage .usage-detail-tabs button[aria-selected="true"] { border-bottom-color: var(--text); color: var(--text); font-weight: 600; }
 #view-usage .usage-detail-tabs button:hover { color: var(--text); }
 #view-usage .usage-tab-count { padding: 2px 5px; border-radius: 4px; background: var(--surface-2); font-size: 11px; font-weight: 500; color: var(--dim); font-variant-numeric: tabular-nums; line-height: 1.2; }
@@ -449,7 +479,7 @@ body[data-view="usage"] { --bg: var(--surface); }
 #view-usage .usage-columns > summary { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: var(--radius-sm); list-style: none; color: var(--dim); }
 #view-usage .usage-columns > summary::-webkit-details-marker { display: none; }
 #view-usage .usage-columns > summary:hover, #view-usage .usage-columns[open] > summary { background: var(--surface-2); color: var(--text); }
-#view-usage .usage-columns-panel { position: absolute; right: 0; top: 36px; z-index: 8; width: 208px; max-height: 65vh; overflow-y: auto; padding: 12px; background: var(--raised); border: 1px solid var(--border-strong); border-radius: var(--radius); }
+#view-usage .usage-columns-panel { position: absolute; right: 0; top: 36px; z-index: 8; width: 208px; max-width: calc(100vw - 48px); max-height: 65vh; overflow-y: auto; padding: 12px; background: var(--raised); border: 1px solid var(--border-strong); border-radius: var(--radius); }
 #view-usage .usage-columns-panel .usage-density-label { display: flex; align-items: center; justify-content: space-between; padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--text); }
 #view-usage .usage-columns-panel select { min-height: 30px; padding: 2px 26px 2px 8px; font-size: 12px; }
 #view-usage .usage-columns-panel fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
@@ -463,7 +493,7 @@ body[data-view="usage"] { --bg: var(--surface); }
 #view-usage .usage-records-window .hint { flex: 1 1 260px; margin: 0; font-size: 12px; }
 #view-usage #usage-count { margin: 0; font-size: 12.5px; color: var(--dim); font-variant-numeric: tabular-nums; }
 #view-usage .usage-table {
-  margin: 0; max-height: 62vh; overflow: auto; overscroll-behavior-x: contain;
+  width: 100%; min-width: 0; max-width: 100%; margin: 0; max-height: 62vh; overflow: auto; overscroll-behavior-x: contain;
   background: var(--surface); border: 0; border-bottom: 1px solid var(--border); border-radius: 0;
   box-shadow: none; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent;
 }
@@ -490,8 +520,6 @@ body[data-view="usage"] { --bg: var(--surface); }
 #view-usage .usage-table [data-column="provider"] { max-width: 185px; overflow: hidden; text-overflow: ellipsis; }
 #view-usage .usage-app-label { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; }
 #view-usage .usage-app-label::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--dim); }
-#view-usage .usage-app-label[data-app="codex"]::before { background: var(--accent); }
-#view-usage .usage-app-label[data-app="claude"]::before { background: var(--warn); }
 #view-usage .usage-drilldown { min-height: 0; padding: 0; border: 0; border-radius: 2px; background: transparent; color: var(--text); font: inherit; text-align: left; }
 #view-usage .usage-drilldown:hover { color: var(--accent-text); text-decoration: underline; text-underline-offset: 3px; }
 #view-usage #usage-rows td.usage-empty { height: 200px; text-align: center; white-space: normal; }
@@ -530,9 +558,9 @@ body[data-view="usage"] { --bg: var(--surface); }
 #view-usage .usage-table td .usage-st { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; }
 #view-usage .usage-table td .usage-st-code { font: 12px/1 var(--mono); color: var(--dim); }
 #view-usage .usage-table [data-column="latency"] { min-width: 190px; }
-#view-usage .usage-latency { display: grid; gap: 4px; min-height: 40px; padding-left: 10px; border-left: 2px solid var(--accent-line); }
+#view-usage .usage-latency { display: grid; gap: 4px; min-height: 40px; padding-left: 10px; border-left: 1px solid var(--border); }
 #view-usage .usage-latency-line { display: grid; grid-template-columns: 72px minmax(72px, 1fr); align-items: center; gap: 8px; font-size: 12px; line-height: 18px; text-align: left; color: var(--dim); }
-#view-usage .usage-latency-value { color: var(--accent-text); font: 12px/18px var(--mono); font-variant-numeric: tabular-nums; text-align: right; }
+#view-usage .usage-latency-value { color: var(--text); font: 12px/18px var(--mono); font-variant-numeric: tabular-nums; text-align: right; }
 #view-usage .usage-latency-value[data-missing="true"] { color: var(--dim); }
 #view-usage .usage-latency-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 #view-usage .usage-latency-heading .usage-sort { width: auto; justify-content: flex-start; }
@@ -540,7 +568,7 @@ body[data-view="usage"] { --bg: var(--surface); }
 #view-usage .usage-latency-heading select:hover { border-color: var(--border); color: var(--text); }
 
 #view-usage .usage-pagination {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0 0;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0 0;
   font-size: 12.5px; color: var(--dim);
 }
 #view-usage .usage-page-controls, #view-usage .usage-page-size { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
@@ -559,6 +587,13 @@ body[data-view="usage"] { --bg: var(--surface); }
 #view-usage #usage-next::after { -webkit-mask-image: var(--usage-icon-next); mask-image: var(--usage-icon-next); }
 
 /* ---- Narrow widths ----------------------------------------------------------- */
+/* 中屏保留既有次要列裁剪,手机另用卡片行。 */
+@media (min-width: 561px) and (max-width: 860px) {
+  #view-usage .usage-table[aria-labelledby="usage-tab-requests"] :is(th, td)[data-column="app"],
+  #view-usage .usage-table[aria-labelledby="usage-tab-requests"] :is(th, td)[data-column="cache_read"],
+  #view-usage .usage-table[aria-labelledby="usage-tab-requests"] :is(th, td)[data-column="latency"],
+  #view-usage .usage-table[aria-labelledby="usage-tab-requests"] :is(th, td)[data-column="speed_tps"] { display: none; }
+}
 @media (max-width: 1320px) {
   /* 放不下一行时,下拉整组换到第二行并靠左,读起来是一条筛选行,而不是右边悬着一截。 */
   #view-usage .usage-bar { justify-content: flex-start; }
@@ -577,7 +612,6 @@ body[data-view="usage"] { --bg: var(--surface); }
   #view-usage .usage-sync-group .usage-last-sync,
   #topbar-page-actions .usage-sync-group .usage-last-sync { display: none; }
   /* 手机:协议组整行三等分;四个下拉两列并排;「清除筛选」只在有筛选时出现,靠右。 */
-  body[data-view="usage"] main { padding: 16px 16px 28px; }
   #view-usage .usage-bar { display: flex; flex-wrap: wrap; gap: 8px; }
   #view-usage .usage-apps { flex: 1 1 auto; width: auto; height: 36px; }
   #view-usage .usage-apps button, #view-usage .usage-apps .seg { flex: 1 1 0; padding: 0 8px; }
@@ -594,7 +628,7 @@ body[data-view="usage"] { --bg: var(--surface); }
   #view-usage .usage-grid .metric > small { font-size: 12px; }
   #view-usage .usage-grid .metric-label > b.metric-fail { height: 18px; padding: 0; font-size: 11px; }
   #view-usage .usage-grid .metric-label > b.metric-fail::before { display: none; }
-  #view-usage .usage-chart { padding: 14px 14px 12px; }
+  #view-usage .usage-chart { padding: 16px 0; }
   #view-usage .usage-chart-side { max-width: none; }
   /* 三段横条在手机上放不下「标签 … 数值」同行:每段标签在上、数值在下,仍是一条横条。 */
   #view-usage .usage-side-row { flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 10px; }
@@ -605,7 +639,7 @@ body[data-view="usage"] { --bg: var(--surface); }
   #view-usage .heatmap-weekdays { position: sticky; left: 0; z-index: 1; background: var(--surface); }
   #view-usage #usage-calendar-expand { margin-left: 0; }
   #view-usage .usage-detail-head { flex-direction: column; align-items: stretch; gap: 0; }
-  #view-usage .usage-detail-tabs { width: 100%; height: 42px; gap: 20px; }
+  #view-usage .usage-detail-tabs { width: 100%; height: auto; gap: 0 20px; }
   #view-usage .usage-detail-tabs button { flex: 0 1 auto; padding: 0 2px; }
   #view-usage .usage-table-tools { padding: 8px 0; }
   #view-usage .usage-search { flex: 1 1 100%; height: 34px; }
@@ -625,23 +659,18 @@ body[data-view="usage"] { --bg: var(--surface); }
   #view-usage .usage-page-controls { width: 100%; justify-content: flex-end; }
 }
 
-/* ---- 手机:请求明细改成卡片行 -------------------------------------------------- */
-/* 与 observe.css 的会话表同一做法:DOM、id、data-column 与事件不变,只改排版,表头只留给读屏。
-   只作用于「请求」页签(aria-labelledby 由 usage.js 随页签切换),供应商/模型汇总表仍是普通表格。
-   每行一张卡,四列网格:① 时间(占 1–3 列) + 状态(第 4 列靠右) ② 协议组 · 供应商 · 模型
-   ③ 输入/输出/缓存/延迟四格;输出 TPS 与按需打开的定时列顺次落在下一行,数据列一个不丢。
-   网格位置写死,某列被隐藏时其余格位置不动。 */
+/* ---- 手机:请求明细保留卡片行 -------------------------------------------------- */
+/* DOM、id、data-column 与事件不变;表头只留给读屏,供应商/模型汇总仍是普通表格。 */
 @media (max-width: 560px) {
   #view-usage .usage-table[aria-labelledby="usage-tab-requests"] { overflow-x: visible; }
   #view-usage .usage-table[aria-labelledby="usage-tab-requests"] table { display: block; width: 100%; min-width: 0; }
-  /* 表头只留给读屏:窄屏的列顺序由卡片自己的网格决定。 */
   #view-usage .usage-table[aria-labelledby="usage-tab-requests"] thead {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
   }
   #view-usage .usage-table[aria-labelledby="usage-tab-requests"] tbody { display: block; }
   #view-usage .usage-table[aria-labelledby="usage-tab-requests"] tbody tr {
     display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: start; gap: 6px 10px;
-    padding: 12px 14px; border-top: 1px solid var(--border-soft);
+    padding: 12px; border-top: 1px solid var(--border-soft);
   }
   #view-usage .usage-table[aria-labelledby="usage-tab-requests"] tbody tr:first-child { border-top: 0; }
   #view-usage .usage-table[aria-labelledby="usage-tab-requests"] td {
@@ -650,7 +679,7 @@ body[data-view="usage"] { --bg: var(--surface); }
   }
   #view-usage .usage-table[aria-labelledby="usage-tab-requests"] td[colspan] { grid-area: 1 / 1 / 2 / -1; }
 
-  /* ① 时间在左三列,状态徽章占第四列并靠右。 */
+  /* 时间在左三列,状态徽章占第四列并靠右。 */
   #view-usage .usage-table[aria-labelledby="usage-tab-requests"] td[data-column="ts"] {
     grid-area: 1 / 1 / 2 / 4; font-size: 12.5px; color: var(--dim);
   }
@@ -658,7 +687,7 @@ body[data-view="usage"] { --bg: var(--surface); }
     grid-area: 1 / 4 / 2 / 5; justify-self: end; text-align: right; white-space: nowrap;
   }
 
-  /* ② 协议组小标 · 供应商 · 模型。模型占两列,放不下时在词边界折行,不逐字拆。 */
+  /* 协议组、供应商、模型保持原四列网格。 */
   #view-usage .usage-table[aria-labelledby="usage-tab-requests"] td[data-column="app"] { grid-area: 2 / 1 / 3 / 2; }
   #view-usage .usage-table[aria-labelledby="usage-tab-requests"] td[data-column="app"] .usage-app-label { white-space: nowrap; }
   #view-usage .usage-table[aria-labelledby="usage-tab-requests"] td[data-column="provider"] {
@@ -671,8 +700,7 @@ body[data-view="usage"] { --bg: var(--surface); }
     white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: break-word;
   }
 
-  /* ③ 四项指标:一行四格等宽,小标签在上、数值在下,各格顶线拼成一条分隔线。
-     输出 TPS 与按需打开的定时列排在下一行同样的四列里。 */
+  /* 输入、输出、缓存、延迟;可选性能列依次放在后续行。 */
   #view-usage .usage-table[aria-labelledby="usage-tab-requests"] :is(
     td[data-column="in"], td[data-column="out"], td[data-column="cache_read"], td[data-column="latency"],
     td[data-column="speed_tps"], td[data-column="first_event_ms"], td[data-column="ttfb_ms"],
@@ -706,7 +734,7 @@ body[data-view="usage"] { --bg: var(--surface); }
   #view-usage .usage-table[aria-labelledby="usage-tab-requests"] td[data-column="decode_tps"]::before { content: "生成 TPS"; }
   #view-usage .usage-table[aria-labelledby="usage-tab-requests"] td[data-column="speed_tpm"]::before { content: "吞吐 TPM"; }
 
-  /* 延迟格里的两行计时:完整标签留在 title 与读屏里,格内只显示「首字 / 耗时」短标签。 */
+  /* 延迟格沿用首字/耗时短标签,完整计时来源仍在 title 与读屏文本里。 */
   #view-usage .usage-table[aria-labelledby="usage-tab-requests"] td[data-column="latency"] .usage-latency {
     display: flex; flex-direction: column; gap: 1px; min-height: 0; padding-left: 0; border-left: 0;
   }
@@ -717,7 +745,7 @@ body[data-view="usage"] { --bg: var(--surface); }
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
   }
   #view-usage .usage-table[aria-labelledby="usage-tab-requests"] td[data-column="latency"] .usage-latency-value {
-    display: flex; align-items: baseline; gap: 4px;
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 4px;
     font-size: 12px; line-height: 1.5; text-align: left;
   }
   #view-usage .usage-table[aria-labelledby="usage-tab-requests"] .usage-latency-value[data-timing="ttft_ms"]::before {
@@ -750,11 +778,11 @@ body[data-view="usage"] { --bg: var(--surface); }
 
 /* ---- Filter workspace ------------------------------------------------------- */
 #view-usage .usage-filter-panel {
-  min-width: 0; padding: 18px 20px 16px; margin: 0 0 18px;
-  background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-lg);
+  min-width: 0; padding: 0 0 16px; margin: 0 0 16px;
+  background: transparent; border: 0; border-bottom: 1px solid var(--border); border-radius: 0;
   box-shadow: none;
 }
-#view-usage .usage-panel-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 14px; }
+#view-usage .usage-panel-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 12px; }
 #view-usage .usage-panel-head h2 { flex: 0 0 auto; font-size: 15px; font-weight: 600; letter-spacing: 0; }
 #view-usage .usage-panel-head .usage-intro { flex: 1 1 340px; max-width: 84ch; margin: 0; font-size: 12.5px; line-height: 1.55; }
 #view-usage .usage-filter-panel > .usage-source { margin: 0 0 12px; padding: 0 0 12px; background: transparent; border: 0; border-bottom: 1px solid var(--border-soft); border-radius: 0; box-shadow: none; }
@@ -769,47 +797,47 @@ body[data-view="usage"] { --bg: var(--surface); }
 #view-usage .usage-query-bar .usage-filter > span:not(.sr-only) {
   padding: 0 2px 0 0; font-size: 11px; line-height: 1.2; white-space: nowrap;
 }
-#view-usage .usage-filters { flex: 1 1 360px; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 8px; margin: 0; }
+#view-usage .usage-filters { flex: 1 1 440px; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 8px; margin: 0; }
 #view-usage .usage-filter { flex-shrink: 1; }
 #view-usage .usage-filter-panel > .usage-custom-range { margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--border-soft); }
 #view-usage .usage-custom-range input { background-color: var(--input); }
 #view-usage #usage-date-error { padding-top: 0; }
 #view-usage .usage-query-bar {
   display: flex; flex-wrap: wrap; align-items: end; gap: 8px 10px;
-  min-width: 0; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border);
+  min-width: 0; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-soft);
 }
 #view-usage .usage-query-bar .usage-search { flex: 1 1 300px; width: auto; min-width: min(100%, 230px); max-width: 520px; height: var(--control-h); }
 #view-usage .usage-query-bar .usage-filter { flex: 0 1 auto; }
-#view-usage .usage-query-bar .usage-filter select { max-width: 100%; min-height: var(--control-h); font-size: 12px; }
+#view-usage .usage-query-bar .usage-filter select { max-width: 100%; min-height: 0; font-size: 13px; }
 #view-usage .usage-filter-panel > #usage-status { margin: 12px 0 0; }
 
 /* ---- Metrics + detail ledger ----------------------------------------------- */
 #view-usage .usage-grid {
-  grid-template-columns: 1fr 1.5fr 1fr 1fr; gap: 0; margin: 0 0 20px; padding: 4px 0 20px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) repeat(2, minmax(0, 1fr)); gap: 0; margin: 0 0 16px; padding: 0 0 16px;
   border-bottom: 1px solid var(--border);
 }
 #view-usage .usage-grid .metric { padding-top: 4px; padding-bottom: 0; }
 #view-usage .usage-detail-head {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-  gap: 8px 16px; margin: 0; padding: 0 16px; border-bottom: 1px solid var(--border);
+  gap: 8px 16px; margin: 0; padding: 0; border-bottom: 1px solid var(--border);
 }
 #view-usage .usage-detail-tabs { flex: 0 1 auto; min-width: 0; }
 #view-usage .usage-detail-tabs button[aria-selected="true"] { border-bottom-color: var(--accent); }
 #view-usage .usage-table-tools { flex: 0 0 auto; gap: 8px; padding: 0; }
 #view-usage .usage-table-tools #usage-export { min-height: 32px; }
 #view-usage .usage-columns > summary { width: auto; min-width: 32px; gap: 5px; padding: 0 7px; border: 1px solid var(--border-soft); font-size: 12px; white-space: nowrap; }
-#view-usage .usage-records-window { padding: 10px 16px; }
+#view-usage .usage-records-window { padding: 12px 0; }
 #view-usage .usage-records-window .hint { flex: 1 1 280px; }
 #view-usage .usage-table {
   max-height: min(62vh, 720px); border: 0; border-bottom: 1px solid var(--border);
   border-radius: 0; background: var(--surface);
 }
 #view-usage .usage-table table { min-width: 100%; }
-#view-usage .usage-pagination { gap: 10px 16px; margin: 0; padding: 10px 16px 12px; }
+#view-usage .usage-pagination { gap: 8px 16px; margin: 0; padding: 12px 0; }
 #view-usage .usage-pagination #usage-count { margin-right: auto; }
 #view-usage .usage-pagination .usage-page-size { margin-right: auto; }
 #view-usage .usage-pagination .usage-page-controls { margin-left: auto; }
-#view-usage .usage-analytics { margin-top: 14px; }
+#view-usage .usage-analytics { margin-top: 16px; }
 
 @media (max-width: 1100px) {
   #view-usage .usage-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 16px; }
@@ -820,7 +848,7 @@ body[data-view="usage"] { --bg: var(--surface); }
   #view-usage .usage-table-tools { justify-content: flex-end; }
 }
 @media (max-width: 860px) {
-  #view-usage .usage-filter-panel { padding: 16px; }
+  #view-usage .usage-filter-panel { padding: 0 0 16px; }
   #view-usage .usage-panel-head { align-items: flex-start; flex-direction: column; gap: 4px; }
   #view-usage .usage-panel-head .usage-intro { flex: none; }
   #view-usage .usage-bar { gap: 8px; }
@@ -831,30 +859,35 @@ body[data-view="usage"] { --bg: var(--surface); }
   #view-usage .usage-filters #usage-clear-filters { margin-left: auto; }
   #view-usage #usage-clear-filters[data-empty="true"] { display: none; }
   #view-usage #usage-status-filter, #view-usage #usage-status-code { width: 100%; }
-  #view-usage .usage-detail-head { gap: 0 8px; padding: 0 12px; }
-  #view-usage .usage-detail-tabs { width: 100%; height: 42px; gap: 18px; }
+  #view-usage .usage-detail-head { gap: 0 8px; padding: 0; }
+  #view-usage .usage-detail-tabs { width: 100%; height: auto; gap: 0 16px; }
   #view-usage .usage-table-tools { justify-content: flex-end; padding: 0; }
-  #view-usage .usage-query-bar { gap: 8px; padding: 10px 0; }
+  #view-usage .usage-query-bar { gap: 8px; padding: 12px 0 0; }
   #view-usage .usage-query-bar .usage-search { flex: 1 1 100%; width: 100%; max-width: none; height: 36px; }
   #view-usage .usage-query-bar .usage-filter { flex: 1 1 150px; }
-  #view-usage .usage-records-window { padding: 8px 12px; }
-  #view-usage .usage-pagination { flex-wrap: wrap; padding: 10px 12px 12px; }
+  #view-usage .usage-records-window { padding: 12px 0; }
+  #view-usage .usage-pagination { flex-wrap: wrap; padding: 12px 0; }
   #view-usage .usage-pagination .usage-page-size { margin-right: 0; }
   #view-usage .usage-pagination #usage-count { flex: 1 1 220px; margin-right: 0; }
   #view-usage .usage-pagination .usage-page-controls { margin-left: auto; }
 }
 @media (max-width: 560px) {
-  #view-usage .usage-filter-panel { padding: 14px 12px; }
+  #view-usage .usage-filter-panel { padding: 0 0 16px; }
   #view-usage .usage-date-filter { flex: 0 0 auto; }
-  #view-usage .usage-apps { flex: 1 1 150px; min-width: 0; height: 36px; }
-  #view-usage .usage-apps button { min-width: 0; padding: 0 6px; font-size: 12px; }
+  #view-usage .usage-apps { flex: 1 1 100%; min-width: 0; height: auto; flex-wrap: wrap; gap: 2px; }
+  #view-usage .usage-apps button { flex: 1 1 auto; min-width: 0; min-height: 32px; padding: 0 8px; font-size: 12px; }
   #view-usage .usage-filters .usage-filter { flex: 1 1 140px; }
-  #view-usage .usage-query-bar .usage-filter { flex: 1 1 100%; }
-  #view-usage .usage-detail-tabs { gap: 12px; }
+  #view-usage .usage-query-bar .usage-filter { flex: 1 1 120px; }
+  #view-usage .usage-custom-range label { flex: 1 1 140px; }
+  #view-usage .usage-custom-range #usage-date-error { flex: 1 1 100%; }
+  #view-usage .usage-grid .metric { padding-right: 12px; padding-left: 12px; }
+  #view-usage .usage-detail-tabs { gap: 0 12px; }
   #view-usage .usage-detail-tabs button { flex: 0 1 auto; padding: 0 1px; font-size: 12px; }
   #view-usage .usage-detail-tabs .usage-tab-count { padding: 2px 4px; }
   #view-usage .usage-table-tools { width: 100%; justify-content: flex-end; padding: 6px 0; }
   #view-usage .usage-pagination .usage-page-size { margin-right: auto; }
   #view-usage .usage-pagination #usage-count { order: 3; flex: 1 1 100%; }
   #view-usage .usage-pagination .usage-page-controls { order: 4; width: 100%; margin-left: 0; justify-content: flex-end; }
+  #view-usage .usage-page-controls { flex-wrap: wrap; gap: 6px; }
+  #view-usage #usage-page-label { padding: 0 2px; }
 }

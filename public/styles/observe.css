@@ -1,15 +1,34 @@
 /* Observe pages: sessions and diagnostics.
    Owned by the observe pages. Tokens only; every rule is scoped to #view-sessions,
    #view-diagnostics so nothing leaks into other pages.
-   Tables scroll inside their own .table-wrap; number/time columns are nowrap, right-aligned
-   and tabular; long text columns truncate and keep the full text in title. */
+   Wide tables scroll inside their own .table-wrap; mobile records retain their card layout.
+   Number/time columns are right-aligned and tabular; long text keeps its full title. */
 
 /* ---------------------------------------------------------------- 会话页 */
-#view-sessions, #view-diagnostics { min-width: 0; }
+#view-sessions, #view-diagnostics {
+  --radius-lg: 8px;
+  --radius-xl: 8px;
+  --radius-pill: 4px;
+  min-width: 0;
+}
+#view-sessions, #view-sessions *, #view-diagnostics, #view-diagnostics * { letter-spacing: 0; }
+#view-sessions button, #view-sessions button:hover,
+#view-diagnostics button, #view-diagnostics button:hover { box-shadow: none; }
+#view-sessions .head, #view-diagnostics .head { flex-wrap: wrap; gap: 8px 16px; }
+#view-sessions .head .sub, #view-diagnostics .head .sub { white-space: normal; overflow-wrap: anywhere; }
+#view-sessions .table-wrap, #view-diagnostics .table-wrap {
+  overflow-x: auto; overscroll-behavior-x: contain;
+  background: transparent; border: 0; border-block: 1px solid var(--border); border-radius: 0; box-shadow: none;
+}
+#view-sessions .table-wrap:focus-visible, #view-diagnostics .table-wrap:focus-visible { outline-offset: 2px; }
+#view-sessions .empty, #view-diagnostics .empty {
+  background: transparent; border: 0; border-block: 1px solid var(--border); border-radius: 0; box-shadow: none;
+}
 
 /* 搜索是一条工具行，不加框：标签文字只留给读屏，放大镜画在输入框里。 */
 #view-sessions .sessbar {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 16px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 16px;
+  padding: 0 0 16px; background: transparent; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; box-shadow: none;
 }
 #view-sessions .sessbar .sess-search-field {
   display: block; position: relative; flex: 0 1 420px; max-width: 420px; min-width: 0;
@@ -28,43 +47,44 @@
 }
 #view-sessions .sessbar button { margin-left: 0; flex: 0 0 auto; }
 
-/* 统计卡：和指标卡同一套语言，但更紧凑；桌面一排五张，手机两列。 */
+/* 统计使用连续指标带,留白与细线区分字段。 */
 #view-sessions .chips, #view-diagnostics .chips {
-  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px;
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px 0;
+  margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--border);
 }
 #view-sessions .chip, #view-diagnostics .chip {
-  min-width: 0; padding: 12px 14px;
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
-  box-shadow: var(--highlight), var(--shadow-xs);
+  min-width: 0; padding: 0 16px;
+  background: transparent; border: 0; border-right: 1px solid var(--border); border-radius: 0;
+  box-shadow: none;
   font-size: 12.5px; line-height: 1.4; color: var(--dim);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  overflow-wrap: anywhere;
 }
+#view-sessions .chip:first-child, #view-diagnostics .chip:first-child { padding-left: 0; }
+#view-sessions .chip:last-child, #view-diagnostics .chip:last-child { border-right: 0; }
 #view-sessions .chip b, #view-diagnostics .chip b {
   display: block; margin-top: 6px; color: var(--text);
   font: 650 22px/1.2 var(--sans); letter-spacing: 0; font-variant-numeric: tabular-nums;
 }
 #view-sessions .chips { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-#view-diagnostics #stat-chips .chip:first-child b { color: var(--accent-text); }
-#view-sessions #sess-chips .chip:first-child b { color: var(--accent-text); }
 
 #view-sessions .sess-intro {
   font-size: 13px; line-height: 1.6; color: var(--dim); margin: -4px 0 12px; max-width: 92ch;
 }
 
 /* --- 会话表 --------------------------------------------------------------- */
-#view-sessions .sess-table-wrap { margin-bottom: 12px; box-shadow: var(--highlight), var(--shadow-sm); }
+#view-sessions .sess-table-wrap { margin-bottom: 16px; }
 /* 固定身份与数值列,让对话名使用剩余宽度。1268px窗口的正文区可完整显示;
-   更窄的平板只在表格容器里滚动,手机另用卡片行。 */
-#view-sessions .sess-table { table-layout: fixed; min-width: 740px; width: 100%; }
-#view-sessions[data-bindings="true"] .sess-table { min-width: 940px; }
-#view-sessions .sc-id { width: 80px; }
-#view-sessions .sc-app { width: 88px; }
+   中屏只在表格容器里滚动,手机沿用卡片行。 */
+#view-sessions .sess-table { table-layout: fixed; min-width: 800px; width: 100%; }
+#view-sessions[data-bindings="true"] .sess-table { min-width: 1000px; }
+#view-sessions .sc-id { width: 88px; }
+#view-sessions .sc-app { width: 104px; }
 #view-sessions .sc-label { width: auto; }
 #view-sessions .sc-actual { width: 190px; }
-#view-sessions .sc-usage { width: 100px; }
-#view-sessions .sc-active { width: 84px; }
+#view-sessions .sc-usage { width: 112px; }
+#view-sessions .sc-active { width: 96px; }
 #view-sessions .sc-binding { width: 200px; }
-#view-sessions .sc-ops { width: 102px; }
+#view-sessions .sc-ops { width: 120px; }
 #view-sessions .sess-table td.c-binding { color: var(--text); font-size: 12.5px; }
 #view-sessions .c-binding .sess-binding-value { display: block; overflow-wrap: anywhere; }
 #view-sessions .c-binding .sess-binding-value code { font: 11px/1.5 var(--mono); color: var(--dim); }
@@ -87,7 +107,7 @@
 #view-sessions .sess-table th.num { text-align: right; }
 #view-sessions .sess-table th.th-ops { text-align: left; }
 #view-sessions .sess-table td {
-  padding: 12px 9px; vertical-align: top; font-size: 13px; line-height: 1.5;
+  padding: 12px; vertical-align: top; font-size: 13px; line-height: 1.5;
   max-width: none; overflow-wrap: normal; white-space: normal;
 }
 #view-sessions .sess-table tbody tr:hover { background: var(--nav-hover); }
@@ -117,20 +137,20 @@
 #view-sessions .c-label .lbl.lbl-system { color: var(--dim); font-style: italic; }
 /* 最近实际请求：渠道 + 状态码 → 模型 → 槽位/粘性/时间；与当前槽位目标不同时整格转 warn，并多一枚提示胶囊。 */
 #view-sessions .actual-cell { display: flex; flex-direction: column; gap: 2px; min-width: 0; white-space: nowrap; }
-#view-sessions .actual-cell .sum { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--text); font-size: 13.5px; }
+#view-sessions .actual-cell .sum { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; color: var(--text); font-size: 13px; }
 #view-sessions .actual-cell .ac-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #view-sessions .actual-cell .sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; color: var(--dim); }
 #view-sessions .actual-cell .sum + .sub { font: 12px/1.5 var(--mono); }
 #view-sessions .actual-cell .meta { font-size: 11.5px; color: var(--dim); font-variant-numeric: tabular-nums; }
 #view-sessions .actual-cell.diff .sum, #view-sessions .actual-cell.diff .sum + .sub { color: var(--warn-text); }
 #view-sessions .actual-cell .why {
-  display: inline-flex; align-items: center; width: fit-content; height: 20px; margin-top: 4px; padding: 0 7px;
+  display: inline-flex; align-items: center; width: fit-content; max-width: 100%; min-height: 20px; margin-top: 4px; padding: 2px 7px;
   border: 1px solid var(--warn-line); border-radius: var(--radius-pill); background: var(--warn-soft);
-  color: var(--warn-text); font: 500 11.5px/1 var(--sans);
+  color: var(--warn-text); font: 500 11.5px/1.4 var(--sans); white-space: normal; overflow-wrap: anywhere;
 }
 /* 请求状态（会话实际列与诊断状态列共用，写法同用量页）：人话徽章是主文案，状态码是 dim 等宽小字。 */
 #view-sessions .req-st, #view-diagnostics .req-st {
-  display: inline-flex; align-items: center; flex: 0 0 auto; gap: 6px; white-space: nowrap; vertical-align: middle;
+  display: inline-flex; flex-wrap: wrap; align-items: center; flex: 0 1 auto; gap: 4px 6px; max-width: 100%; vertical-align: middle;
 }
 #view-sessions .req-st-code, #view-diagnostics .req-st-code { font: 12px/1 var(--mono); color: var(--dim); font-variant-numeric: tabular-nums; }
 #view-sessions .actual-cell .req-st { gap: 4px; }
@@ -158,7 +178,7 @@
 /* 空状态：沿用通用 .empty；「现有会话」清单做成内嵌块。表体为空时连表头一起收起。 */
 #view-sessions #sess-empty-why {
   display: block; margin: 12px 0 0; max-width: 720px; padding: 10px 12px;
-  background: var(--panel); border: 1px solid var(--border-soft); border-radius: var(--radius);
+  background: transparent; border: 0; border-top: 1px solid var(--border-soft); border-radius: 0;
   font: 12.5px/1.65 var(--mono); color: var(--dim); overflow-wrap: anywhere;
 }
 /* 表格显隐由 JS 在视图上写 data-empty。不依赖动态子节点伪类:WebKit(Mixrouter.app 的 WKWebView)
@@ -168,30 +188,30 @@
 
 /* ---------------------------------------------------------------- 诊断页 */
 #view-diagnostics .log-range, #view-diagnostics #logs-history-range {
-  display: flex; flex-wrap: wrap; align-items: end; gap: 10px 14px;
+  display: flex; flex-wrap: wrap; align-items: end; gap: 12px; min-width: 0; max-width: 100%;
 }
-#view-diagnostics .log-range { margin-bottom: 12px; }
+#view-diagnostics .log-range { margin-bottom: 16px; }
 #view-diagnostics #logs-history-range[hidden] { display: none; }
 #view-diagnostics .log-range label {
   display: flex; flex-direction: column; gap: 5px; min-width: 0;
   font-size: 12px; line-height: 1.4; color: var(--dim);
 }
 #view-diagnostics .log-range input, #view-diagnostics .log-range select {
-  max-width: 100%; min-width: 0; min-height: var(--control-h); font-size: 13.5px;
+  width: 100%; max-width: 100%; min-width: 0; min-height: var(--control-h); font-size: 13px;
 }
-/* 筛选条：一张卡，六个字段等分一行，控件同高。「应用」是普通按钮（不是 primary，不染青色冒充选中态），「清空」安静。 */
+/* 筛选区使用平面工具栏,控件同高;字段按可用宽度换行。 */
 #view-diagnostics .logbar {
-  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)) auto auto; gap: 10px; align-items: end;
-  margin-bottom: 12px; padding: 12px 14px;
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
-  box-shadow: var(--highlight), var(--shadow-xs);
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)) auto auto; gap: 12px; align-items: end;
+  margin-bottom: 16px; padding: 16px 0;
+  background: transparent; border: 0; border-block: 1px solid var(--border); border-radius: 0;
+  box-shadow: none;
 }
 #view-diagnostics .logbar label {
   display: flex; flex-direction: column; gap: 5px; min-width: 0; flex: none;
   font-size: 12px; line-height: 1.4; color: var(--dim);
 }
 #view-diagnostics .logbar input, #view-diagnostics .logbar select {
-  width: 100%; min-width: 0; height: var(--control-h); min-height: var(--control-h); font-size: 13.5px;
+  width: 100%; max-width: 100%; min-width: 0; height: var(--control-h); min-height: var(--control-h); font-size: 13px;
 }
 #view-diagnostics .logbar button {
   height: var(--control-h); min-height: var(--control-h); margin: 0; padding: 0 14px; white-space: nowrap;
@@ -204,27 +224,27 @@
 }
 
 /* 日志表：固定列宽，数字列右对齐等宽；模型与错误列自己截断，title 里有全文。 */
-#view-diagnostics .log-table-wrap { margin-bottom: 16px; box-shadow: var(--highlight), var(--shadow-sm); }
-#view-diagnostics .log-table { table-layout: fixed; min-width: 1112px; width: 100%; }
+#view-diagnostics .log-table-wrap { margin-bottom: 16px; }
+#view-diagnostics .log-table { table-layout: fixed; min-width: 1248px; width: 100%; }
 #view-diagnostics .lc-time { width: 104px; }
 #view-diagnostics .lc-sess { width: 96px; }
 #view-diagnostics .lc-prov { width: 156px; }
 #view-diagnostics .lc-model { width: 168px; }
-#view-diagnostics .lc-tokens { width: 128px; }
-#view-diagnostics .lc-speed { width: 88px; }
-#view-diagnostics .lc-ttfb { width: 64px; }
-#view-diagnostics .lc-bytes { width: 76px; }
-#view-diagnostics .lc-status { width: 104px; }
-#view-diagnostics .lc-err { width: 128px; }
+#view-diagnostics .lc-tokens { width: 144px; }
+#view-diagnostics .lc-speed { width: 104px; }
+#view-diagnostics .lc-ttfb { width: 84px; }
+#view-diagnostics .lc-bytes { width: 96px; }
+#view-diagnostics .lc-status { width: 136px; }
+#view-diagnostics .lc-err { width: 160px; }
 #view-diagnostics .log-table th {
-  padding: 9px 10px; font-size: 12px; font-weight: 600; color: var(--dim);
+  padding: 10px 12px; font-size: 12px; font-weight: 600; color: var(--dim);
   background: var(--panel); border-bottom: 1px solid var(--border); vertical-align: bottom;
 }
 #view-diagnostics .log-table th .th-note {
   display: block; font-style: normal; font-weight: 400; font-size: 11px; color: var(--dim); line-height: 1.35;
 }
 #view-diagnostics .log-table td {
-  padding: 10px 10px; vertical-align: top; font-size: 13px; line-height: 1.5; max-width: none; overflow-wrap: normal;
+  padding: 12px; vertical-align: top; font-size: 13px; line-height: 1.5; max-width: none; overflow-wrap: normal;
 }
 #view-diagnostics .log-table th.num, #view-diagnostics .log-table td.num {
   text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums;
@@ -253,7 +273,7 @@
 #view-diagnostics .log-table td.c-tok .tok-sub { display: block; margin-top: 2px; font-size: 11.5px; color: var(--dim); }
 #view-diagnostics .log-table td.c-bytes > span { display: block; }
 #view-diagnostics .log-table td.c-bytes .sub { margin-top: 2px; font-size: 11.5px; color: var(--dim); }
-#view-diagnostics .log-table td.c-status { padding-right: 10px; }
+#view-diagnostics .log-table td.c-status { padding-right: 12px; }
 /* 错误列：失败分类的人话标签是主文案（err 色、单行）；原始错误文本退到下面一行，
    dim 等宽小字最多两行。只有原始文本、没有分类时，它自己当主文案，最多三行。 */
 #view-diagnostics .log-table td.c-err { color: var(--err-text); overflow: hidden; }
@@ -276,7 +296,11 @@
 #view-diagnostics[data-empty] .table-scroll-hint { display: none; }
 #view-diagnostics #logs-empty { margin-bottom: 16px; }
 
-/* 分槽用量：明细视图，说明压成两行小字，表格是卡片里的内嵌块。 */
+/* 分槽用量与尝试过程为页面分区,内部表格不再套一层卡片。 */
+#view-diagnostics #slot-stats-panel, #view-diagnostics #attempt-flow {
+  min-width: 0; padding: 16px 0; margin-bottom: 16px;
+  background: transparent; border: 0; border-top: 1px solid var(--border); border-radius: 0; box-shadow: none;
+}
 #view-diagnostics #slot-stats-panel h2 { font-size: 15px; font-weight: 600; letter-spacing: 0; margin-bottom: 6px; }
 #view-diagnostics #slot-stats-panel .diag-scope { font-size: 12.5px; line-height: 1.6; color: var(--dim); margin-bottom: 4px; }
 #view-diagnostics #slot-stats-panel #slot-stats-status { margin-bottom: 12px; }
@@ -286,8 +310,8 @@
    恢复在线后横幅随下一次成功读取清掉。 */
 body[data-connection="offline"] #view-diagnostics #logs-error.show { display: none; }
 #view-diagnostics #slot-stats-table {
-  margin-bottom: 0; background: var(--panel); border: 1px solid var(--border-soft);
-  border-radius: var(--radius); box-shadow: none;
+  margin-bottom: 0; background: transparent; border: 0; border-bottom: 1px solid var(--border);
+  border-radius: 0; box-shadow: none;
 }
 #view-diagnostics #slot-stats-table table { min-width: 520px; }
 #view-diagnostics #slot-stats-table th, #view-diagnostics #slot-stats-table td { padding: 8px 12px; font-size: 13px; }
@@ -298,13 +322,22 @@ body[data-connection="offline"] #view-diagnostics #logs-error.show { display: no
 
 /* 尝试过程无进行中时连同历史收为一行;详情与隐私说明按需展开。 */
 #view-diagnostics #attempt-flow h2 { font-size: 15px; font-weight: 600; letter-spacing: 0; }
-#view-diagnostics #attempt-flow { margin-bottom: 12px; }
 #view-diagnostics #attempt-flow[data-state="empty"],
-#view-diagnostics #attempt-flow[data-state="history"] { padding: 10px 16px; }
+#view-diagnostics #attempt-flow[data-state="history"] { padding: 12px 0; }
 #view-diagnostics #attempt-flow:not([data-state="live"]) #attempt-flow-active { display: none; }
 #view-diagnostics #attempt-flow[data-state="history"] .attempt-flow-done { margin-top: 0; }
 #view-diagnostics #attempt-flow[data-state="history"] .attempt-flow-done > summary { display: none; }
 #view-diagnostics #attempt-flow:not([data-state="live"]) .attempt-flow-info { display: none; }
+#view-diagnostics .attempt-flow-head { gap: 8px 12px; }
+#view-diagnostics .attempt-flow-head > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+#view-diagnostics .attempt-card { padding: 12px; border-radius: 6px; box-shadow: none; }
+#view-diagnostics .attempt-card.done { background: transparent; border: 0; border-top: 1px solid var(--border-soft); border-radius: 0; }
+#view-diagnostics .attempt-card > header > b,
+#view-diagnostics .attempt-card .attempt-now { max-width: 100%; overflow-wrap: anywhere; }
+#view-diagnostics .attempt-card > header > .cool { max-width: 100%; height: auto; min-height: 20px; white-space: normal; overflow-wrap: anywhere; }
+#view-diagnostics .attempt-dot { box-shadow: none; }
+#view-diagnostics .attempt-events b { white-space: normal; overflow-wrap: anywhere; }
+#view-diagnostics #logs-order-hint { margin: 0 0 8px; font-size: 12px; }
 
 /* 表格横向滚动：细滚动条常驻；窄屏再给一句提示。 */
 #view-sessions .sess-table-wrap, #view-diagnostics .log-table-wrap { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
@@ -314,54 +347,68 @@ body[data-connection="offline"] #view-diagnostics #logs-error.show { display: no
 #view-sessions .table-scroll-hint, #view-diagnostics .table-scroll-hint { display: none; font-size: 12px; color: var(--dim); margin: -4px 0 6px; }
 
 /* ---------------------------------------------------------------- 响应式 */
-@media (max-width: 1180px) {
+@media (max-width: 1380px) {
   #view-sessions .table-scroll-hint, #view-diagnostics .table-scroll-hint { display: block; }
   /* 筛选条：字段三列两行，按钮单独一行靠左。 */
   #view-diagnostics .logbar { display: flex; flex-wrap: wrap; }
-  #view-diagnostics .logbar label { flex: 1 1 calc((100% - 20px) / 3); }
+  #view-diagnostics .logbar label { flex: 1 1 calc((100% - 24px) / 3); }
   #view-diagnostics .logbar button { flex: 0 0 auto; }
   #view-diagnostics .logbar button[onclick="loadLogs()"] { margin-left: 0; }
 }
 @media (max-width: 1020px) {
   #view-sessions .chips, #view-diagnostics .chips { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #view-diagnostics .chip:nth-child(3n) { border-right: 0; }
+  #view-diagnostics .chip:nth-child(3n + 1) { padding-left: 0; }
 }
 @media (max-width: 860px) {
   #view-sessions .sessbar { align-items: flex-start; }
   #view-sessions .sessbar .sess-search-field { flex: 1 1 100%; max-width: none; }
-  #view-sessions .sessbar button { width: auto; min-height: 32px; margin-left: -8px; justify-content: flex-start; }
-  /* 手机两列；第五张卡不再撑满整行，和别的卡一样宽。数字仍是 22px。 */
-  #view-sessions .chips, #view-diagnostics .chips { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+  #view-sessions .sessbar button { width: auto; min-height: 34px; margin-left: 0; justify-content: flex-start; }
+  #view-sessions .chips, #view-diagnostics .chips { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 0; }
+  #view-sessions .chip:nth-child(n), #view-diagnostics .chip:nth-child(n) { padding: 0 12px; border-right: 1px solid var(--border); }
+  #view-sessions .chip:nth-child(odd), #view-diagnostics .chip:nth-child(odd) { padding-left: 0; }
+  #view-sessions .chip:nth-child(even), #view-diagnostics .chip:nth-child(even),
+  #view-sessions .chip:last-child, #view-diagnostics .chip:last-child { border-right: 0; }
   #view-sessions .sess-acts button { height: 32px; min-height: 32px; }
-  #view-diagnostics .logbar { gap: 10px; padding: 12px; }
-  #view-diagnostics .logbar label { flex: 1 1 calc(50% - 5px); }
-  #view-diagnostics .logbar button { flex: 1 1 calc(50% - 5px); min-height: var(--control-h); }
+  #view-diagnostics .logbar label { flex: 1 1 calc(50% - 6px); }
+  #view-diagnostics .logbar button { flex: 0 0 auto; min-height: 36px; }
+  #view-diagnostics #logs-history-range { flex: 1 1 100%; }
+  #view-diagnostics #logs-history-range label { flex: 1 1 220px; }
 }
 
-/* 手机：两张表改成卡片行，不再横向滑。DOM、id、data-* 与事件不变，只改排版；表头只留给读屏。 */
+@media (max-width: 420px) {
+  #view-diagnostics .logbar label { flex-basis: 100%; }
+  #view-diagnostics .logbar button { flex: 1 1 calc(50% - 6px); }
+}
+
+/* 手机保留既有卡片行与字段顺序。 */
 @media (max-width: 560px) {
   #view-sessions .table-scroll-hint, #view-diagnostics .table-scroll-hint { display: none; }
   #view-sessions .sess-table-wrap, #view-diagnostics .log-table-wrap { overflow: visible; }
-  #view-sessions .sess-table, #view-diagnostics .log-table { display: block; width: 100%; min-width: 0; table-layout: auto; }
+  #view-sessions .sess-table,
+  #view-sessions[data-bindings="true"] .sess-table,
+  #view-diagnostics .log-table { display: block; width: 100%; min-width: 0; max-width: 100%; table-layout: auto; }
   #view-sessions .sess-table colgroup, #view-diagnostics .log-table colgroup { display: none; }
   #view-sessions .sess-table thead, #view-diagnostics .log-table thead {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
   }
-  #view-sessions .sess-table tbody, #view-diagnostics .log-table tbody { display: block; }
+  #view-sessions .sess-table tbody, #view-diagnostics .log-table tbody { display: block; min-width: 0; max-width: 100%; }
   #view-sessions .sess-table td, #view-diagnostics .log-table td {
-    display: block; min-width: 0; max-width: none; padding: 0; border-top: 0; text-align: left;
+    display: block; min-width: 0; max-width: 100%; padding: 0; border-top: 0; text-align: left;
   }
   #view-sessions .sess-table tbody tr, #view-diagnostics .log-table tbody tr {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 12px 14px; border-top: 1px solid var(--border-soft);
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+    min-width: 0; max-width: 100%; padding: 12px; border-top: 1px solid var(--border-soft);
   }
   #view-sessions .sess-table tbody tr:first-child, #view-diagnostics .log-table tbody tr:first-child { border-top: 0; }
 
-  /* 会话卡：① 对话名 + 协议组 ② 最近实际请求（渠道 · 模型 · 状态）③ 会话 id · 请求 · 最近活跃 ④ 操作。 */
+  /* 会话卡：对话名、实际请求、会话与用量、操作。 */
   #view-sessions .sess-table td.c-label { order: 1; flex: 1 1 0; font-size: 14px; font-weight: 600; }
   #view-sessions .sess-table td.c-app { order: 2; flex: 0 0 auto; }
   #view-sessions .sess-table td.c-actual { order: 3; flex: 1 1 100%; }
   #view-sessions .sess-table td.c-binding { order: 4; flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
   #view-sessions .sess-table td.c-binding .sess-binding-warning { flex-basis: 100%; }
-  #view-sessions .sess-table td.c-sess { order: 6; flex: 0 0 auto; display: flex; align-items: center; gap: 6px; }
+  #view-sessions .sess-table td.c-sess { order: 6; flex: 0 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   #view-sessions .sess-table td.c-sess .sess-kind { margin: 0; }
   #view-sessions .sess-table td.c-usage { order: 7; flex: 0 1 auto; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; text-align: left; }
   #view-sessions .c-usage b, #view-sessions .c-usage span { display: inline; margin: 0; }
@@ -369,31 +416,30 @@ body[data-connection="offline"] #view-diagnostics #logs-error.show { display: no
   #view-sessions .c-usage span::before { content: "入/出 "; color: var(--dim); }
   #view-sessions .sess-table td.c-active { order: 8; flex: 1 1 auto; text-align: right; }
   #view-sessions .sess-table td.c-ops { order: 9; flex: 1 1 100%; }
-  /* 实际请求压成一行：渠道 + 状态在左，模型跟在后面；时间/槽位一行小字。 */
-  #view-sessions .actual-cell { flex-direction: row; flex-wrap: wrap; align-items: center; column-gap: 8px; }
+  #view-sessions .actual-cell { flex-direction: row; flex-wrap: wrap; align-items: center; column-gap: 8px; max-width: 100%; }
   #view-sessions .actual-cell .sum { max-width: 100%; }
   #view-sessions .actual-cell .sum + .sub { flex: 1 1 100%; min-width: 0; }
   #view-sessions .actual-cell .meta, #view-sessions .actual-cell .why { flex-basis: auto; }
-  #view-sessions .actual-cell .meta { flex: 1 1 100%; }
+  #view-sessions .actual-cell .meta { flex: 1 1 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
   #view-sessions .sess-acts button { height: 34px; min-height: 34px; }
 
-  /* 诊断卡：① 时间 + 状态 ② 模型 ③ 渠道 / 协议组 + 会话 ④ tokens · 速度 · 首响应 · 耗时 ⑤ 错误。 */
+  /* 诊断卡：时间与状态、模型、渠道与会话、计时与用量、错误。 */
   #view-diagnostics .log-table td.c-time { order: 1; flex: 1 1 auto; font-size: 12.5px; }
   #view-diagnostics .log-table td.c-status { order: 2; flex: 0 0 auto; padding: 0; text-align: right; }
   #view-diagnostics .log-table td.c-model { order: 3; flex: 1 1 100%; }
-  #view-diagnostics .log-table td.c-prov { order: 4; flex: 1 1 0; display: flex; align-items: center; gap: 6px; min-width: 0; }
-  #view-diagnostics .log-table td.c-prov .prov-meta { margin: 0; flex-wrap: nowrap; }
-  #view-diagnostics .log-table td.c-prov .prov-name { min-width: 0; }
+  #view-diagnostics .log-table td.c-prov { order: 4; flex: 1 1 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+  #view-diagnostics .log-table td.c-prov .prov-meta { margin: 0; flex-wrap: wrap; }
+  #view-diagnostics .log-table td.c-prov .prov-name { min-width: 0; max-width: 100%; }
   #view-diagnostics .log-table td.c-sess { order: 5; flex: 0 0 auto; }
   #view-diagnostics .log-table td.c-tok,
   #view-diagnostics .log-table td.c-speed,
   #view-diagnostics .log-table td.c-ttfb,
   #view-diagnostics .log-table td.c-bytes { order: 6; flex: 0 1 auto; font-size: 12.5px; text-align: left; white-space: nowrap; }
-  #view-diagnostics .log-table td.c-tok { flex-basis: 100%; display: flex; gap: 8px; align-items: baseline; }
+  #view-diagnostics .log-table td.c-tok { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
   #view-diagnostics .log-table td.c-tok .tok-sub { margin: 0; }
   #view-diagnostics .log-table td.c-speed::before { content: "速度 "; color: var(--dim); }
   #view-diagnostics .log-table td.c-ttfb::before { content: "首响应 "; color: var(--dim); }
-  #view-diagnostics .log-table td.c-bytes { display: flex; gap: 6px; align-items: baseline; }
+  #view-diagnostics .log-table td.c-bytes { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline; }
   #view-diagnostics .log-table td.c-bytes::before { content: "耗时"; color: var(--dim); }
   #view-diagnostics .log-table td.c-bytes .sub { margin: 0; }
   #view-diagnostics .log-table td.c-err { order: 7; flex: 1 1 100%; }
