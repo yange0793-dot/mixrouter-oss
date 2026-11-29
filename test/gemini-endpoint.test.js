@@ -351,6 +351,41 @@ test('Claude Messages crosses Gemini streaming bridge with resumable tool calls 
   } finally { stub.response = null; }
 });
 
+test('Claude image tool results remain visible in Gemini content alongside parallel tool responses', async () => {
+  const image = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'aW1hZ2U=' } };
+  stub.hits.length = 0;
+  const response = await rawRequest('POST', '/v1/messages', { body: {
+    model: 'gemini-bridge', stream: true, max_tokens: 2048,
+    messages: [
+      { role: 'user', content: 'Read the screenshots.' },
+      { role: 'assistant', content: [
+        { type: 'tool_use', id: 'read-first', name: 'Read', input: { file_path: '/tmp/first.png' } },
+        { type: 'tool_use', id: 'read-second', name: 'Read', input: { file_path: '/tmp/second.png' } },
+      ] },
+      { role: 'user', content: [
+        { type: 'tool_result', tool_use_id: 'read-first', content: [image] },
+        { type: 'tool_result', tool_use_id: 'read-second', content: [
+          { type: 'text', text: 'Second screenshot' }, image,
+        ] },
+      ] },
+    ],
+    tools: [{ name: 'Read', input_schema: { type: 'object', properties: { file_path: { type: 'string' } } } }],
+  } });
+  assert.equal(response.status, 200, response.text);
+  assert.equal(stub.hits.length, 1);
+  const content = stub.hits[0].body.contents.at(-1);
+  assert.equal(content.role, 'user');
+  assert.deepEqual(content.parts.filter(part => part.inlineData).map(part => part.inlineData), [
+    { mimeType: 'image/png', data: image.source.data },
+    { mimeType: 'image/png', data: image.source.data },
+  ]);
+  assert.deepEqual(content.parts.filter(part => part.functionResponse).map(part => part.functionResponse), [
+    { name: 'Read', response: { output: '' } },
+    { name: 'Read', response: { output: 'Second screenshot' } },
+  ]);
+  assert.equal(collectAnthropicMessage(response.text).stop_reason, 'end_turn');
+});
+
 test('teardown', async () => {
   stub.server.close();
   if (proxySrv) await new Promise(ok => proxySrv.close(ok));
