@@ -176,7 +176,7 @@ function usageQuery() {
 // ---- 数据读取 -------------------------------------------------------------
 // 状态行只在「需要人注意」时出现:读取中、按新筛选重读、失败/超时、仅内存窗口。正常情况下
 // 请求数已在卡片、同步时间已在顶栏,不再重复一遍(空文本即隐藏)。
-function usageWriteStatus(text, tone = '') {
+function usageWriteStatus(text, tone = '', warningCount = 0) {
   const el = $('usage-status');
   if (!el) return;
   el.textContent = text;
@@ -184,6 +184,15 @@ function usageWriteStatus(text, tone = '') {
   if (el.dataset) el.dataset.tone = tone;
   // 样式表用 #usage-status.stale 标失败态;颜色只走 CSS,不在 JS 里写死。
   el.classList.toggle('stale', tone === 'err');
+  const disclosure = $('usage-status-disclosure'), summary = $('usage-status-summary');
+  if (disclosure && summary) {
+    const expandable = warningCount > 0, wasExpandable = disclosure.dataset.expandable === 'true';
+    disclosure.hidden = !text;
+    disclosure.dataset.expandable = String(expandable);
+    summary.textContent = expandable ? `部分数据未同步 · ${warningCount} 项` : '';
+    if (!expandable) disclosure.open = true;
+    else if (!wasExpandable) disclosure.open = false;
+  }
 }
 function usageSetLastSync(text, ms, timing) {
   const el = $('usage-last-sync');
@@ -298,7 +307,7 @@ async function loadUsage({ automatic = false, timingRefresh = 'auto' } = {}) {
       : body.scope?.provider_timing?.connections?.some(c => c.syncing)
         ? '后台计时正在更新，当前显示已同步记录。'
       : body.scope && body.scope.source === 'memory'
-        ? '只读到内存窗口(还没有落盘日志),数字不是完整历史。' : '', warnings.length || noProvider ? 'warn' : 'ok');
+        ? '只读到内存窗口(还没有落盘日志),数字不是完整历史。' : '', warnings.length || noProvider ? 'warn' : 'ok', warnings.length);
     usageSetLastSync(`本地读取 ${fmtWhen(usageState.lastSync)}`, usageState.lastSync, body.scope?.provider_timing);
     if (usageState.visible && body.scope?.provider_timing?.connections?.some(c => c.syncing)) {
       usageState.timingTimer = setTimeout(() => {

@@ -126,7 +126,7 @@ function harness(options = {}) {
   const ids = ['usage-reqs', 'usage-request-hint', 'usage-tokens', 'usage-token-split', 'usage-cache',
     'usage-cache-hint', 'usage-success', 'usage-ok-rate', 'usage-speed', 'usage-ttfb',
     'usage-tpm', 'usage-decode-speed', 'usage-first-event', 'usage-ttft', 'usage-ttft-label', 'usage-timing',
-    'usage-status', 'usage-last-sync', 'usage-count', 'usage-range-label', 'usage-page-label',
+    'usage-status', 'usage-status-disclosure', 'usage-status-summary', 'usage-last-sync', 'usage-count', 'usage-range-label', 'usage-page-label',
     'usage-calendar-summary', 'usage-data-frame', 'usage-chart-holder', 'usage-heatmap',
     'usage-chart-empty', 'usage-chart-tooltip', 'usage-detail-panel', 'usage-sync',
     'usage-app', 'usage-provider', 'usage-model', 'usage-interval', 'usage-range-select',
@@ -1084,6 +1084,28 @@ test('local read time and backend freshness stay separate and expose empty key c
   assert.ok(clock.getAttribute('title').includes('Empty: ' + h.run(`fmtFullTime(${Date.parse(old)})`)));
   assert.match(clock.getAttribute('title'), /已缓存 0 条; failed/);
   assert.match(h.get('usage-status').textContent, /failed/);
+});
+
+test('sync warnings collapse without losing details or the expanded state on refresh', async () => {
+  const fixture = usageFixture();
+  fixture.scope.local_usage = { warnings: ['Local usage unavailable'] };
+  fixture.scope.provider_timing = { warnings: ['Provider unavailable', '<unsafe>'], connections: [] };
+  const h = harness({ response: fixture });
+  await h.run('loadUsage()');
+  const disclosure = h.get('usage-status-disclosure');
+  assert.equal(disclosure.hidden, false);
+  assert.equal(disclosure.open, false);
+  assert.equal(h.get('usage-status-summary').textContent, '部分数据未同步 · 3 项');
+  assert.equal(h.get('usage-status').textContent, '部分数据未同步：Local usage unavailable；Provider unavailable；<unsafe>');
+  disclosure.open = true;
+  await h.run('loadUsage({ automatic: true })');
+  assert.equal(disclosure.open, true, 'refresh preserves the details the user opened');
+  fixture.scope.local_usage.warnings = [];
+  fixture.scope.provider_timing.warnings = [];
+  h.setResponse(fixture);
+  await h.run('loadUsage({ automatic: true })');
+  assert.equal(disclosure.hidden, true);
+  assert.equal(h.get('usage-status').textContent, '');
 });
 
 test('leaving the usage page cancels scheduled backend timing followups', async () => {

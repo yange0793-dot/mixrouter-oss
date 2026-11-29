@@ -215,7 +215,10 @@
             <label class="usage-filter" for="usage-status-code"><span class="sr-only">HTTP 状态码</span>
               <select id="usage-status-code" onchange="setUsageFilter('statusCode', this.value)"><option value="">全部状态码</option></select></label>
           </div>
-          <p class="usage-note" id="usage-status" role="status">尚未读取用量。</p>
+          <details class="usage-status-disclosure" id="usage-status-disclosure" data-expandable="false" open>
+            <summary><span id="usage-status-summary" role="status"></span></summary>
+            <p class="usage-note" id="usage-status" role="status">尚未读取用量。</p>
+          </details>
         </section>
         <div id="usage-data-frame">
           <div class="usage-grid">
