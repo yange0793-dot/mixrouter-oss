@@ -107,7 +107,7 @@ const REQUIRED_ENTRIES = [
   'public/js/overview.js', 'public/styles/overview.css',
   'lib/clients/manager.js', 'lib/clients/codex-runtime.js', 'lib/providers/public.js',
   'lib/http/clients-api.js', 'lib/http/providers-api.js', 'lib/http/routing-api.js', 'lib/http/status-api.js',
-  'lib/image-slim.js', 'lib/http/image-slim-api.js', 'docs/licenses/image-slim-MIT.txt',
+  'lib/image-slim.js', 'lib/image-compression.js', 'lib/image-compress.py', 'lib/http/image-slim-api.js', 'docs/licenses/image-slim-MIT.txt',
   'public/js/providers.js', 'public/js/models.js', 'public/js/compact.js',
   'public/js/sessions.js', 'public/js/settings.js',
   'public/js/logs.js', 'public/js/bootstrap.js',

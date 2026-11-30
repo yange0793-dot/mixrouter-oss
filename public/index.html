@@ -499,12 +499,13 @@
       <section id="view-settings" style="display:none" aria-labelledby="settings-title">
         <div class="head"><div><h1 id="settings-title">设置与备份</h1></div><div class="actions"><button onclick="loadBackups()">重新清点备份</button><button onclick="loadHealth()">重新读取健康</button></div></div>
         <section class="image-slim-section" aria-labelledby="settings-image-slim-title">
-          <div class="cfg-panel-head"><h2 id="settings-image-slim-title">历史图片精简</h2></div>
+          <div class="cfg-panel-head"><h2 id="settings-image-slim-title">请求图片优化</h2></div>
           <form id="image-slim-form" novalidate onsubmit="event.preventDefault();saveImageSlim()" oninput="markImageSlimDirty()">
-            <fieldset id="image-slim-fields" aria-label="历史图片精简配置" disabled>
+            <fieldset id="image-slim-fields" aria-label="请求图片优化配置" disabled>
               <div class="image-slim-switches">
-                <label for="image-slim-enabled"><input type="checkbox" id="image-slim-enabled">启用精简</label>
+                <label for="image-slim-enabled"><input type="checkbox" id="image-slim-enabled">精简历史图片</label>
                 <label for="image-slim-attachments"><input type="checkbox" id="image-slim-attachments">精简用户附件</label>
+                <label for="image-slim-compress" title="发给上游前压缩保留的内嵌图片；保持分辨率，不改本地原图。"><input type="checkbox" id="image-slim-compress">同分辨率压缩图片</label>
               </div>
               <div class="image-slim-inputs">
                 <label class="field" for="image-slim-keep-turns">保留已完成轮数<input type="number" id="image-slim-keep-turns" min="0" max="1000" step="1" required></label>
@@ -522,8 +523,9 @@
             <h3>当前进程累计</h3>
             <dl>
               <div><dt>已精简请求</dt><dd id="image-slim-requests">—</dd></div>
-              <div><dt>已精简图片</dt><dd id="image-slim-images">—</dd></div>
-              <div><dt>已节省字节</dt><dd id="image-slim-bytes">—</dd></div>
+              <div><dt>已移除历史图</dt><dd id="image-slim-images">—</dd></div>
+              <div><dt>已压缩图片</dt><dd id="image-slim-compressed">—</dd></div>
+              <div><dt>总计节省</dt><dd id="image-slim-bytes">—</dd></div>
             </dl>
           </div>
         </section>

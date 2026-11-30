@@ -6,15 +6,18 @@ const http = require('node:http');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { execFile } = require('node:child_process');
+const { execFile, spawnSync } = require('node:child_process');
 const { promisify } = require('node:util');
 const { createMockUpstream } = require('./mock-upstream');
 
 const ROOT = path.resolve(__dirname, '..');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'mixr-image-slim-'));
 const FILE = path.join(TMP, 'image-slim.json');
-const DEFAULTS = { enabled: false, keep_last: 0, keep_last_turns: 1, min_bytes: 8192, attachments: true };
-const ZERO = { requests: 0, images_removed: 0, bytes_saved: 0 };
+const DEFAULTS = { enabled: false, compress: false, keep_last: 0, keep_last_turns: 1, min_bytes: 8192, attachments: true };
+const ZERO = { requests: 0, images_removed: 0, bytes_saved: 0,
+  compressed_requests: 0, images_recompressed: 0, recompressed_bytes_saved: 0 };
+const PYTHON = process.env.MIXR_IMAGE_PYTHON || 'python3';
+const PILLOW = spawnSync(PYTHON, ['-I', '-c', 'from PIL import Image']).status === 0;
 Object.assign(process.env, {
   MIXR_DATA_DIR: TMP, MIXR_CLAUDE_SETTINGS: path.join(TMP, 'settings.json'),
   MIXR_CODEX_CONFIG: path.join(TMP, 'config.toml'), MIXR_RESPONSE_ARCHIVE: 'off',
@@ -195,6 +198,48 @@ after(async () => {
 test('GET image-slim returns disabled defaults and zero stats without creating configuration', async () => {
   assert.deepEqual(await imageSlim(), { settings: DEFAULTS, stats: ZERO });
   assert.equal(fs.existsSync(FILE), false);
+});
+
+test('history is removed first, then actual retained images are compressed before forwarding and a retry counts once', {
+  skip: !PILLOW && 'Pillow not installed',
+}, async () => {
+  const route = ROUTES[3];
+  const raw = spawnSync(PYTHON, ['-I', '-c',
+    'from PIL import Image; import sys; Image.new("RGB",(800,600),"steelblue").save(sys.stdout.buffer, "PNG", compress_level=0)'],
+  { maxBuffer: 2 * 1024 ** 2 });
+  assert.equal(raw.status, 0);
+  assert.ok(raw.stdout.length > 1024 ** 2);
+  const image = { type: 'input_image', image_url: `data:image/png;base64,${raw.stdout.toString('base64')}`, detail: 'high' };
+  const before = await imageSlim({ ...DEFAULTS, enabled: true, keep_last_turns: 0, compress: true });
+  mock.setSseWrappedError(503, 'transient', 1);
+  const result = await request(proxy, 'POST', route.endpoint, {
+    model: route.model, stream: false, input: [
+      { role: 'user', content: [image] },
+      { role: 'user', content: [{ type: 'input_text', text: 'keep-me' }, image] },
+    ],
+  });
+  assert.equal(result.status, 200, result.text);
+  assert.equal(mock.requests.length, 2);
+  assert.ok(rawBodies[0].equals(rawBodies[1]));
+  const [old, current] = mock.requests.at(-1).body.input;
+  assert.match(old.content[0].text, /Historical image omitted/);
+  assert.equal(current.content[0].text, 'keep-me');
+  assert.equal(current.content[1].detail, 'high');
+  const [mime, jpeg] = current.content[1].image_url.split(',');
+  assert.equal(mime, 'data:image/jpeg;base64');
+  assert.ok(Buffer.byteLength(jpeg, 'base64') < 1024 ** 2);
+  const dimensions = spawnSync(PYTHON, ['-I', '-c',
+    'from PIL import Image; import io,sys; print(Image.open(io.BytesIO(sys.stdin.buffer.read())).size)'],
+  { input: Buffer.from(jpeg, 'base64'), encoding: 'utf8' });
+  assert.equal(dimensions.stdout.trim(), '(800, 600)');
+  const after = await imageSlim({ compress: false });
+  assert.equal(after.stats.images_removed - before.stats.images_removed, 1);
+  assert.equal(after.stats.images_recompressed - before.stats.images_recompressed, 1);
+  assert.equal(after.stats.compressed_requests - before.stats.compressed_requests, 1);
+  const log = await lastLog(route.model);
+  assert.equal(log.images_removed, 1);
+  assert.equal(log.images_recompressed, 1);
+  assert.equal(log.recompressed_bytes_saved, after.stats.recompressed_bytes_saved - before.stats.recompressed_bytes_saved);
 });
 
 for (const route of [...ROUTES,

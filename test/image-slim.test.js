@@ -41,7 +41,7 @@ function toolPair(protocol, id, content, name = protocol === 'anthropic' ? 'Read
 
 test('exports the agreed frozen defaults', () => {
   assert.deepEqual(DEFAULT_SETTINGS, {
-    enabled: false, keep_last: 0, keep_last_turns: 1, min_bytes: 8192, attachments: true,
+    enabled: false, compress: false, keep_last: 0, keep_last_turns: 1, min_bytes: 8192, attachments: true,
   });
   assert.equal(Object.isFrozen(DEFAULT_SETTINGS), true);
 });

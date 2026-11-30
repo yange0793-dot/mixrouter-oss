@@ -9,9 +9,9 @@ const root = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
 const source = fs.readFileSync(path.join(root, 'public/js/settings.js'), 'utf8');
 const appSource = fs.readFileSync(path.join(root, 'public/js/app.js'), 'utf8');
-const defaults = { enabled: false, keep_last: 0, keep_last_turns: 1, min_bytes: 8192, attachments: true };
+const defaults = { enabled: false, compress: false, keep_last: 0, keep_last_turns: 1, min_bytes: 8192, attachments: true };
 const ids = {
-  enabled: 'image-slim-enabled', keep_last: 'image-slim-keep-last',
+  enabled: 'image-slim-enabled', compress: 'image-slim-compress', keep_last: 'image-slim-keep-last',
   keep_last_turns: 'image-slim-keep-turns', min_bytes: 'image-slim-min-bytes', attachments: 'image-slim-attachments',
 };
 
@@ -76,6 +76,22 @@ async function loaded() {
   await h.run('loadImageSlim()');
   return h;
 }
+
+test('压缩独立保存，移除与压缩计数分列、节省字节合计', async () => {
+  const h = await loaded();
+  h.server.stats.images_removed = 1;
+  h.server.stats.bytes_saved = 1000;
+  h.server.stats.images_recompressed = 2;
+  h.server.stats.recompressed_bytes_saved = 3000;
+  h.edit('compress', true);
+  await h.run('saveImageSlim()');
+  assert.deepEqual(JSON.parse(h.calls.at(-1).options.body), { compress: true });
+  assert.equal(h.server.settings.enabled, false);
+  assert.equal(h.get(ids.compress).checked, true);
+  assert.equal(h.get('image-slim-images').textContent, '1');
+  assert.equal(h.get('image-slim-compressed').textContent, '2');
+  assert.equal(h.get('image-slim-bytes').title, '4,000 字节');
+});
 
 test('进入设置页读取真实设置；产品默认关闭，未读取时禁止编辑', async () => {
   const h = harness();

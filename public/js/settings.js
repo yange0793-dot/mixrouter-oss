@@ -25,7 +25,7 @@ function settingsBusy(areaId, fn, busy) {
   if (button) button.disabled = busy;
 }
 const imageSlimFields = {
-  enabled: 'image-slim-enabled', keep_last_turns: 'image-slim-keep-turns',
+  enabled: 'image-slim-enabled', compress: 'image-slim-compress', keep_last_turns: 'image-slim-keep-turns',
   keep_last: 'image-slim-keep-last', min_bytes: 'image-slim-min-bytes', attachments: 'image-slim-attachments',
 };
 let imageSlimSettings = null, imageSlimDirty = false, imageSlimBusy = false, imageSlimReadAt = null;
@@ -59,14 +59,16 @@ function renderImageSlim(res, keepDraft = false) {
   }
   $('image-slim-requests').textContent = fmtCount(res.stats.requests);
   $('image-slim-images').textContent = fmtCount(res.stats.images_removed);
-  $('image-slim-bytes').textContent = fmtBytes(res.stats.bytes_saved);
-  $('image-slim-bytes').title = `${fmtCount(res.stats.bytes_saved)} 字节`;
+  $('image-slim-compressed').textContent = fmtCount(res.stats.images_recompressed || 0);
+  const saved = res.stats.bytes_saved + (res.stats.recompressed_bytes_saved || 0);
+  $('image-slim-bytes').textContent = fmtBytes(saved);
+  $('image-slim-bytes').title = `${fmtCount(saved)} 字节`;
   $('image-slim-stats').classList.remove('is-stale');
   imageSlimReadAt = new Date();
 }
 async function loadImageSlim(discardDraft = false) {
   if (imageSlimBusy) return;
-  if (discardDraft && imageSlimDirty && !await askConfirm('重新读取图片精简设置', '丢弃未保存的修改，读取当前设置？', '重新读取')) return;
+  if (discardDraft && imageSlimDirty && !await askConfirm('重新读取请求图片设置', '丢弃未保存的修改，读取当前设置？', '重新读取')) return;
   const keepDraft = imageSlimDirty && !discardDraft, box = $('image-slim-status');
   imageSlimBusy = true; updateImageSlimControls();
   settingsStatus(box, '正在读取…');
