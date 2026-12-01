@@ -295,6 +295,7 @@
     profiles: '<path d="M5 2.8h8v12.4L9 12.3l-4 2.9z"/><path d="M7.2 6h3.6"/>',
     claude: '<rect x="2.5" y="3" width="13" height="5" rx="1.5"/><rect x="2.5" y="10" width="13" height="5" rx="1.5"/><path d="M5.5 5.5h.01M5.5 12.5h.01"/>',
     codex: '<path d="M3 5.5 9 3l6 2.5v7L9 15l-6-2.5z"/><path d="M3 5.5 9 8l6-2.5M9 8v7"/>',
+    pi: '<path d="M3 5.5h12"/><path d="M7 5.5v9"/><path d="M11.5 5.5v7.25c0 1.2.6 1.75 1.75 1.75"/>',
     // 只给快速跳转里那条不分客户端的「渠道与 Key」用;顶栏的渠道页按客户端取 claude/codex。
     providers: '<circle cx="6.5" cy="11.5" r="3"/><path d="m8.6 9.4 5.9-5.9M12.5 5.5l1.8 1.8M10.8 7.2l1.3 1.3"/>',
   };

@@ -28,7 +28,7 @@ function sessionBindingCell(s, bindingsSupported) {
   const action = s.session_binding_editable
     ? `<button class="small sess-bind" id="sess-bind-${esc(encodeURIComponent(s.key))}" type="button" aria-haspopup="dialog" aria-expanded="false" onclick="openSessionBinding(${handlerArg(s.key)})"${online ? '' : ' disabled'} aria-label="编辑 ${esc(s.short)} 的会话绑定">编辑绑定</button>`
     : '<span class="sess-binding-note">没有稳定会话身份，不能绑定。</span>';
-  return `<td class="c-binding"><span class="sess-binding-value" title="${esc(text)}">${esc(text)}</span>${unavailable ? '<span class="sess-binding-warning">保存的渠道或 Key 当前不可用</span>' : ''}${action}</td>`;
+  return `<td class="c-binding"><span class="sess-binding-value${binding ? '' : ' sess-binding-default'}" title="${esc(text)}">${esc(text)}</span>${unavailable ? '<span class="sess-binding-warning">保存的渠道或 Key 当前不可用</span>' : ''}${action}</td>`;
 }
 // 只有服务端记了实际请求才算实际落点。actual_source 缺省(旧快照)时以 actual 是否存在为准。
 function actualOf(s) {
@@ -154,18 +154,20 @@ function actualCell(s) {
   // 模型、状态、槽位、时间挤成同一段可换行文字(那会把行高撑到六七行)。
   const keyLabel = a.key_id ? sessionKeyText(sessionActualProvider(a), a.key_id) : '';
   const keySource = SESSION_KEY_SOURCES[a.key_source] || (a.key_id ? 'Key 来源未知' : '');
-  const actualKey = keyLabel ? `Key ${esc(keyLabel)}${keySource ? ` · ${keySource}` : ''}` : '';
+  // Key 与它的来源拆成两个换行单元(文字仍是「Key … · 来源」),窄列里少折一行。
+  const actualKey = keyLabel ? [`Key ${esc(keyLabel)}`, keySource] : [];
   const meta = [
     a.slot ? `槽位 ${esc(a.slot)}` : '',
     a.sticky ? '粘性' : '',
-    actualKey,
+    ...actualKey,
     a.ts ? esc(fmtWhen(a.ts)) : '',
   ].filter(Boolean);
   const status = a.status >= 400 ? reqStatusHtml(a) : a.status ? `<span class="req-st-code" title="上游响应头状态；是否完整结束见日志">HTTP ${esc(a.status)}</span>` : '';
+  // 第三行每一项是一个换行单元(分隔符跟在前一项后面):列宽不够时整项换到下一行,不会从项中间断开。
   return `<span class="actual-cell${diff ? ' diff' : ''}">
     <span class="sum"><span class="ac-name" title="${esc(name)}">${esc(name)}</span>${status}</span>
     <span class="sub" title="${esc(a.model || '')}">${esc(a.model || '—')}</span>
-    ${meta.length ? `<span class="meta">${meta.join(' · ')}</span>` : ''}
+    ${meta.length ? `<span class="meta">${meta.map((item, i) => `<span class="meta-item">${item}${i < meta.length - 1 ? ' ·' : ''}</span>`).join(' ')}</span>` : ''}
     ${diff ? `<span class="sub why" title="${esc(expected)}">与当前槽位目标不同</span>` : ''}</span>`;
 }
 function sessionBindingDirty() {

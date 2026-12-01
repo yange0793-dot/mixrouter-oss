@@ -144,10 +144,11 @@ function backupDirCard(d, keep) {
   // 空池同理:上一行已经写了"共 0 份…",不再补一句同义的空话。错误码给人话,原值放 mono。
   const reason = { ENOENT: '目录不存在', EACCES: '没有读取权限', EPERM: '没有读取权限', ENOTDIR: '路径不是目录' }[d.error?.code];
   const code = d.error?.code ? `<span class="mono">${esc(d.error.code)}</span>` : '';
+  // 版式(config.css):池名 + 状态胶囊、份数靠右同一行;路径在下一行;要删的文件单独一行;然后是表。
   return `<div class="bk-dir ${d.ok ? '' : 'is-failed'}">
     <div class="bk-head"><b>${esc(d.label || d.id)}</b><span class="badge ${d.ok ? 'on' : 'off'}">${d.ok ? '已清点' : '读取失败'}</span>
-      <span class="mono">${esc(d.dir || '')}</span></div>
-    ${d.ok ? `<p class="hint">共 ${fmtCount(d.total ?? list.length)} 份${d.legacy ? `，其中 ${fmtCount(d.legacy)} 份旧格式` : ''} · 保留上限 ${keep == null ? '—' : `${fmtCount(keep)} 份`}</p>
+      <span class="mono bk-path">${esc(d.dir || '')}</span></div>
+    ${d.ok ? `<p class="hint bk-count">共 ${fmtCount(d.total ?? list.length)} 份${d.legacy ? `，其中 ${fmtCount(d.legacy)} 份旧格式` : ''} · 保留上限 ${keep == null ? '—' : `${fmtCount(keep)} 份`}</p>
       ${nextDelete.length ? `<p class="hint bk-next has-next">下一次备份会删：${nextDelete.map(esc).join('、')}</p>` : ''}`
       : `<p class="hint">这个目录没查成：${reason ? `${reason}（${code}）` : code || '未知原因'}。没查成不等于零份备份。</p>`}
     ${unparsable.length ? `<p class="hint">名字像备份但解析不出时间的有 ${fmtCount(unparsable.length)} 个：${unparsable.map(u => `<span class="mono" title="${esc(u.reason || '')}">${esc(u.name)}</span>`).join('、')}。它们照样占保留池名额。</p>` : ''}
