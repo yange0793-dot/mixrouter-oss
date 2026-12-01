@@ -112,6 +112,9 @@ test('setup:起 stub 上游与代理', async () => {
     }, {
       id: 'bridge', name: 'Gemini bridge', base_url: `http://127.0.0.1:${stubPort}/prefix/v1beta`,
       api_key: 'sk-gemini-bridge', enabled: true, models: ['gemini-bridge'], wire_api: 'gemini',
+    }, {
+      id: 'wududu', name: 'wududu', base_url: `http://127.0.0.1:${stubPort}/wududu-prefix/v1beta`,
+      api_key: 'sk-wududu', enabled: true, models: ['wududu-test'], wire_api: 'gemini',
     }],
     codex: [{
       id: 'codex-gemini', name: 'Codex Gemini', base_url: `http://127.0.0.1:${stubPort}/codex-prefix/v1beta`,
@@ -349,6 +352,35 @@ test('Claude Messages crosses Gemini streaming bridge with resumable tool calls 
     } });
     assert.equal(JSON.parse(whole.text).stop_reason, 'tool_use');
   } finally { stub.response = null; }
+});
+
+test('wududu Gemini replaces only recognized system identity lines', async () => {
+  const identities = [
+    'You are Claude Code, Anthropic command line.',
+    'You are a Claude agent running in a harness.',
+    'You are an AI agent powered by DeepSeek Harness.',
+  ];
+  for (const identity of identities) {
+    stub.hits.length = 0;
+    const response = await rawRequest('POST', '/v1/messages', { body: {
+      model: 'wududu-test', stream: false,
+      system: [{ type: 'text', text: `${identity}\nKeep this instruction.` }],
+      messages: [{ role: 'user', content: 'hi' }],
+    } });
+    assert.equal(response.status, 200, response.text);
+    assert.equal(stub.hits[0].body.systemInstruction.parts[0].text,
+      'You are an interactive CLI coding agent.\nKeep this instruction.');
+  }
+
+  stub.hits.length = 0;
+  const unchanged = await rawRequest('POST', '/v1/messages', { body: {
+    model: 'gemini-bridge', stream: false,
+    system: 'You are Claude Code, Anthropic command line.',
+    messages: [{ role: 'user', content: 'hi' }],
+  } });
+  assert.equal(unchanged.status, 200, unchanged.text);
+  assert.equal(stub.hits[0].body.systemInstruction.parts[0].text,
+    'You are Claude Code, Anthropic command line.');
 });
 
 test('Claude image tool results remain visible in Gemini content alongside parallel tool responses', async () => {
