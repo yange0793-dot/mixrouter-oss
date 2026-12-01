@@ -1,39 +1,101 @@
 /* Observe pages: sessions and diagnostics.
-   Owned by the observe pages. Tokens only; every rule is scoped to #view-sessions,
-   #view-diagnostics so nothing leaks into other pages.
-   Wide tables scroll inside their own .table-wrap; mobile records retain their card layout.
-   Number/time columns are right-aligned and tabular; long text keeps its full title. */
+   Owned by the observe pages. Tokens only; every rule is scoped to #view-sessions /
+   #view-diagnostics (and the session-binding dialog) so nothing leaks into other pages.
+   Page rhythm: description row → toolbar → metrics → one dim note line → table.
+   Sections further down are separated by 24px plus a --border-soft divider; a section head is
+   h2 15px/600 with its dim note on the same line and actions on the right.
+   Wide tables scroll inside their own .table-wrap; at ≤560px both tables become card rows.
+   Where a rule overrides base.css, the comment names the base rule it replaces. */
+
+/* ---------------------------------------------------------------- 共用 */
+#view-sessions, #view-diagnostics { --radius-lg: 8px; --radius-xl: 8px; min-width: 0; }
+/* base .head：间距 18px、说明单行省略。这里 16px、说明可换行，右侧控件与说明垂直居中。 */
+#view-sessions .head, #view-diagnostics .head { align-items: center; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 16px; }
+#view-sessions .head .sub, #view-diagnostics .head .sub { white-space: normal; overflow-wrap: anywhere; }
+
+/* 指标带（base .chip 是卡片）：等宽分栏，竖向细线分隔，数字 20px 等宽。 */
+#view-sessions .chips, #view-diagnostics .chips {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px 0;
+  margin: 0 0 16px; padding: 0; border: 0;
+}
+#view-sessions .chips { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#view-sessions .chip, #view-diagnostics .chip {
+  min-width: 0; margin: 0; padding: 0 16px;
+  background: transparent; border: 0; border-left: 1px solid var(--border-soft); border-radius: 0; box-shadow: none;
+  font-size: 12.5px; line-height: 1.4; color: var(--dim); overflow-wrap: anywhere;
+}
+#view-sessions .chip:first-child, #view-diagnostics .chip:first-child { padding-left: 0; border-left: 0; }
+#view-sessions .chip b, #view-diagnostics .chip b {
+  display: block; margin-top: 4px; color: var(--text);
+  font: 600 20px/1.25 var(--sans); font-variant-numeric: tabular-nums;
+}
+
+/* 宽表（base .table-wrap 是圆角卡片）：只留上下细线，表头一条浅底；只在自己的容器里横滚。 */
+#view-sessions .table-wrap, #view-diagnostics .table-wrap {
+  overflow-x: auto; overscroll-behavior-x: contain; margin-bottom: 0;
+  background: transparent; border: 0; border-block: 1px solid var(--border); border-radius: 0; box-shadow: none;
+  scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent;
+}
+#view-sessions .table-wrap::-webkit-scrollbar, #view-diagnostics .table-wrap::-webkit-scrollbar { height: 10px; }
+#view-sessions .table-wrap::-webkit-scrollbar-thumb, #view-diagnostics .table-wrap::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: var(--radius-sm); }
+#view-sessions .table-wrap::-webkit-scrollbar-track, #view-diagnostics .table-wrap::-webkit-scrollbar-track { background: transparent; }
+#view-sessions .table-wrap:focus-visible, #view-diagnostics .table-wrap:focus-visible { outline-offset: 2px; }
+/* base .empty 是虚线框：这里与表格同样只留上下细线。 */
+#view-sessions .empty, #view-diagnostics .empty {
+  padding: 24px 0; background: transparent; border: 0; border-block: 1px solid var(--border); border-radius: 0; box-shadow: none;
+}
+/* 「表格可横向滚动 →」默认不显示，只在表格真的会横滚的宽度出现（见响应式段）。 */
+#view-sessions .table-scroll-hint, #view-diagnostics .table-scroll-hint {
+  display: none; margin: 0; font-size: 12px; line-height: 1.5; color: var(--dim); white-space: nowrap;
+}
+/* 表头 12px/600 dim，第二行说明 11.5px；正文 13px，第二行 12px dim；数字右对齐等宽。
+   base 的 td 有 300px 上限与 anywhere 断行，首列不换行且转 dim，这里都按列重新定。 */
+#view-sessions .sess-table th, #view-diagnostics .log-table th {
+  padding: 8px 12px; font-size: 12px; font-weight: 600; line-height: 1.4; color: var(--dim);
+  background: var(--panel); border-bottom: 1px solid var(--border); vertical-align: bottom; white-space: nowrap;
+}
+#view-sessions .sess-table th .th-note, #view-diagnostics .log-table th .th-note {
+  display: block; font-weight: 400; font-size: 11.5px; line-height: 1.35; color: var(--dim);
+}
+#view-sessions .sess-table td, #view-diagnostics .log-table td {
+  padding: 12px; vertical-align: top; font-size: 13px; line-height: 1.5;
+  max-width: none; overflow-wrap: normal; white-space: normal;
+}
+#view-sessions .sess-table th.num, #view-diagnostics .log-table th.num,
+#view-diagnostics .log-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+#view-sessions .sess-table tbody tr:hover, #view-diagnostics .log-table tbody tr:hover { background: var(--nav-hover); }
+
+/* 会话短 id：等宽小标签（不是状态胶囊）。诊断表里它是按钮，点了跳到会话页。 */
+#view-sessions .sess-tag, #view-diagnostics .sess-tag {
+  display: inline-flex; align-items: center; height: 20px; max-width: 100%; padding: 0 5px;
+  border: 1px solid var(--border-soft); border-radius: var(--radius-xs); background: var(--surface-2);
+  font: 500 12px/1 var(--mono); color: var(--text); white-space: nowrap; overflow: hidden;
+}
+#view-diagnostics button.sess-tag { height: 22px; min-height: 22px; cursor: pointer; }
+#view-diagnostics button.sess-tag:hover:not(:disabled) { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent-text); }
+
+/* 协议组是身份，不是状态：dim 小字，不用胶囊（base .badge.on / .info 会染成绿色 / 琥珀色）。 */
+#view-sessions .c-app .badge, #view-diagnostics .c-prov .badge {
+  display: inline; min-height: 0; padding: 0; gap: 0;
+  background: none; border: 0; border-radius: 0;
+  color: var(--dim); font-size: 12.5px; font-weight: 400; line-height: inherit; white-space: nowrap;
+}
+#view-sessions .c-app .badge::before, #view-diagnostics .c-prov .badge::before { content: none; }
+
+/* 请求状态（会话「最近实际请求」与诊断状态列共用）：成功 / 失败是胶囊徽章，状态码是 dim 等宽小字。 */
+#view-sessions .req-st, #view-diagnostics .req-st {
+  display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; max-width: 100%; vertical-align: middle;
+}
+#view-sessions .req-st-code, #view-diagnostics .req-st-code { font: 12px/1.5 var(--mono); color: var(--dim); font-variant-numeric: tabular-nums; }
 
 /* ---------------------------------------------------------------- 会话页 */
-#view-sessions, #view-diagnostics {
-  --radius-lg: 8px;
-  --radius-xl: 8px;
-  --radius-pill: 4px;
-  min-width: 0;
-}
-#view-sessions, #view-sessions *, #view-diagnostics, #view-diagnostics * { letter-spacing: 0; }
-#view-sessions button, #view-sessions button:hover,
-#view-diagnostics button, #view-diagnostics button:hover { box-shadow: none; }
-#view-sessions .head, #view-diagnostics .head { flex-wrap: wrap; gap: 8px 16px; }
-#view-sessions .head .sub, #view-diagnostics .head .sub { white-space: normal; overflow-wrap: anywhere; }
-#view-sessions .table-wrap, #view-diagnostics .table-wrap {
-  overflow-x: auto; overscroll-behavior-x: contain;
-  background: transparent; border: 0; border-block: 1px solid var(--border); border-radius: 0; box-shadow: none;
-}
-#view-sessions .table-wrap:focus-visible, #view-diagnostics .table-wrap:focus-visible { outline-offset: 2px; }
-#view-sessions .empty, #view-diagnostics .empty {
-  background: transparent; border: 0; border-block: 1px solid var(--border); border-radius: 0; box-shadow: none;
-}
-
-/* 搜索是一条工具行，不加框：标签文字只留给读屏，放大镜画在输入框里。 */
+/* 工具条（base .sessbar / .logbar 是上方带标签的表单行）：搜索框 + 清除，一行，控件 34px。
+   标签文字只留给读屏，放大镜画在输入框里。 */
 #view-sessions .sessbar {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 16px;
-  padding: 0 0 16px; background: transparent; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; box-shadow: none;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+  margin: 0 0 16px; padding: 0; background: transparent; border: 0; border-radius: 0; box-shadow: none;
 }
-#view-sessions .sessbar .sess-search-field {
-  display: block; position: relative; flex: 0 1 420px; max-width: 420px; min-width: 0;
-  font-size: 0; line-height: 0; gap: 0;
-}
+#view-sessions .sessbar .sess-search-field { position: relative; display: block; flex: 0 1 420px; min-width: 200px; max-width: 420px; margin: 0; }
 #view-sessions .sessbar .sess-search-field::before {
   content: ""; position: absolute; left: 10px; top: 50%; width: 16px; height: 16px; margin-top: -8px;
   background-color: var(--faint); pointer-events: none;
@@ -42,92 +104,35 @@
 }
 #view-sessions .sessbar .sess-search-field:focus-within::before { background-color: var(--dim); }
 #view-sessions .sessbar input[type=search] {
-  width: 100%; height: var(--control-h); min-height: var(--control-h);
-  padding: 6px 10px 6px 34px; font-size: 14px; line-height: 1.4;
+  width: 100%; height: var(--control-h); min-height: var(--control-h); padding: 6px 10px 6px 34px; font-size: 13.5px;
 }
-#view-sessions .sessbar button { margin-left: 0; flex: 0 0 auto; }
+#view-sessions .sessbar button { flex: 0 0 auto; height: var(--control-h); min-height: var(--control-h); margin: 0; padding: 0 12px; }
+#view-sessions .sessbar button:active:not(:disabled) { background: var(--surface-3); }
 
-/* 统计使用连续指标带,留白与细线区分字段。 */
-#view-sessions .chips, #view-diagnostics .chips {
-  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px 0;
-  margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--border);
+/* 补充说明一行 dim 小字：日志跳转的匹配结果（有时排最前）、接入方式说明、横滚提示（靠右）。 */
+#view-sessions .sess-notes { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; min-width: 0; margin: 0 0 12px; }
+#view-sessions .sess-notes .sess-intro {
+  min-width: 0; max-width: none; margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--dim); overflow-wrap: anywhere;
 }
-#view-sessions .chip, #view-diagnostics .chip {
-  min-width: 0; padding: 0 16px;
-  background: transparent; border: 0; border-right: 1px solid var(--border); border-radius: 0;
-  box-shadow: none;
-  font-size: 12.5px; line-height: 1.4; color: var(--dim);
-  overflow-wrap: anywhere;
-}
-#view-sessions .chip:first-child, #view-diagnostics .chip:first-child { padding-left: 0; }
-#view-sessions .chip:last-child, #view-diagnostics .chip:last-child { border-right: 0; }
-#view-sessions .chip b, #view-diagnostics .chip b {
-  display: block; margin-top: 6px; color: var(--text);
-  font: 650 22px/1.2 var(--sans); letter-spacing: 0; font-variant-numeric: tabular-nums;
-}
-#view-sessions .chips { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-
-#view-sessions .sess-intro {
-  font-size: 13px; line-height: 1.6; color: var(--dim); margin: -4px 0 12px; max-width: 92ch;
-}
+#view-sessions .sess-notes #sess-log-match { order: -1; color: var(--text); }
+#view-sessions .sess-notes .table-scroll-hint { margin-left: auto; }
 
 /* --- 会话表 --------------------------------------------------------------- */
-#view-sessions .sess-table-wrap { margin-bottom: 16px; }
-/* 固定身份与数值列,让对话名使用剩余宽度。1268px窗口的正文区可完整显示;
-   中屏只在表格容器里滚动,手机沿用卡片行。 */
-#view-sessions .sess-table { table-layout: fixed; min-width: 800px; width: 100%; }
-#view-sessions[data-bindings="true"] .sess-table { min-width: 1000px; }
-#view-sessions .sc-id { width: 88px; }
-#view-sessions .sc-app { width: 104px; }
+/* 短列定宽，「对话」吃剩余宽度（两行截断，全文在 title）。1268 窗口内不横滚；
+   更窄时只在表格容器里横滚，≤560px 改卡片行。 */
+#view-sessions .sess-table { table-layout: fixed; width: 100%; min-width: 824px; }
+#view-sessions[data-bindings="true"] .sess-table { min-width: 948px; }
+#view-sessions .sc-id { width: 92px; }
+#view-sessions .sc-app { width: 80px; }
 #view-sessions .sc-label { width: auto; }
-#view-sessions .sc-actual { width: 190px; }
-#view-sessions .sc-usage { width: 112px; }
-#view-sessions .sc-active { width: 96px; }
-#view-sessions .sc-binding { width: 200px; }
-#view-sessions .sc-ops { width: 120px; }
-#view-sessions .sess-table td.c-binding { color: var(--text); font-size: 12.5px; }
-#view-sessions .c-binding .sess-binding-value { display: block; overflow-wrap: anywhere; }
-#view-sessions .c-binding .sess-binding-value code { font: 11px/1.5 var(--mono); color: var(--dim); }
-#view-sessions .sess-binding-default { color: var(--dim); }
-#view-sessions .sess-binding-warning { display: block; margin-top: 3px; color: var(--warn-text); font-size: 11.5px; line-height: 1.45; }
-#view-sessions .sess-acts .sess-bind { border-color: transparent; background: transparent; color: var(--accent-text); }
-#view-sessions .sess-acts .sess-bind:hover:not(:disabled) { background: var(--surface-2); border-color: var(--border); }
-#sess-binding-mask .sess-binding-dialog { width: 560px; }
-#sess-binding-mask .sess-binding-dialog select { width: 100%; min-width: 0; min-height: var(--control-h); }
-#sess-binding-mask .sess-binding-dialog .sess-binding-scope { margin: 8px 0 14px; }
-#sess-binding-mask .sess-binding-dialog #sess-binding-status { min-height: 1.6em; margin: 14px 0 0; }
-#sess-binding-mask .sess-binding-dialog #sess-binding-status.is-warning { color: var(--warn-text); }
-#view-sessions .sess-table th {
-  padding: 9px 12px; font-size: 12px; font-weight: 600; color: var(--dim);
-  background: var(--panel); border-bottom: 1px solid var(--border); vertical-align: bottom;
-}
-#view-sessions .sess-table th .th-note {
-  display: block; font-style: normal; font-weight: 400; font-size: 11px; color: var(--dim); line-height: 1.35;
-}
-#view-sessions .sess-table th.num { text-align: right; }
-#view-sessions .sess-table th.th-ops { text-align: left; }
-#view-sessions .sess-table td {
-  padding: 12px; vertical-align: top; font-size: 13px; line-height: 1.5;
-  max-width: none; overflow-wrap: normal; white-space: normal;
-}
-#view-sessions .sess-table tbody tr:hover { background: var(--nav-hover); }
-
-/* 会话短 id：等宽小胶囊，正文色（压过 td:first-child 的 dim）。 */
-#view-sessions .sess-table td.c-sess { padding-left: 6px; padding-right: 6px; white-space: nowrap; color: var(--text); }
-#view-sessions .sess-tag, #view-diagnostics .sess-tag {
-  display: inline-flex; align-items: center; height: 20px; max-width: 100%; padding: 0 7px;
-  border: 1px solid var(--border-soft); border-radius: var(--radius-xs); background: var(--surface-2);
-  font: 500 12px/1 var(--mono); color: var(--text); white-space: nowrap; overflow: hidden;
-}
-#view-sessions .sess-kind { display: block; margin-top: 4px; font-size: 11.5px; line-height: 1.4; color: var(--dim); }
-
-/* 协议组是身份，不是状态：中性标签，不用绿色（绿色在全站表示「正常」）。 */
-#view-sessions .c-app .badge, #view-diagnostics .c-prov .badge {
-  display: inline-flex; align-items: center; height: 20px; padding: 0 7px;
-  background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-xs);
-  color: var(--tag-text); font-size: 12px; font-weight: 500; line-height: 1;
-}
-#view-sessions .c-app .badge::before, #view-diagnostics .c-prov .badge::before { content: none; display: none; }
+#view-sessions .sc-actual { width: 224px; }
+#view-sessions .sc-usage { width: 104px; }
+#view-sessions .sc-active { width: 88px; }
+#view-sessions .sc-binding { width: 124px; }
+#view-sessions .sc-ops { width: 96px; }
+#view-sessions .sess-table th.th-ops { text-align: right; }
+#view-sessions .sess-table td.c-sess { white-space: nowrap; color: var(--text); }
+#view-sessions .sess-kind { display: block; margin-top: 4px; font-size: 12px; line-height: 1.4; color: var(--dim); }
 #view-sessions .sess-table td.c-app { white-space: nowrap; }
 /* 对话名最多两行，超出省略；全文在 title。系统指令兜底文案用 dim 斜体，和真标题区分开。 */
 #view-sessions .c-label .lbl {
@@ -135,255 +140,262 @@
   max-width: 100%; overflow: hidden; white-space: normal; overflow-wrap: anywhere; color: var(--text);
 }
 #view-sessions .c-label .lbl.lbl-system { color: var(--dim); font-style: italic; }
-/* 最近实际请求：渠道 + 状态码 → 模型 → 槽位/粘性/时间；与当前槽位目标不同时整格转 warn，并多一枚提示胶囊。 */
-#view-sessions .actual-cell { display: flex; flex-direction: column; gap: 2px; min-width: 0; white-space: nowrap; }
-#view-sessions .actual-cell .sum { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; color: var(--text); font-size: 13px; }
-#view-sessions .actual-cell .ac-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-#view-sessions .actual-cell .sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; color: var(--dim); }
-#view-sessions .actual-cell .sum + .sub { font: 12px/1.5 var(--mono); }
-#view-sessions .actual-cell .meta { font-size: 11.5px; color: var(--dim); font-variant-numeric: tabular-nums; }
+/* 最近实际请求：渠道 + 状态 → 模型 → 槽位 / 粘性 / Key / 时间（每项整体换行，不再溢出到邻列）；
+   与当前槽位目标不同时整格转 warn，下方多一枚提示胶囊。 */
+#view-sessions .actual-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+#view-sessions .actual-cell > * { max-width: 100%; }
+#view-sessions .actual-cell .sum { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; color: var(--text); }
+#view-sessions .actual-cell .ac-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#view-sessions .actual-cell .sub {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 1.5; color: var(--dim);
+}
+#view-sessions .actual-cell .sum + .sub { font-family: var(--mono); }
+#view-sessions .actual-cell .meta { font-size: 12px; line-height: 1.5; color: var(--dim); font-variant-numeric: tabular-nums; }
+#view-sessions .actual-cell .meta-item { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
 #view-sessions .actual-cell.diff .sum, #view-sessions .actual-cell.diff .sum + .sub { color: var(--warn-text); }
 #view-sessions .actual-cell .why {
-  display: inline-flex; align-items: center; width: fit-content; max-width: 100%; min-height: 20px; margin-top: 4px; padding: 2px 7px;
+  display: inline-flex; align-items: center; min-height: 20px; margin-top: 4px; padding: 0 8px;
   border: 1px solid var(--warn-line); border-radius: var(--radius-pill); background: var(--warn-soft);
-  color: var(--warn-text); font: 500 11.5px/1.4 var(--sans); white-space: normal; overflow-wrap: anywhere;
+  color: var(--warn-text); font: 500 12px/1.5 var(--sans); white-space: normal; overflow-wrap: anywhere;
 }
-/* 请求状态（会话实际列与诊断状态列共用，写法同用量页）：人话徽章是主文案，状态码是 dim 等宽小字。 */
-#view-sessions .req-st, #view-diagnostics .req-st {
-  display: inline-flex; flex-wrap: wrap; align-items: center; flex: 0 1 auto; gap: 4px 6px; max-width: 100%; vertical-align: middle;
-}
-#view-sessions .req-st-code, #view-diagnostics .req-st-code { font: 12px/1 var(--mono); color: var(--dim); font-variant-numeric: tabular-nums; }
 #view-sessions .actual-cell .req-st { gap: 4px; }
-#view-diagnostics button.sess-tag { min-height: 26px; height: auto; cursor: pointer; }
-#view-diagnostics button.sess-tag:hover { color: var(--accent-text); text-decoration: underline; }
 
-
-/* 数字列：右对齐、不换行、等宽数字。 */
-#view-sessions .sess-table td.c-usage { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+/* 用量与活跃时间：数字右对齐、等宽。 */
+#view-sessions .sess-table td.c-usage { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 #view-sessions .c-usage b { display: block; font-weight: 600; color: var(--text); }
-#view-sessions .c-usage span { display: block; margin-top: 2px; font-size: 12px; color: var(--dim); }
-#view-sessions .sess-table td.c-active { white-space: nowrap; text-align: right; color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+#view-sessions .c-usage span { display: block; margin-top: 2px; font-size: 12px; line-height: 1.5; color: var(--dim); }
+#view-sessions .sess-table td.c-active { text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
 
-/* 操作列：日志和删除并列；都是安静按钮，悬停才亮。 */
-#view-sessions .sess-acts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-#view-sessions .sess-acts button.sess-log, #view-sessions .sess-acts button.danger { border-color: transparent; }
+/* 会话绑定：当前值一行（默认值 dim），下面是文字按钮「编辑绑定」，按钮文字与当前值左对齐。 */
+#view-sessions .sess-table td.c-binding { color: var(--text); }
+#view-sessions .c-binding .sess-binding-value { display: block; overflow-wrap: anywhere; }
+#view-sessions .c-binding .sess-binding-default { color: var(--dim); }
+#view-sessions .c-binding .sess-binding-value code { font: 12px/1.5 var(--mono); color: var(--dim); }
+#view-sessions .sess-binding-warning, #view-sessions .sess-binding-note { display: block; margin-top: 2px; font-size: 12px; line-height: 1.5; color: var(--dim); }
+#view-sessions .sess-binding-warning { color: var(--warn-text); }
+#view-sessions .c-binding .sess-bind {
+  display: inline-flex; align-items: center; height: 24px; min-height: 24px; margin: 4px 0 0 -6px; padding: 0 6px;
+  background: transparent; border: 1px solid transparent; border-radius: var(--radius-sm);
+  color: var(--accent-text); font-size: 12.5px; font-weight: 500; white-space: nowrap;
+}
+#view-sessions .c-binding .sess-bind:hover:not(:disabled) { background: var(--accent-soft); border-color: transparent; color: var(--accent-text); }
+#view-sessions .c-binding .sess-bind:active:not(:disabled) { background: var(--accent-line); }
+#sess-binding-mask .sess-binding-dialog { width: 560px; }
+#sess-binding-mask .sess-binding-dialog select { width: 100%; min-width: 0; min-height: var(--control-h); }
+#sess-binding-mask .sess-binding-dialog .sess-binding-scope { margin: 8px 0 14px; }
+#sess-binding-mask .sess-binding-dialog #sess-binding-status { min-height: 1.6em; margin: 14px 0 0; }
+#sess-binding-mask .sess-binding-dialog #sess-binding-status.is-warning { color: var(--warn-text); }
+/* 操作列：日志、删除是安静按钮，靠右；按钮比文字行高 8px，上移 4px，文字与本行第一行对齐。 */
+#view-sessions .sess-acts { display: flex; justify-content: flex-end; gap: 0; margin-top: -4px; }
 #view-sessions .sess-acts button {
-  min-width: 0; height: var(--control-h-sm); min-height: var(--control-h-sm); padding: 0 8px;
-  background: transparent; border: 1px solid var(--border); border-radius: var(--radius);
+  min-width: 0; height: 28px; min-height: 28px; padding: 0 7px;
+  background: transparent; border: 1px solid transparent; border-radius: var(--radius-sm);
   color: var(--dim); font-size: 12.5px; font-weight: 500; white-space: nowrap;
 }
-#view-sessions .sess-acts button:hover:not(:disabled) { background: var(--surface-2); border-color: var(--border-strong); color: var(--text); }
-#view-sessions .sess-acts button.danger:hover:not(:disabled) { background: var(--err-soft); border-color: var(--err-line); color: var(--err-text); }
+#view-sessions .sess-acts button:hover:not(:disabled) { background: var(--nav-active); border-color: transparent; color: var(--text); }
+#view-sessions .sess-acts button:active:not(:disabled) { background: var(--surface-3); }
+#view-sessions .sess-acts button.danger:hover:not(:disabled) { background: var(--err-soft); border-color: transparent; color: var(--err-text); }
+#view-sessions .sess-acts button.danger:active:not(:disabled) { background: var(--err-line); }
 
-/* 空状态：沿用通用 .empty；「现有会话」清单做成内嵌块。表体为空时连表头一起收起。 */
-#view-sessions #sess-empty-why {
-  display: block; margin: 12px 0 0; max-width: 720px; padding: 10px 12px;
-  background: transparent; border: 0; border-top: 1px solid var(--border-soft); border-radius: 0;
-  font: 12.5px/1.65 var(--mono); color: var(--dim); overflow-wrap: anywhere;
+/* 宽屏表格的列内边距：右对齐的数字列和操作列收窄左边距，把宽度留给数字；
+   操作列右边距让「删除」的文字与表头「操作」右缘对齐。卡片布局（≤560px）不用这些。 */
+@media (min-width: 561px) {
+  #view-sessions .sess-table td.c-sess, #view-sessions .sess-table td.c-app { padding-right: 8px; }
+  #view-sessions .sess-table td.c-usage, #view-sessions .sess-table td.c-active { padding-left: 4px; }
+  #view-sessions .sess-table td.c-ops { padding-left: 4px; padding-right: 5px; }
 }
-/* 表格显隐由 JS 在视图上写 data-empty。不依赖动态子节点伪类:WebKit(Mixrouter.app 的 WKWebView)
-   在 innerHTML 填入行之后不重算这条选择器,表格会一直按 0×0 渲染。 */
-#view-sessions[data-empty] .sess-table-wrap,
-#view-sessions[data-empty] .table-scroll-hint { display: none; }
+
+/* 空状态：沿用通用 .empty；「现有会话」清单是内嵌的一段等宽小字。 */
+#view-sessions #sess-empty-why {
+  display: block; max-width: 720px; margin: 12px 0 0; padding: 12px 0 0;
+  background: transparent; border: 0; border-top: 1px solid var(--border-soft); border-radius: 0;
+  font: 12.5px/1.6 var(--mono); color: var(--dim); overflow-wrap: anywhere;
+}
+#view-sessions .cfg-more { margin-top: 16px; }
 
 /* ---------------------------------------------------------------- 诊断页 */
-#view-diagnostics .log-range, #view-diagnostics #logs-history-range {
-  display: flex; flex-wrap: wrap; align-items: end; gap: 12px; min-width: 0; max-width: 100%;
-}
-#view-diagnostics .log-range { margin-bottom: 16px; }
-#view-diagnostics #logs-history-range[hidden] { display: none; }
-#view-diagnostics .log-range label {
-  display: flex; flex-direction: column; gap: 5px; min-width: 0;
-  font-size: 12px; line-height: 1.4; color: var(--dim);
-}
-#view-diagnostics .log-range input, #view-diagnostics .log-range select {
-  width: 100%; max-width: 100%; min-width: 0; min-height: var(--control-h); font-size: 13px;
-}
-/* 筛选区使用平面工具栏,控件同高;字段按可用宽度换行。 */
-#view-diagnostics .logbar {
-  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)) auto auto; gap: 12px; align-items: end;
-  margin-bottom: 16px; padding: 16px 0;
-  background: transparent; border: 0; border-block: 1px solid var(--border); border-radius: 0;
-  box-shadow: none;
-}
-#view-diagnostics .logbar label {
-  display: flex; flex-direction: column; gap: 5px; min-width: 0; flex: none;
-  font-size: 12px; line-height: 1.4; color: var(--dim);
-}
-#view-diagnostics .logbar input, #view-diagnostics .logbar select {
-  width: 100%; max-width: 100%; min-width: 0; height: var(--control-h); min-height: var(--control-h); font-size: 13px;
-}
-#view-diagnostics .logbar button {
-  height: var(--control-h); min-height: var(--control-h); margin: 0; padding: 0 14px; white-space: nowrap;
-}
-#view-diagnostics .logbar button[onclick="clearFilters()"] {
-  background: transparent; border-color: transparent; color: var(--dim);
-}
-#view-diagnostics .logbar button[onclick="clearFilters()"]:hover:not(:disabled) {
-  background: var(--surface-2); border-color: var(--border); color: var(--text);
-}
-
-/* 日志表：固定列宽，数字列右对齐等宽；模型与错误列自己截断，title 里有全文。 */
-#view-diagnostics .log-table-wrap { margin-bottom: 16px; }
-#view-diagnostics .log-table { table-layout: fixed; min-width: 1248px; width: 100%; }
-#view-diagnostics .lc-time { width: 104px; }
-#view-diagnostics .lc-sess { width: 96px; }
-#view-diagnostics .lc-prov { width: 156px; }
-#view-diagnostics .lc-model { width: 168px; }
-#view-diagnostics .lc-tokens { width: 144px; }
-#view-diagnostics .lc-speed { width: 104px; }
-#view-diagnostics .lc-ttfb { width: 84px; }
-#view-diagnostics .lc-bytes { width: 96px; }
-#view-diagnostics .lc-status { width: 136px; }
-#view-diagnostics .lc-err { width: 160px; }
-#view-diagnostics .log-table th {
-  padding: 10px 12px; font-size: 12px; font-weight: 600; color: var(--dim);
-  background: var(--panel); border-bottom: 1px solid var(--border); vertical-align: bottom;
-}
-#view-diagnostics .log-table th .th-note {
-  display: block; font-style: normal; font-weight: 400; font-size: 11px; color: var(--dim); line-height: 1.35;
-}
-#view-diagnostics .log-table td {
-  padding: 12px; vertical-align: top; font-size: 13px; line-height: 1.5; max-width: none; overflow-wrap: normal;
-}
-#view-diagnostics .log-table th.num, #view-diagnostics .log-table td.num {
-  text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums;
-}
-#view-diagnostics .log-table tbody tr:hover { background: var(--nav-hover); }
-
-#view-diagnostics .log-table td.c-time { white-space: nowrap; color: var(--dim); font: 12px/1.5 var(--mono); font-variant-numeric: tabular-nums; }
-#view-diagnostics .log-table td.c-sess { white-space: nowrap; overflow: hidden; }
-/* 渠道一格两行：渠道名在上；协议组标签与转移/翻译标记在下。 */
-#view-diagnostics .log-table td.c-prov { white-space: nowrap; overflow: hidden; }
-#view-diagnostics .log-table .prov-name { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
-#view-diagnostics .log-table .prov-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 3px; min-width: 0; }
-#view-diagnostics .log-table td.c-prov .cool {
-  display: inline-flex; align-items: center; height: 20px; padding: 0 5px; flex: 0 0 auto;
-  border: 1px solid var(--warn-line); border-radius: var(--radius-xs); background: var(--warn-soft);
-  color: var(--warn-text); font-size: 11.5px; line-height: 1;
-}
-#view-diagnostics .log-table td.c-model { white-space: nowrap; overflow: hidden; }
-#view-diagnostics .log-table .mdl-in, #view-diagnostics .log-table .mdl-out {
-  display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-#view-diagnostics .log-table .mdl-in { font: 12.5px/1.5 var(--mono); color: var(--text); }
-#view-diagnostics .log-table .mdl-out { margin-top: 2px; font: 12px/1.5 var(--mono); color: var(--dim); }
-/* tokens 一格两行：入/出，缓存读与命中率；耗时与请求体同格两行。 */
-#view-diagnostics .log-table td.c-tok .tok-main { display: block; color: var(--text); }
-#view-diagnostics .log-table td.c-tok .tok-sub { display: block; margin-top: 2px; font-size: 11.5px; color: var(--dim); }
-#view-diagnostics .log-table td.c-bytes > span { display: block; }
-#view-diagnostics .log-table td.c-bytes .sub { margin-top: 2px; font-size: 11.5px; color: var(--dim); }
-#view-diagnostics .log-table td.c-status { padding-right: 12px; }
-/* 错误列：失败分类的人话标签是主文案（err 色、单行）；原始错误文本退到下面一行，
-   dim 等宽小字最多两行。只有原始文本、没有分类时，它自己当主文案，最多三行。 */
-#view-diagnostics .log-table td.c-err { color: var(--err-text); overflow: hidden; }
-#view-diagnostics .log-table td.c-err .err-label {
-  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 600; line-height: 1.5;
-}
-#view-diagnostics .log-table td.c-err .err-text {
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3;
-  overflow: hidden; overflow-wrap: anywhere; font-size: 12.5px; line-height: 1.5;
-}
-#view-diagnostics .log-table td.c-err .err-label + .err-text {
-  -webkit-line-clamp: 2; line-clamp: 2; margin-top: 2px; color: var(--dim); font: 11.5px/1.45 var(--mono);
-}
-#view-diagnostics .log-table .dim { color: var(--dim); }
-/* 「显示更多」行：表尾一行，按钮 + dim 计数，不当数据行（不悬停高亮）。 */
-#view-diagnostics .log-table tr.logs-more:hover { background: transparent; }
-#view-diagnostics .log-table tr.logs-more td { padding: 8px 10px; text-align: center; }
-#view-diagnostics .log-table tr.logs-more .dim { margin-left: 10px; font-size: 12px; font-variant-numeric: tabular-nums; }
-#view-diagnostics[data-empty] .log-table-wrap,
-#view-diagnostics[data-empty] .table-scroll-hint { display: none; }
-#view-diagnostics #logs-empty { margin-bottom: 16px; }
-
-/* 分槽用量与尝试过程为页面分区,内部表格不再套一层卡片。 */
-#view-diagnostics #slot-stats-panel, #view-diagnostics #attempt-flow {
-  min-width: 0; padding: 16px 0; margin-bottom: 16px;
-  background: transparent; border: 0; border-top: 1px solid var(--border); border-radius: 0; box-shadow: none;
-}
-#view-diagnostics #slot-stats-panel h2 { font-size: 15px; font-weight: 600; letter-spacing: 0; margin-bottom: 6px; }
-#view-diagnostics #slot-stats-panel .diag-scope { font-size: 12.5px; line-height: 1.6; color: var(--dim); margin-bottom: 4px; }
-#view-diagnostics #slot-stats-panel #slot-stats-status { margin-bottom: 12px; }
-#view-diagnostics #slot-stats-panel[data-has-rows="false"] #slot-stats-status { margin-bottom: 0; }
-#view-diagnostics #slot-stats-status.stale { color: var(--warn-text); }
+/* 范围选择并进页面说明行的右端（不再独占一行）；可见标签「范围」在同一行左侧。 */
+#view-diagnostics .head > .log-range { flex: 0 0 auto; min-width: 0; margin-left: auto; }
+#view-diagnostics .log-range label { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; color: var(--dim); white-space: nowrap; }
+#view-diagnostics .log-range select { width: auto; min-width: 0; max-width: 100%; height: var(--control-h); min-height: var(--control-h); font-size: 13px; }
+#view-diagnostics #logs-error { margin-bottom: 16px; }
 /* 离线时全站横幅已经说了「连不上、数据停在最后快照」；页内的日志/统计错误条是同一件事，不再重复。
    恢复在线后横幅随下一次成功读取清掉。 */
 body[data-connection="offline"] #view-diagnostics #logs-error.show { display: none; }
-#view-diagnostics #slot-stats-table {
-  margin-bottom: 0; background: transparent; border: 0; border-bottom: 1px solid var(--border);
-  border-radius: 0; box-shadow: none;
-}
-#view-diagnostics #slot-stats-table table { min-width: 520px; }
-#view-diagnostics #slot-stats-table th, #view-diagnostics #slot-stats-table td { padding: 8px 12px; font-size: 13px; }
-#view-diagnostics #slot-stats-table thead th { background: transparent; border-bottom: 1px solid var(--border-soft); font-size: 12px; }
-#view-diagnostics #slot-stats-table th.num, #view-diagnostics #slot-stats-table td { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-#view-diagnostics #slot-stats-table tbody th { text-align: left; color: var(--text); font-weight: 500; white-space: normal; overflow-wrap: anywhere; }
-#view-diagnostics #slot-stats-table tbody tr:hover { background: var(--nav-hover); }
 
-/* 尝试过程无进行中时连同历史收为一行;详情与隐私说明按需展开。 */
-#view-diagnostics #attempt-flow h2 { font-size: 15px; font-weight: 600; letter-spacing: 0; }
-#view-diagnostics #attempt-flow[data-state="empty"],
-#view-diagnostics #attempt-flow[data-state="history"] { padding: 12px 0; }
-#view-diagnostics #attempt-flow:not([data-state="live"]) #attempt-flow-active { display: none; }
-#view-diagnostics #attempt-flow[data-state="history"] .attempt-flow-done { margin-top: 0; }
-#view-diagnostics #attempt-flow[data-state="history"] .attempt-flow-done > summary { display: none; }
+/* 实时尝试过程（attempt-flow.js 插在工具条前，状态写在 data-state）：没有进行中的请求时，
+   它只是指标带下面的一行安静提示（标题 + 状态 + 历史入口）；有进行中的请求才展开成完整分区。 */
+#view-diagnostics #attempt-flow {
+  min-width: 0; margin: 0; padding: 0;
+  background: transparent; border: 0; border-radius: 0; box-shadow: none;
+}
+#view-diagnostics #attempt-flow[data-state="live"] { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--border-soft); }
+#view-diagnostics #attempt-flow h2 { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.4; }
+#view-diagnostics #attempt-flow:not([data-state="live"]) h2 { font-size: 13px; line-height: 1.5; }
+#view-diagnostics #attempt-flow:not([data-state="live"]) #attempt-flow-active,
 #view-diagnostics #attempt-flow:not([data-state="live"]) .attempt-flow-info { display: none; }
-#view-diagnostics .attempt-flow-head { gap: 8px 12px; }
+#view-diagnostics #attempt-flow[data-state="history"] .attempt-flow-done { margin-top: 8px; }
+#view-diagnostics #attempt-flow[data-state="history"] .attempt-flow-done > summary { display: none; }
 #view-diagnostics .attempt-flow-head > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
-#view-diagnostics .attempt-card { padding: 12px; border-radius: 6px; box-shadow: none; }
+#view-diagnostics .attempt-card { box-shadow: none; }
 #view-diagnostics .attempt-card.done { background: transparent; border: 0; border-top: 1px solid var(--border-soft); border-radius: 0; }
 #view-diagnostics .attempt-card > header > b,
 #view-diagnostics .attempt-card .attempt-now { max-width: 100%; overflow-wrap: anywhere; }
 #view-diagnostics .attempt-card > header > .cool { max-width: 100%; height: auto; min-height: 20px; white-space: normal; overflow-wrap: anywhere; }
 #view-diagnostics .attempt-dot { box-shadow: none; }
 #view-diagnostics .attempt-events b { white-space: normal; overflow-wrap: anywhere; }
-#view-diagnostics #logs-order-hint { margin: 0 0 8px; font-size: 12px; }
 
-/* 表格横向滚动：细滚动条常驻；窄屏再给一句提示。 */
-#view-sessions .sess-table-wrap, #view-diagnostics .log-table-wrap { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
-#view-sessions .sess-table-wrap::-webkit-scrollbar, #view-diagnostics .log-table-wrap::-webkit-scrollbar { height: 10px; }
-#view-sessions .sess-table-wrap::-webkit-scrollbar-thumb, #view-diagnostics .log-table-wrap::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: var(--radius-sm); }
-#view-sessions .sess-table-wrap::-webkit-scrollbar-track, #view-diagnostics .log-table-wrap::-webkit-scrollbar-track { background: transparent; }
-#view-sessions .table-scroll-hint, #view-diagnostics .table-scroll-hint { display: none; font-size: 12px; color: var(--dim); margin: -4px 0 6px; }
+/* 筛选工具条（base .logbar 是上方带标签的表单栅格）：控件同高 34px 排成一行，标签只留给读屏，
+   由占位符或当前值说明字段；应用 / 清空在行尾。宽度不够时整组换到下一行。 */
+#view-diagnostics .logbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  margin: 24px 0 0; padding: 24px 0 0;
+  background: transparent; border: 0; border-top: 1px solid var(--border-soft); border-radius: 0; box-shadow: none;
+}
+#view-diagnostics .logbar > label { display: block; flex: 1 1 112px; min-width: 96px; margin: 0; font-size: 13px; }
+#view-diagnostics .logbar > .logbar-select { flex: 0 1 auto; max-width: 200px; }
+#view-diagnostics .logbar input, #view-diagnostics .logbar select {
+  width: 100%; min-width: 0; height: var(--control-h); min-height: var(--control-h); font-size: 13px;
+}
+#view-diagnostics .logbar-actions { display: flex; flex: 0 0 auto; gap: 8px; margin-left: auto; }
+#view-diagnostics .logbar button { height: var(--control-h); min-height: var(--control-h); margin: 0; padding: 0 14px; white-space: nowrap; }
+#view-diagnostics .logbar button.quiet:active:not(:disabled) { background: var(--surface-3); }
+/* 历史时间范围：选了「历史日志」才出现，占工具条第一行；日期控件没有占位符，保留行内可见标签。 */
+#view-diagnostics .logbar-range { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-width: 0; }
+#view-diagnostics .logbar-range label {
+  display: flex; flex: 0 1 auto; align-items: center; gap: 8px; min-width: 0; margin: 0;
+  font-size: 13px; color: var(--dim); white-space: nowrap;
+}
+#view-diagnostics .logbar .logbar-range input { width: auto; max-width: 100%; }
+
+/* 表格上方一行：排序 / 分页说明（左）+ 横滚提示（右）。 */
+#view-diagnostics .diag-table-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; min-width: 0; margin: 12px 0 8px; }
+#view-diagnostics .diag-table-meta #logs-order-hint { min-width: 0; margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--dim); }
+#view-diagnostics .diag-table-meta .table-scroll-hint { margin-left: auto; }
+
+/* --- 日志表 --------------------------------------------------------------- */
+/* 短列定宽；模型、错误两列平分剩余宽度，单行省略或两行截断，全文都在 title。
+   1268 窗口内十列都看得到（状态与错误不再被挤到横滚区外），更窄时只在容器里横滚。 */
+#view-diagnostics .log-table { table-layout: fixed; width: 100%; min-width: 960px; }
+#view-diagnostics .lc-time { width: 84px; }
+#view-diagnostics .lc-sess { width: 92px; }
+#view-diagnostics .lc-prov { width: 112px; }
+#view-diagnostics .lc-model { width: auto; }
+#view-diagnostics .lc-tokens { width: 128px; }
+#view-diagnostics .lc-speed { width: 80px; }
+#view-diagnostics .lc-ttfb { width: 64px; }
+#view-diagnostics .lc-bytes { width: 68px; }
+#view-diagnostics .lc-status { width: 104px; }
+#view-diagnostics .lc-err { width: auto; }
+@media (min-width: 561px) {
+  #view-diagnostics .log-table th, #view-diagnostics .log-table td { padding-left: 10px; padding-right: 10px; }
+  #view-diagnostics .log-table td.num { white-space: nowrap; }
+}
+#view-diagnostics .log-table td.c-time { color: var(--dim); font: 12px/1.625 var(--mono); font-variant-numeric: tabular-nums; }
+#view-diagnostics .log-table td.c-sess { overflow: hidden; white-space: nowrap; }
+/* 渠道一格两行：渠道名在上；协议组（dim 小字）与已转移 / 协议翻译标记（warn 小字）在下。 */
+#view-diagnostics .log-table td.c-prov { overflow: hidden; }
+#view-diagnostics .log-table .prov-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+#view-diagnostics .log-table .prov-meta {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; min-width: 0; margin-top: 2px; font-size: 12px; line-height: 1.5;
+}
+#view-diagnostics .log-table .prov-meta .badge { font-size: 12px; }
+#view-diagnostics .log-table td.c-prov .cool { flex: 0 0 auto; font-size: 12px; line-height: 1.5; color: var(--warn-text); white-space: nowrap; }
+/* 模型：入（正文色）与出（→ 改写后的模型，dim）各一行，超宽省略，原文在 title。 */
+#view-diagnostics .log-table td.c-model { overflow: hidden; }
+#view-diagnostics .log-table .mdl-in, #view-diagnostics .log-table .mdl-out {
+  display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#view-diagnostics .log-table .mdl-in { font: 12.5px/1.56 var(--mono); color: var(--text); }
+#view-diagnostics .log-table .mdl-out { margin-top: 2px; font: 12px/1.5 var(--mono); color: var(--dim); }
+/* tokens 一格两行：入 / 出，缓存读与命中率；耗时与请求体同格两行。 */
+#view-diagnostics .log-table td.c-tok .tok-main { display: block; color: var(--text); }
+#view-diagnostics .log-table td.c-tok .tok-sub,
+#view-diagnostics .log-table td.c-bytes .sub { display: block; margin-top: 2px; font-size: 12px; line-height: 1.5; color: var(--dim); }
+#view-diagnostics .log-table td.c-bytes > span { display: block; }
+#view-diagnostics .log-table .req-st { justify-content: flex-end; }
+/* 错误列：失败分类的人话标签是主文案（err 色、单行）；原始错误文本退到下一行，dim 等宽小字最多两行。
+   只有原始文本、没有分类时，它自己当主文案，最多三行。 */
+#view-diagnostics .log-table td.c-err { overflow: hidden; color: var(--err-text); }
+#view-diagnostics .log-table td.c-err .err-label { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+#view-diagnostics .log-table td.c-err .err-text {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3;
+  overflow: hidden; overflow-wrap: anywhere; font-size: 12.5px; line-height: 1.5;
+}
+#view-diagnostics .log-table td.c-err .err-label + .err-text {
+  -webkit-line-clamp: 2; line-clamp: 2; margin-top: 2px; color: var(--dim); font: 12px/1.5 var(--mono);
+}
+#view-diagnostics .log-table .dim { color: var(--dim); }
+/* 「显示更多」行：表尾一行，按钮 + dim 计数，不算数据行（不悬停高亮）。 */
+#view-diagnostics .log-table tr.logs-more:hover { background: transparent; }
+#view-diagnostics .log-table tr.logs-more td { padding: 8px 10px; text-align: center; }
+#view-diagnostics .log-table tr.logs-more .dim { margin-left: 12px; font-size: 12px; font-variant-numeric: tabular-nums; }
+
+/* 页内分区（分槽用量、脱敏诊断报告；base .panel 是 18px 内边距 + 实线）：24px 间距 + --border-soft 分隔线。 */
+#view-diagnostics #slot-stats-panel, #view-diagnostics #readiness-report-panel {
+  min-width: 0; margin: 24px 0 0; padding: 24px 0 0;
+  background: transparent; border: 0; border-top: 1px solid var(--border-soft); border-radius: 0; box-shadow: none;
+}
+#view-diagnostics #slot-stats-panel h2, #view-diagnostics #readiness-report-panel h2 { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.4; }
+/* 区块头：h2 与一句 dim 说明同一行，说明过长时自己换行。 */
+#view-diagnostics .diag-section-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-width: 0; }
+#view-diagnostics .diag-section-head > .hint { flex: 1 1 280px; min-width: 0; margin: 0; font-size: 13px; line-height: 1.5; color: var(--dim); }
+#view-diagnostics #slot-stats-status.stale { color: var(--warn-text); }
+#view-diagnostics #slot-stats-scope { margin: 4px 0 0; font-size: 12px; line-height: 1.5; color: var(--dim); }
+#view-diagnostics #slot-stats-table { margin-top: 12px; }
+#view-diagnostics #slot-stats-table table { min-width: 520px; }
+#view-diagnostics #slot-stats-table th, #view-diagnostics #slot-stats-table td { padding: 8px 12px; font-size: 13px; line-height: 1.5; }
+#view-diagnostics #slot-stats-table thead th {
+  font-size: 12px; font-weight: 600; color: var(--dim); background: var(--panel); border-bottom: 1px solid var(--border);
+}
+#view-diagnostics #slot-stats-table th.num, #view-diagnostics #slot-stats-table td { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#view-diagnostics #slot-stats-table tbody th { max-width: none; text-align: left; color: var(--text); font-weight: 500; white-space: normal; overflow-wrap: anywhere; }
+#view-diagnostics #slot-stats-table tbody tr:hover { background: var(--nav-hover); }
+/* 脱敏诊断报告（readiness.js 渲染，这里只排版）：标题在左，状态与按钮在右，同一行；
+   隐私说明是下一行 dim 小字，报告预览在最下。 */
+#view-diagnostics #readiness-report-panel { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 16px; }
+#view-diagnostics #readiness-report-panel > h2 { grid-column: 1; grid-row: 1; white-space: nowrap; }
+#view-diagnostics #readiness-report-panel > .savebar { grid-column: 2; grid-row: 1; justify-content: flex-end; gap: 8px 12px; margin: 0; }
+#view-diagnostics #readiness-report-panel > .savebar > .msg { order: -1; min-width: 0; font-size: 13px; color: var(--dim); }
+#view-diagnostics #readiness-report-panel > .hint { grid-column: 1 / -1; grid-row: 2; margin: 4px 0 0; font-size: 12.5px; line-height: 1.5; }
+#view-diagnostics #readiness-report-panel > .readiness-report-output { grid-column: 1 / -1; grid-row: 3; margin: 12px 0 0; }
 
 /* ---------------------------------------------------------------- 响应式 */
-@media (max-width: 1380px) {
-  #view-sessions .table-scroll-hint, #view-diagnostics .table-scroll-hint { display: block; }
-  /* 筛选条：字段三列两行，按钮单独一行靠左。 */
-  #view-diagnostics .logbar { display: flex; flex-wrap: wrap; }
-  #view-diagnostics .logbar label { flex: 1 1 calc((100% - 24px) / 3); }
-  #view-diagnostics .logbar button { flex: 0 0 auto; }
-  #view-diagnostics .logbar button[onclick="loadLogs()"] { margin-left: 0; }
+/* 横滚提示只在表格真的会横滚的宽度出现：会话表最小 824px（有绑定列 948px）、日志表 960px，
+   再加侧栏 216px、页边距与滚动条；≤560px 两张表都是卡片，不横滚。 */
+@media (min-width: 561px) and (max-width: 1104px) {
+  #view-sessions .sess-notes .table-scroll-hint { display: block; }
+}
+@media (min-width: 561px) and (max-width: 1228px) {
+  #view-sessions[data-bindings="true"] .sess-notes .table-scroll-hint { display: block; }
+}
+@media (min-width: 561px) and (max-width: 1240px) {
+  #view-diagnostics .diag-table-meta .table-scroll-hint { display: block; }
 }
 @media (max-width: 1020px) {
-  #view-sessions .chips, #view-diagnostics .chips { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  #view-diagnostics .chip:nth-child(3n) { border-right: 0; }
-  #view-diagnostics .chip:nth-child(3n + 1) { padding-left: 0; }
+  #view-diagnostics .chips { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #view-diagnostics .chip:nth-child(3n + 1) { padding-left: 0; border-left: 0; }
 }
 @media (max-width: 860px) {
-  #view-sessions .sessbar { align-items: flex-start; }
-  #view-sessions .sessbar .sess-search-field { flex: 1 1 100%; max-width: none; }
-  #view-sessions .sessbar button { width: auto; min-height: 34px; margin-left: 0; justify-content: flex-start; }
-  #view-sessions .chips, #view-diagnostics .chips { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 0; }
-  #view-sessions .chip:nth-child(n), #view-diagnostics .chip:nth-child(n) { padding: 0 12px; border-right: 1px solid var(--border); }
-  #view-sessions .chip:nth-child(odd), #view-diagnostics .chip:nth-child(odd) { padding-left: 0; }
-  #view-sessions .chip:nth-child(even), #view-diagnostics .chip:nth-child(even),
-  #view-sessions .chip:last-child, #view-diagnostics .chip:last-child { border-right: 0; }
+  /* base 在这里把 .head 改成纵向：说明在上，范围选择靠左放在下面。 */
+  #view-sessions .head, #view-diagnostics .head { align-items: flex-start; }
+  #view-diagnostics .head > .log-range { margin-left: 0; }
+  #view-sessions .sessbar .sess-search-field { flex: 1 1 220px; max-width: none; }
+  /* 手机上可点控件 ≥32px。 */
+  #view-sessions .c-binding .sess-bind { height: 32px; min-height: 32px; }
+  #view-sessions .sess-acts { margin-top: -6px; }
   #view-sessions .sess-acts button { height: 32px; min-height: 32px; }
-  #view-diagnostics .logbar label { flex: 1 1 calc(50% - 6px); }
-  #view-diagnostics .logbar button { flex: 0 0 auto; min-height: 36px; }
-  #view-diagnostics #logs-history-range { flex: 1 1 100%; }
-  #view-diagnostics #logs-history-range label { flex: 1 1 220px; }
+  #view-diagnostics button.sess-tag { height: 32px; min-height: 32px; }
+  /* 筛选两个一行；时间范围的两个日期各占一行。 */
+  #view-diagnostics .logbar > label, #view-diagnostics .logbar > .logbar-select { flex: 1 1 calc(50% - 4px); min-width: 0; max-width: none; }
+  #view-diagnostics .logbar-range label { flex: 1 1 100%; }
+  #view-diagnostics .logbar .logbar-range input { flex: 1 1 auto; min-width: 0; }
 }
 
-@media (max-width: 420px) {
-  #view-diagnostics .logbar label { flex-basis: 100%; }
-  #view-diagnostics .logbar button { flex: 1 1 calc(50% - 6px); }
-}
-
-/* 手机保留既有卡片行与字段顺序。 */
+/* 手机保留卡片行与字段顺序。 */
 @media (max-width: 560px) {
-  #view-sessions .table-scroll-hint, #view-diagnostics .table-scroll-hint { display: none; }
+  #view-diagnostics .logbar-actions { flex: 1 1 100%; }
+  #view-diagnostics .logbar-actions button { flex: 1 1 0; }
   #view-sessions .sess-table-wrap, #view-diagnostics .log-table-wrap { overflow: visible; }
   #view-sessions .sess-table,
   #view-sessions[data-bindings="true"] .sess-table,
@@ -397,38 +409,39 @@ body[data-connection="offline"] #view-diagnostics #logs-error.show { display: no
     display: block; min-width: 0; max-width: 100%; padding: 0; border-top: 0; text-align: left;
   }
   #view-sessions .sess-table tbody tr, #view-diagnostics .log-table tbody tr {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
-    min-width: 0; max-width: 100%; padding: 12px; border-top: 1px solid var(--border-soft);
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+    min-width: 0; max-width: 100%; padding: 12px 0; border-top: 1px solid var(--border-soft);
   }
   #view-sessions .sess-table tbody tr:first-child, #view-diagnostics .log-table tbody tr:first-child { border-top: 0; }
 
-  /* 会话卡：对话名、实际请求、会话与用量、操作。 */
+  /* 会话卡：对话名 + 协议组；实际请求；绑定；会话 id、用量与活跃时间；操作。 */
   #view-sessions .sess-table td.c-label { order: 1; flex: 1 1 0; font-size: 14px; font-weight: 600; }
   #view-sessions .sess-table td.c-app { order: 2; flex: 0 0 auto; }
   #view-sessions .sess-table td.c-actual { order: 3; flex: 1 1 100%; }
-  #view-sessions .sess-table td.c-binding { order: 4; flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-  #view-sessions .sess-table td.c-binding .sess-binding-warning { flex-basis: 100%; }
-  #view-sessions .sess-table td.c-sess { order: 6; flex: 0 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  #view-sessions .sess-table td.c-binding { order: 4; flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+  #view-sessions .sess-table td.c-binding .sess-binding-warning,
+  #view-sessions .sess-table td.c-binding .sess-binding-note { flex-basis: 100%; margin: 0; }
+  #view-sessions .c-binding .sess-bind { margin: 0 0 0 -6px; }
+  #view-sessions .sess-table td.c-sess { order: 6; flex: 0 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   #view-sessions .sess-table td.c-sess .sess-kind { margin: 0; }
-  #view-sessions .sess-table td.c-usage { order: 7; flex: 0 1 auto; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; text-align: left; }
+  #view-sessions .sess-table td.c-usage { order: 7; flex: 0 1 auto; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; text-align: left; }
   #view-sessions .c-usage b, #view-sessions .c-usage span { display: inline; margin: 0; }
   #view-sessions .c-usage b::after { content: "次"; margin-left: 2px; font-size: 12px; font-weight: 400; color: var(--dim); }
   #view-sessions .c-usage span::before { content: "入/出 "; color: var(--dim); }
   #view-sessions .sess-table td.c-active { order: 8; flex: 1 1 auto; text-align: right; }
   #view-sessions .sess-table td.c-ops { order: 9; flex: 1 1 100%; }
-  #view-sessions .actual-cell { flex-direction: row; flex-wrap: wrap; align-items: center; column-gap: 8px; max-width: 100%; }
-  #view-sessions .actual-cell .sum { max-width: 100%; }
+  #view-sessions .sess-acts { justify-content: stretch; gap: 8px; margin: 0; }
+  #view-sessions .sess-acts button { flex: 1 1 0; height: 34px; min-height: 34px; border-color: var(--border); }
+  #view-sessions .actual-cell { flex-direction: row; flex-wrap: wrap; align-items: center; column-gap: 8px; }
   #view-sessions .actual-cell .sum + .sub { flex: 1 1 100%; min-width: 0; }
-  #view-sessions .actual-cell .meta, #view-sessions .actual-cell .why { flex-basis: auto; }
-  #view-sessions .actual-cell .meta { flex: 1 1 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
-  #view-sessions .sess-acts button { height: 34px; min-height: 34px; }
+  #view-sessions .actual-cell .meta { flex: 1 1 100%; min-width: 0; }
 
   /* 诊断卡：时间与状态、模型、渠道与会话、计时与用量、错误。 */
   #view-diagnostics .log-table td.c-time { order: 1; flex: 1 1 auto; font-size: 12.5px; }
-  #view-diagnostics .log-table td.c-status { order: 2; flex: 0 0 auto; padding: 0; text-align: right; }
+  #view-diagnostics .log-table td.c-status { order: 2; flex: 0 0 auto; text-align: right; }
   #view-diagnostics .log-table td.c-model { order: 3; flex: 1 1 100%; }
-  #view-diagnostics .log-table td.c-prov { order: 4; flex: 1 1 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
-  #view-diagnostics .log-table td.c-prov .prov-meta { margin: 0; flex-wrap: wrap; }
+  #view-diagnostics .log-table td.c-prov { order: 4; flex: 1 1 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; }
+  #view-diagnostics .log-table td.c-prov .prov-meta { margin: 0; }
   #view-diagnostics .log-table td.c-prov .prov-name { min-width: 0; max-width: 100%; }
   #view-diagnostics .log-table td.c-sess { order: 5; flex: 0 0 auto; }
   #view-diagnostics .log-table td.c-tok,
@@ -439,18 +452,31 @@ body[data-connection="offline"] #view-diagnostics #logs-error.show { display: no
   #view-diagnostics .log-table td.c-tok .tok-sub { margin: 0; }
   #view-diagnostics .log-table td.c-speed::before { content: "速度 "; color: var(--dim); }
   #view-diagnostics .log-table td.c-ttfb::before { content: "首响应 "; color: var(--dim); }
-  #view-diagnostics .log-table td.c-bytes { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline; }
+  #view-diagnostics .log-table td.c-bytes { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
   #view-diagnostics .log-table td.c-bytes::before { content: "耗时"; color: var(--dim); }
   #view-diagnostics .log-table td.c-bytes .sub { margin: 0; }
   #view-diagnostics .log-table td.c-err { order: 7; flex: 1 1 100%; }
   #view-diagnostics .log-table td.c-err:empty { display: none; }
   #view-diagnostics .log-table tr.logs-more { justify-content: center; }
-  #view-diagnostics .log-table tr.logs-more td { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 10px; padding: 0; }
+  #view-diagnostics .log-table tr.logs-more td { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 12px; padding: 0; }
   #view-diagnostics .log-table tr.logs-more .dim { margin: 0; }
   #view-diagnostics .log-table tr.logs-more button { min-height: 34px; }
+  /* 报告分区：标题、说明、按钮依次排开。 */
+  #view-diagnostics #readiness-report-panel { grid-template-columns: minmax(0, 1fr); }
+  #view-diagnostics #readiness-report-panel > .savebar { grid-column: 1; grid-row: 3; justify-content: flex-start; margin-top: 12px; }
+  #view-diagnostics #readiness-report-panel > .savebar > .msg { order: 0; flex-basis: 100%; }
+  #view-diagnostics #readiness-report-panel > .readiness-report-output { grid-row: 4; }
 }
 
 @media (forced-colors: active) {
-  #view-sessions .chip, #view-diagnostics .chip, #view-diagnostics .logbar { border: 1px solid CanvasText; }
+  #view-sessions .chip, #view-diagnostics .chip { border-left-color: CanvasText; }
   #view-sessions .actual-cell .why { border: 1px solid CanvasText; }
 }
+
+/* ---------------------------------------------------------------- 数据状态 */
+/* 表格显隐由 JS 在视图上写 data-empty。不依赖动态子节点伪类:WebKit(Mixrouter.app 的 WKWebView)
+   在 innerHTML 填入行之后不重算这条选择器,表格会一直按 0×0 渲染。放在最后,压过上面的横滚提示规则。 */
+#view-sessions[data-empty] .sess-table-wrap,
+#view-sessions[data-empty] .sess-notes .table-scroll-hint { display: none; }
+#view-diagnostics[data-empty] .log-table-wrap,
+#view-diagnostics[data-empty] .diag-table-meta .table-scroll-hint { display: none; }

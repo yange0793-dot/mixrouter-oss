@@ -1807,14 +1807,21 @@ function usageRecordRow(row) {
         ? '阶段首内容：Harness 模型阶段开始到首个非空文本、推理或工具增量；仅完整流时间样本'
         : '网关首内容：MixRouter 收到请求到记录首个内容增量；不代表服务端开始生成')
     + (usageNum(row.ttfb_ms) === null ? '' : `；HTTP 首响应 ${usageDuration(row.ttfb_ms)}，与首内容分开计时`);
-  const latency = '<div class="usage-latency">' + [
-    ['ttft_ms', providerTiming ? '后台首字' : timingScope + '首内容', usageTokenDelay(row), firstTitle],
-    ['ms', timingScope + '总耗时', usageNum(row.ms), totalTitle],
+  const timingValues = [usageTokenDelay(row), usageNum(row.ms)];
+  const allTimingMissing = timingValues.every(value => value === null || value < 0);
+  const timingLines = [
+    ['ttft_ms', providerTiming ? '后台首字' : timingScope + '首内容', timingValues[0], firstTitle],
+    ['ms', timingScope + '总耗时', timingValues[1], totalTitle],
   ].map(([key, label, value, title]) => {
     const missing = value === null || value < 0;
     return `<div class="usage-latency-line" title="${esc(title)}"><span>${label}</span>`
       + `<span class="usage-latency-value" data-timing="${key}"${missing ? ' data-missing="true"' : ''}>${missing ? '—' : (value / 1000).toFixed(2) + 's'}</span></div>`;
-  }).join('') + '</div>';
+  }).join('');
+  const latency = `<div class="usage-latency${allTimingMissing ? ' usage-latency-all-missing' : ''}"${allTimingMissing ? ` title="${esc(`${firstTitle}；${totalTitle}`)}"` : ''}>`
+    + (allTimingMissing
+      ? `<span class="sr-only">${esc(`${providerTiming ? '后台首字' : timingScope + '首内容'}缺失；${timingScope}总耗时缺失`)}</span><span class="usage-latency-empty" aria-hidden="true">—</span>`
+      : '')
+    + `<div class="usage-latency-lines"${allTimingMissing ? ' aria-hidden="true"' : ''}>${timingLines}</div></div>`;
   const cells = [
     [fmtWhen(row.ts), when],
     [`<span class="usage-app-label" data-app="${esc(row.app || '')}">${esc(USAGE_APP_LABELS[row.app] || row.app || '—')}</span>`],

@@ -80,6 +80,11 @@ function liveLine() {
     </div><p class="config-line">${esc(APPS[curApp].cfg)} · ${stateLabel}${lv?.wire_api ? ' · 协议 ' + esc(lv.wire_api) : ''}${lv?.model ? ' · 配置模型 ' + esc(lv.model) : ''}${isCodex ? ' · 实际渠道 ' + esc(configuredName) : cur ? ' · 库内选中 ' + esc(cur === (state.router?.id || '@router') ? '路由模式' : selected?.name || cur) : ''}</p>
     <p class="integration-note">切换会写入客户端配置，原文件自动备份。${curApp === 'claude' ? 'Claude Code 需重启会话生效。' : '首次接入或切换直连需重新打开 Codex；路由槽位调整从下一次请求生效。'}</p></details>`;
 }
+// Fast 单闪电、Ultra Fast 双闪电:两个档位并排时靠形状就分得清,不只靠按下后的颜色。
+const PROVIDER_SPEED_ICONS = {
+  fast: '<path d="M11 1 3 11h5l-1 8 8-10h-5z"/>',
+  ultrafast: '<path d="M7 3.25 1 10.75h3.75L4 16.75l6-7.5H6.25zM15 3.25 9 10.75h3.75L12 16.75l6-7.5h-3.75z"/>',
+};
 // 渠道 ID 是速度偏好的边界，同名模型和其他卡片互不影响。
 const providerSpeedMode = speedTiers => Array.isArray(speedTiers) && speedTiers.includes('ultrafast') ? 'ultrafast'
   : Array.isArray(speedTiers) && speedTiers.includes('fast') ? 'fast' : '';
@@ -337,10 +342,10 @@ function renderProviders() {
     const speedLocked = !online || savingSpeed.has(p.id);
     const speedControl = isCodexGroup && p.wire_api !== 'gemini' ? `<span class="provider-speed-actions" role="group" aria-label="${esc(p.name)} 的速度档">${[
       ['fast', 'Fast'], ['ultrafast', 'Ultra Fast'],
-    ].map(([tier, label]) => `<button type="button" class="small provider-icon-action provider-speed-action ${tier}" id="provider-speed-${esc(p.id)}-${tier}" data-action="speed-${tier}" data-provider="${esc(p.id)}" aria-pressed="${speedMode === tier}" onclick="declareProviderSpeed(${arg},'${tier}')" ${speedLocked ? 'disabled' : ''} title="${esc(p.name)}：${speedMode === tier ? `关闭 ${label}，恢复标准速度` : `开启 ${label}`}（仅此渠道）" aria-label="${speedMode === tier ? `关闭 ${label}` : `开启 ${label}`}"><span class="icon" aria-hidden="true"><svg viewBox="0 0 20 20" fill="currentColor"><path d="M11 1 3 11h5l-1 8 8-10h-5z"/></svg></span><span class="sr-only">${speedMode === tier ? `关闭 ${label}` : `开启 ${label}`}</span></button>`).join('')}</span>`
+    ].map(([tier, label]) => `<button type="button" class="small provider-icon-action provider-speed-action ${tier}" id="provider-speed-${esc(p.id)}-${tier}" data-action="speed-${tier}" data-provider="${esc(p.id)}" aria-pressed="${speedMode === tier}" onclick="declareProviderSpeed(${arg},'${tier}')" ${speedLocked ? 'disabled' : ''} title="${esc(p.name)}：${speedMode === tier ? `关闭 ${label}，恢复标准速度` : `开启 ${label}`}（仅此渠道）" aria-label="${speedMode === tier ? `关闭 ${label}` : `开启 ${label}`}"><span class="icon" aria-hidden="true"><svg viewBox="0 0 20 20" fill="currentColor">${PROVIDER_SPEED_ICONS[tier]}</svg></span><span class="sr-only">${speedMode === tier ? `关闭 ${label}` : `开启 ${label}`}</span></button>`).join('')}</span>`
       : claudeSpeed ? `<span class="provider-speed-actions" role="group" aria-label="翻译渠道速度档">${[
         ['fast', 'Fast'], ['ultrafast', 'Ultra Fast'],
-      ].map(([tier, label]) => `<button type="button" class="small provider-icon-action provider-speed-action ${tier}" id="provider-speed-${esc(p.id)}-${tier}" data-action="speed-${tier}" data-provider="${esc(p.id)}" aria-pressed="${speedMode === tier}" onclick="declareClaudeProviderSpeed(${arg},'${tier}')" ${speedLocked ? 'disabled' : ''} title="${speedMode === tier ? `点击关闭 ${label}：当前为翻译后的 Claude 请求设置默认上游 service_tier=${tier}；需上游支持该档，可能产生更高费用` : `点击开启 ${label}：为翻译后的 Claude 请求设置默认上游 service_tier=${tier}；下一次请求按此发送，需上游支持该档，可能产生更高费用。再次点击关闭`}" aria-label="${speedMode === tier ? `关闭 ${label}：当前设置翻译后 Claude 请求的默认上游 service_tier=${tier}；需上游支持该档，可能产生更高费用` : `开启 ${label}：设置翻译后 Claude 请求的默认上游 service_tier=${tier}；需上游支持该档，可能产生更高费用`}"><span class="icon" aria-hidden="true"><svg viewBox="0 0 20 20" fill="currentColor"><path d="M11 1 3 11h5l-1 8 8-10h-5z"/></svg></span><span class="sr-only">${speedMode === tier ? `关闭 ${label}` : `开启 ${label}`}</span></button>`).join('')}</span>` : '';
+      ].map(([tier, label]) => `<button type="button" class="small provider-icon-action provider-speed-action ${tier}" id="provider-speed-${esc(p.id)}-${tier}" data-action="speed-${tier}" data-provider="${esc(p.id)}" aria-pressed="${speedMode === tier}" onclick="declareClaudeProviderSpeed(${arg},'${tier}')" ${speedLocked ? 'disabled' : ''} title="${speedMode === tier ? `点击关闭 ${label}：当前为翻译后的 Claude 请求设置默认上游 service_tier=${tier}；需上游支持该档，可能产生更高费用` : `点击开启 ${label}：为翻译后的 Claude 请求设置默认上游 service_tier=${tier}；下一次请求按此发送，需上游支持该档，可能产生更高费用。再次点击关闭`}" aria-label="${speedMode === tier ? `关闭 ${label}：当前设置翻译后 Claude 请求的默认上游 service_tier=${tier}；需上游支持该档，可能产生更高费用` : `开启 ${label}：设置翻译后 Claude 请求的默认上游 service_tier=${tier}；需上游支持该档，可能产生更高费用`}"><span class="icon" aria-hidden="true"><svg viewBox="0 0 20 20" fill="currentColor">${PROVIDER_SPEED_ICONS[tier]}</svg></span><span class="sr-only">${speedMode === tier ? `关闭 ${label}` : `开启 ${label}`}</span></button>`).join('')}</span>` : '';
     // Codex 两种接入动作始终可见,不受保存偏好影响;当前状态只改变样式与说明。
     // 只能走路由的 Claude 渠道仍用说明标签,不摆一个禁用的主按钮。
     const switchControl = isCodexGroup
@@ -461,6 +466,29 @@ function syncCodexModeDraft() {
 $('m-wire')?.addEventListener('change', syncCodexModeDraft);
 $('m-codex-mode-direct')?.addEventListener('change', syncCodexModeDraft);
 $('m-codex-mode-router')?.addEventListener('change', syncCodexModeDraft);
+// 宽屏列表里「更多」是浮在行上方的下拉菜单(providers.css 第 5 节):点菜单外、按 Esc、
+// 焦点移出时收起。窄屏和网格视图仍是行内展开,样式上不是浮层,这里一概不碰。
+function providerMenuFloats(row) {
+  const menu = row?.querySelector?.('.provider-more-actions');
+  try { return !!menu && getComputedStyle(menu).position === 'absolute'; } catch { return false; }
+}
+function closeProviderMenus(keep) {
+  for (const row of $('prov-grid')?.querySelectorAll?.('details.provider-more[open]') || []) {
+    if (row !== keep && providerMenuFloats(row)) row.open = false;
+  }
+}
+document.addEventListener('click', e => closeProviderMenus(e.target?.closest?.('details.provider-more')));
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || activeDialog) return;
+  const row = e.target?.closest?.('details.provider-more[open]');
+  if (!row || !providerMenuFloats(row)) return;
+  row.open = false;
+  row.querySelector('summary')?.focus();
+});
+document.addEventListener('focusout', e => {
+  const row = e.target?.closest?.('details.provider-more[open]');
+  if (row && e.relatedTarget && !row.contains(e.relatedTarget) && providerMenuFloats(row)) row.open = false;
+});
 function closeModal() { if (savingProvider) return toast('正在保存，请稍候'); hideDialog(); $('m-key').value = ''; keyDraft = []; modelDraft = []; resetModelDiscovery(); }
 
 // 多 Key(同渠道多账号):弹窗里维护清单,卡片下拉里切当前生效那把

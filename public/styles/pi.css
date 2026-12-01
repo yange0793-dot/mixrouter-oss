@@ -8,29 +8,41 @@
 #nav-pi.active .appdot { outline: 3px solid var(--accent-soft); }
 #view-pi { min-width: 0; }
 #view-pi h2 { margin: 0 0 10px; font-size: 14px; letter-spacing: 0; }
-.pi-connection { padding: 10px 0; border-bottom: 1px solid var(--border); }
+/* 外壳把标题和按钮搬进顶栏后,本页 .head 只剩读屏标题;收掉它的下边距,页签贴着页面顶部开始。 */
+body.shell-ready #view-pi > .head { margin-bottom: 0; }
+/* 接入状态一段:当前配置、连接详情、目录与保存状态,末尾一条分隔线接渠道库。 */
+.pi-connection { padding: 0; border-bottom: 0; }
 .pi-current-config {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1.5fr) minmax(0, .8fr);
-  gap: 10px 0; margin: 0 0 8px;
+  gap: 12px 0; margin: 0 0 4px; padding: 8px 0;
 }
 .pi-current-config > div { min-width: 0; padding: 0 16px; }
 .pi-current-config > div:first-child { padding-left: 0; }
 .pi-current-config > div:last-child { padding-right: 0; }
 .pi-current-config > div + div { border-left: 1px solid var(--border-soft); }
-.pi-current-config dt { color: var(--dim); font-size: 12px; margin-bottom: 5px; }
+.pi-current-config dt { color: var(--dim); font-size: 12px; margin-bottom: 4px; }
 .pi-current-config dd { margin: 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .pi-current-config dd.mono { font-size: 13px; }
 .pi-current-config small { display: block; margin-top: 4px; color: var(--dim); font-size: 12px; overflow-wrap: anywhere; }
 .pi-connection .connection-details { margin: 0; }
-.pi-connection summary { font-size: 12.5px; }
+.pi-connection summary { padding: 4px 0; font-size: 12.5px; }
 .pi-facts { margin: 10px 0; display: grid; gap: 8px; font-size: 13px; }
 .pi-facts > div { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; }
 .pi-facts > div[hidden] { display: none; }
 .pi-facts dt { color: var(--dim); }
 .pi-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .pi-facts code { font-size: 12.5px; }
-.pi-catalog-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; padding: 10px 0; }
-#pi-catalog-status { flex: 1 1 240px; min-width: 0; }
+.pi-catalog-bar {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px;
+  margin: 0 0 24px; padding: 8px 0 12px; border-bottom: 1px solid var(--border-soft);
+}
+.pi-status-line {
+  display: flex; flex: 1 1 320px; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; margin: 0;
+  color: var(--dim); font-size: 12.5px; line-height: 1.6;
+}
+.pi-status-line > .hint { margin: 0; font-size: inherit; line-height: inherit; }
+#pi-catalog-status { min-width: 0; }
+#pi-catalog-status:not(:empty) + #pi-status::before { content: "·"; margin-right: 8px; color: var(--faint); }
 #pi-sync { flex: 0 0 auto; }
 .pi-model-section { padding: 12px 0; }
 #pi-form { max-width: 860px; }
@@ -41,7 +53,7 @@
 .pi-actions { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; margin-top: 12px; }
 .pi-actions > .field { margin: 0; flex: 0 1 250px; min-width: 0; }
 #pi-save { min-width: 92px; flex-shrink: 0; }
-#pi-status { margin: 0 0 8px; line-height: 1.6; overflow-wrap: anywhere; }
+#pi-status { min-width: 0; overflow-wrap: anywhere; }
 #view-pi [data-kind="ok"] { color: var(--ok-text); }
 #view-pi [data-kind="warn"] { color: var(--warn-text); }
 #view-pi [data-kind="error"] { color: var(--err-text); }

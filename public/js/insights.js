@@ -128,9 +128,10 @@ function insightsCapability(entry, field) {
   return { value, source: ['manual', 'default'].includes(cap?.source) ? cap.source : 'unknown' };
 }
 
+// 来源是值后面同一行的 dim 小字(insights.css),不是胶囊;胶囊只留给请求状态。
 function insightsSourceBadge(source) {
-  if (source === 'default') return ' <span class="badge insights-src" title="MixRouter 默认声明图片输入">默认</span>';
-  return source === 'manual' ? ' <span class="badge info insights-src" title="手工登记的能力声明">手动</span>' : '';
+  if (source === 'default') return '<span class="insights-src" title="MixRouter 默认声明图片输入">默认</span>';
+  return source === 'manual' ? '<span class="insights-src is-manual" title="手工登记的能力声明">手动</span>' : '';
 }
 
 // full = 详情面板:数字写完整千分位;表格里缩写成 K/M,完整数字进 title。
@@ -145,8 +146,8 @@ function insightsCapCell(entry, field, full = false) {
     return `${full ? `<span class="insights-value">${fmtCount(n)}</span>` : insightsTokHtml(n)}${badge}`;
   }
   if (field === 'vision') {
-    if (value === true) return `<span class="badge info insights-cap">支持</span>${badge}`;
-    if (value === false) return `<span class="badge off insights-cap">不支持</span>${badge}`;
+    if (value === true) return `<span class="insights-cap is-yes">支持</span>${badge}`;
+    if (value === false) return `<span class="insights-cap is-no">不支持</span>${badge}`;
     return unknown;
   }
   const levels = Array.isArray(value) ? value.filter(level => typeof level === 'string' && level) : [];
@@ -188,7 +189,7 @@ function insightsHasCapability(entry) {
 
 function insightsDefaultVisionBadge(entry) {
   return insightsCapability(entry, 'vision').source === 'default'
-    ? '<span class="badge info insights-cap" title="MixRouter 默认支持图片输入">多模态</span>' : '';
+    ? '<span class="insights-cap is-default" title="MixRouter 默认支持图片输入">多模态</span>' : '';
 }
 
 function insightsModelRow(entry, index, layout) {
