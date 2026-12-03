@@ -11,6 +11,8 @@ const { createUsageSummary } = require('../lib/usage/summary');
 const { runtimeConfig } = require('../lib/runtime/config');
 const { testEnv } = require('../scripts/run-tests');
 
+// The archived parser remains reusable in isolation. Production local discovery
+// must not construct it or read Harness sessions, even with legacy environment keys.
 const now = Date.now(), time = now - 2000;
 const header = (id = 'session-one', version = 4) => ({ type: 'session', version, id, createdAt: now - 10000,
   cwd: '/PRIVATE_PATH_SENTINEL', isSeeded: false, delegationDepth: 0 });
@@ -163,24 +165,30 @@ test('DSH future format and corrupt complete frames expose warnings without tran
   }
 });
 
-test('DSH source flows through summary, paging, filters and model outcomes without inventing HTTP status', async t => {
-  const f = fixture(t); f.write('one', [header(), route(), assistant()]);
+test('runtime local usage and dashboard filters exclude retired DSH accounting', async t => {
+  const f = fixture(t), file = f.write('one', [header(), route(), assistant()]);
+  const before = fs.readFileSync(file);
   const localUsage = createLocalSessionUsage(f.options);
   const summary = createUsageSummary({ localUsage, now: () => now });
-  const result = await summary.summarize({ range: 'today', dashboard: '1', search: 'response-one' });
-  assert.equal(result.totals.reqs, 1); assert.equal(result.totals.tokens_total, 100);
-  assert.equal(result.totals.tokens_in, 50); assert.equal(result.scope.local_usage.dsh, 1);
-  assert.equal(result.scope.local_usage.codex, 0); assert.equal(result.scope.source, 'gateway+local');
-  assert.equal(result.scope.status_samples, 1); assert.equal(result.totals.ok_rate, 100);
-  assert.equal(result.totals.speed_tps, null);
-  assert.deepEqual(result.dashboard.outcomes, { succeeded: 1, failed: 0 });
-  const row = result.dashboard.records.rows[0];
-  assert.equal(row.source, 'dsh-local'); assert.equal(row.status, null); assert.equal(row.in, 50);
-  assert.equal(result.dashboard.by_channel[0].channel, 'id:dsh:ag');
-  assert.equal((await summary.summarize({ range: 'today', dashboard: '1', status: 'ok' })).totals.reqs, 1);
-  assert.equal((await summary.summarize({ range: 'today', dashboard: '1', status: 'unknown' })).totals.reqs, 0);
-  assert.equal((await summary.summarize({ range: 'today', dashboard: '1',
-    status_code: 'unknown', channel: 'id:dsh:ag' })).totals.reqs, 1);
+  const readdir = fs.promises.readdir;
+  let harnessReads = 0;
+  fs.promises.readdir = function (dir, ...args) {
+    if (String(dir).startsWith(path.join(f.root, 'sessions'))) harnessReads++;
+    return readdir.call(fs.promises, dir, ...args);
+  };
+  try {
+    for (const filter of [{}, { search: 'response-one' }, { status: 'ok' }, { status: 'unknown' },
+      { status_code: 'unknown', channel: 'id:dsh:ag', limit: 1 }]) {
+      const result = await summary.summarize({ range: 'today', dashboard: '1', ...filter });
+      assert.equal(result.totals.reqs, 0);
+      assert.equal(result.totals.tokens_total, 0);
+      assert.equal(Object.hasOwn(result.scope.local_usage, 'dsh'), false);
+      assert.deepEqual(result.dashboard.records.rows, []);
+      assert.deepEqual(result.dashboard.by_channel, []);
+    }
+  } finally { fs.promises.readdir = readdir; }
+  assert.equal(harnessReads, 0, 'retired source is not scanned, not merely filtered out');
+  assert.deepEqual(fs.readFileSync(file), before);
 });
 
 test('DSH retention and entry caps apply to accounting metadata and custom ranges', async t => {
@@ -194,7 +202,7 @@ test('DSH retention and entry caps apply to accounting metadata and custom range
   assert.equal((await f.reader.read({ from: time + 50 })).rows.length, 1);
 });
 
-test('live application usage API includes configured Harness metadata without touching routes or source files', async t => {
+test('live application usage API ignores legacy Harness home without touching routes or source files', async t => {
   const f = fixture(t), file = f.write('one', [header(), route(), assistant()]);
   const before = fs.readFileSync(file);
   const { createApplication } = require('../lib/application');
@@ -208,9 +216,10 @@ test('live application usage API includes configured Harness metadata without to
   const response = await fetch(`http://127.0.0.1:${server.address().port}/api/usage?range=today&dashboard=1`);
   assert.equal(response.status, 200);
   const result = await response.json();
-  assert.equal(result.scope.local_usage.dsh, 1);
-  assert.equal(result.totals.tokens_total, 100);
-  assert.equal(result.dashboard.records.rows[0].source, 'dsh-local');
+  assert.equal(Object.hasOwn(result.scope.local_usage, 'dsh'), false);
+  assert.equal(result.totals.tokens_total, 0);
+  assert.equal(result.totals.reqs, 0);
+  assert.deepEqual(result.dashboard.records.rows, []);
   assert.doesNotMatch(JSON.stringify(result), /PRIVATE_|apiKey|content|cwd/);
   assert.deepEqual(fs.readFileSync(file), before);
   assert.deepEqual({ routes: app._state.routes, store: app._state.store, slots: app._state.slotMap }, stateBefore);
@@ -296,13 +305,7 @@ test('native finish and interrupted flags distinguish completion, failure and ca
   assert.equal(rows.filter(r => r.outcome === 'failed').length, 1);
   assert.equal(rows.filter(r => r.outcome === 'cancelled').length, 2);
   assert.ok(rows.every(r => r.status === null));
-  const summary = createUsageSummary({ localUsage: f.reader, now: () => now });
-  const result = await summary.summarize({ range: 'today', dashboard: '1' });
-  assert.deepEqual(result.dashboard.outcomes, { succeeded: 3, failed: 3 });
-  assert.equal(result.totals.ok_rate, 50);
-  assert.equal((await summary.summarize({ range: 'today', dashboard: '1', status: 'err' })).totals.reqs, 3);
-  assert.equal((await summary.summarize({ range: 'today', dashboard: '1', status_code: 'unknown' })).totals.reqs, 6);
-  assert.doesNotMatch(JSON.stringify(result), /PRIVATE_KEY_SENTINEL/);
+  assert.doesNotMatch(JSON.stringify(rows), /PRIVATE_KEY_SENTINEL/);
 });
 
 test('failed attempts without usage are counted, with status only when explicitly recorded', async t => {
@@ -338,11 +341,11 @@ test('first-token timing survives same-step retries and uses the native settleme
   assert.equal(row.ms, 10000); assert.equal(row.ttft_ms, 2000); assert.equal(row.decode_ms, 8000);
 });
 
-test('DSH home is configurable and the test runner never inherits real accounting paths', () => {
+test('runtime config ignores retired DSH home keys and the runner strips inherited accounting paths', () => {
   const config = env => runtimeConfig({ root: '/fixture/router', home: '/fixture/home', env });
-  assert.equal(config({}).DSH_HOME, path.join('/fixture/home', '.dsh'));
-  assert.equal(config({ DSH_HOME: '/fixture/custom' }).DSH_HOME, '/fixture/custom');
-  assert.equal(config({ DSH_HOME: '/fixture/custom', MIXR_DSH_HOME: '/fixture/override' }).DSH_HOME, '/fixture/override');
+  for (const env of [{}, { DSH_HOME: '/fixture/custom' },
+    { DSH_HOME: '/fixture/custom', MIXR_DSH_HOME: '/fixture/override' }])
+    assert.equal(Object.hasOwn(config(env), 'DSH_HOME'), false);
   const isolated = testEnv({ DSH_HOME: '/PRIVATE_PATH_SENTINEL', MIXR_DSH_HOME: '/PRIVATE_PATH_SENTINEL' }, '/fixture/test');
   assert.equal(isolated.DSH_HOME, undefined); assert.equal(isolated.MIXR_DSH_HOME, undefined);
 });

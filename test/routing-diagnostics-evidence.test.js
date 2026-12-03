@@ -147,7 +147,8 @@ test('路由诊断:固定快照与真实转发的直接对照', async t => {
       ? { model, max_tokens: 8, messages: [{ role: 'user', content: sentText }] }
       : { model, input: sentText };
     const header = app === 'claude' ? 'x-claude-code-session-id' : 'session-id';
-    const actual = await request(proxyPort, endpoint, body, { [header]: session.slice(3) });
+    const userAgent = app === 'claude' ? 'claude-cli/2.0' : 'codex_cli_rs/0.1.0';
+    const actual = await request(proxyPort, endpoint, body, { [header]: session.slice(3), 'user-agent': userAgent });
     assert.equal(actual.status, 200, actual.text);
     assert.equal(mock.requests.length, 1, '本用例是单次成功首选,不混入失败重试的落点');
     const sent = mock.requests[0];

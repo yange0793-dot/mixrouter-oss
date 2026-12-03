@@ -10,12 +10,13 @@
  *   workspaceAppChanged(app)。没有这个文件时那两个 typeof 检查直接跳过,页面照常工作。
  */
 (function () {
-  const VIEWS = ['overview', 'usage', 'providers', 'compact', 'sessions', 'diagnostics', 'settings', 'insights', 'profiles'];
+  const VIEWS = ['overview', 'usage', 'providers', 'pi', 'compact', 'sessions', 'diagnostics', 'settings', 'insights', 'profiles'];
   const APPS = ['claude', 'codex'];
   const LABELS = {
     overview: '概览',
     usage: '用量统计',
     providers: '渠道与 Key',
+    pi: 'Pi',
     compact: '压缩设置',
     sessions: '会话',
     diagnostics: '诊断',
@@ -216,6 +217,7 @@
     return node && node.children ? Array.prototype.slice.call(node.children) : [];
   }
   function viewTitle(viewName, appName) {
+    if (viewName === 'pi') return 'Pi 渠道';
     if (viewName === 'providers') {
       const app = APPS.includes(appName) ? appName : DEFAULT_APP;
       return `${CLIENTS[app]} 渠道`;
@@ -325,7 +327,7 @@
   // 排在本页动作的最后,两种情况下主刷新都落在同一个位置(见 index.html 顶栏注释)。
   function syncRefresh(viewName) {
     const button = el('refresh-btn');
-    if (button) button.hidden = viewName === 'usage' || viewName === 'insights' || viewName === 'profiles';
+    if (button) button.hidden = viewName === 'usage' || viewName === 'insights' || viewName === 'profiles' || viewName === 'pi';
   }
   function eachH1(node, fn) {
     for (const child of childNodes(node)) {
@@ -442,16 +444,30 @@
     } catch { /* 没有 MutationObserver 时只在状态切换处同步 */ }
   }
 
+  let drawerAnimTimer = null;
+  function pulseDrawerAnim() {
+    try {
+      document.body.classList.add('nav-anim');
+      clearTimeout(drawerAnimTimer);
+      drawerAnimTimer = setTimeout(() => {
+        try { document.body.classList.remove('nav-anim'); } catch {}
+      }, 240);
+    } catch {}
+  }
+
   function setDrawer(open, options = {}) {
     const next = !!open;
     if (next === drawerOpen && !options.force) return;
     drawerOpen = next;
+    if (options.animate) pulseDrawerAnim();
     try { document.body.classList.toggle('nav-open', drawerOpen); } catch {}
     const toggle = el('sidebar-toggle');
     if (toggle) {
       toggle.setAttribute('aria-expanded', String(drawerOpen));
       // 桌面端这个按钮在收起侧栏后出现,它那时的用途是「展开侧栏」;窄屏才是抽屉开关。
-      toggle.setAttribute('aria-label', drawerOpen ? '关闭导航' : (rail && !isMobileDrawer() ? '展开侧栏' : '打开导航'));
+      const label = drawerOpen ? '关闭导航' : (rail && !isMobileDrawer() ? '展开侧栏' : '打开导航');
+      toggle.setAttribute('aria-label', label);
+      toggle.setAttribute('title', label);
     }
     const backdrop = el('sidebar-backdrop');
     if (backdrop) backdrop.hidden = !drawerOpen;
@@ -465,11 +481,11 @@
   }
   function openDrawer() {
     if (drawerOpen || quickOpen || isDialogOpen()) return;
-    setDrawer(true);
+    setDrawer(true, { animate: true });
   }
   function closeDrawer(options = {}) {
     if (!drawerOpen) return;
-    setDrawer(false, options);
+    setDrawer(false, { ...options, animate: options.animate !== false });
   }
   // 抽屉打开时焦点只能在这几项里循环:抽屉里的链接 + 顶栏的开关(唯一的关闭手段)。
   // 不能把整个 workspace inert 掉——开关就在里面,那样等于没有关闭方式。
@@ -547,6 +563,7 @@
     { view: 'settings', label: '设置与备份', hint: '备份清点、健康与导出', keywords: 'settings backup' },
     { view: 'providers', app: 'claude', label: 'Claude Code 渠道', hint: '渠道与 Key', keywords: 'claude anthropic' },
     { view: 'providers', app: 'codex', label: 'Codex 渠道', hint: '渠道与 Key', keywords: 'codex openai' },
+    { view: 'pi', label: 'Pi', hint: '渠道库、Key 与模型设置', keywords: 'pi 客户端 provider key' },
   ];
 
   function paletteMatches(query) {

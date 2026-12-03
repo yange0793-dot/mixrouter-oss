@@ -27,9 +27,10 @@ async function request(port, method, route, body) {
   return { status: response.status, body: JSON.parse(text), text };
 }
 const api = (method, route, body) => request(uiPort, method, route, body);
-async function call(session, model = 'session-model', extra = {}) {
+async function call(session, model = 'session-model', extra = {}, requestHeaders = {}) {
   const response = await fetch(`http://127.0.0.1:${proxyPort}/v1/messages`, {
-    method: 'POST', headers: { 'content-type': 'application/json', 'x-claude-code-session-id': session },
+    method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': 'claude-cli/2.1.219 (external, cli)',
+      'x-claude-code-session-id': session, ...requestHeaders },
     body: JSON.stringify({ model, max_tokens: 8, messages: [{ role: 'user', content: 'hi' }], ...extra }),
   });
   const text = await response.text();
@@ -192,6 +193,19 @@ test('同名模型使用明确前缀，已有会话可查看和删除', async ()
   assert.equal((await api('DELETE', `/api/sessions/${encodeURIComponent(key)}`)).status, 200);
   assert.ok(!(await api('GET', '/api/sessions')).body.sessions.some(s => s.key === key));
   assert.equal((await api('DELETE', `/api/sessions/${encodeURIComponent(key)}`)).status, 404);
+});
+
+test('Rakazo 标记覆盖伪装成 Claude Code 的 User-Agent，不持久化会话标题', async () => {
+  const session = 'rakazo-session';
+  const title = 'RAKAZO_PRIVATE_TITLE_SENTINEL';
+  const response = await call(session, 'session-model', {
+    messages: [{ role: 'user', content: title }],
+  }, { 'x-rakazo-client': 'rakazo' });
+  assert.equal(response.status, 200, response.text);
+  assert.equal(_state.sessions.has(`cc:${session}`), false);
+  const sessions = (await api('GET', '/api/sessions')).body.sessions;
+  assert.equal(sessions.some(row => row.key === `cc:${session}`), false);
+  assert.doesNotMatch(JSON.stringify(sessions), /RAKAZO_PRIVATE_TITLE_SENTINEL/);
 });
 
 test('槽位绑定的停用目标明确报错', async () => {

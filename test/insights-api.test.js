@@ -60,6 +60,7 @@ test('模型目录只读和声明保存不修改核心配置', async () => {
   assert.equal(saved.status, 200);
   assert.equal(saved.json.models[0].capabilities.context_window.value, 200000);
   assert.equal(saved.json.models[0].capabilities.vision.value, false);
+  assert.deepEqual(saved.json.codex_catalog_sync, { status: 'not_managed' });
   assert.equal(JSON.stringify([mod._state.store, mod._state.routes, mod._state.slotMap]), before);
   for (const file of ['providers.json', 'routes.json', 'slots.json', 'settings.json', 'config.toml'])
     assert.equal(fs.existsSync(path.join(dir, file)), false, `${file} 不应被声明保存写入`);
@@ -127,6 +128,26 @@ test('模型声明遵守 Host/Origin/JSON 闸门与 revision；请求列表有�
   assert.equal((await api('PUT', '/api/insights/models', { ...body, expected_revision: 'stale' })).status, 409);
   for (const limit of ['0', '-1', '501', 'NaN', '1.2'])
     assert.equal((await api('GET', '/api/insights/requests?limit=' + limit)).status, 400);
+});
+
+test('保存共享模型能力后请求刷新托管 Codex 目录', async () => {
+  const { createInsightsApi } = require('../lib/http/insights-api');
+  const { readSpecs, revisionOf } = require('../lib/model-specs');
+  const file = path.join(dir, 'sync-model-specs.json');
+  let syncs = 0, response;
+  const handler = createInsightsApi({ file, getStore: () => mod._state.store,
+    requestLog: { list: () => ({ logs: [] }) },
+    syncCodexCatalog: () => { syncs++; return { status: 'applied', unknown_aliases: [] }; },
+  });
+  const current = readSpecs(file);
+  await handler({ req: { method: 'PUT', headers: { 'content-type': 'application/json' } },
+    url: new URL('http://localhost/api/insights/models'),
+    readObject: async () => ({ app: 'claude', provider: 'pa', model: 'requested-model',
+      expected_revision: revisionOf(current), spec: { reasoning_levels: ['low', 'high'] } }),
+    send: (status, body) => { assert.equal(status, 200); response = body; },
+  });
+  assert.equal(syncs, 1);
+  assert.deepEqual(response.codex_catalog_sync, { status: 'applied', unknown_aliases: [] });
 });
 
 test('HTTP 200 但中断的记录不能显示成功，诊断接口不回显错误正文', async () => {

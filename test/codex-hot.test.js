@@ -569,6 +569,33 @@ test('Codex direct switch keeps a real-model picker with or without an original 
   assert.ok(catalog().models.every(model => !model.slug.startsWith('mixr-')));
 });
 
+test('Codex direct provider model edits refresh the managed picker and apply saved capabilities', async () => {
+  fs.writeFileSync(path.join(root, 'model-specs.json'), JSON.stringify({ version: 2, models: [
+    { model: 'next-added', spec: { reasoning_levels: ['low', 'high'] } },
+  ] }));
+  const slots = await put(activeSlots());
+  assert.equal(slots.status, 200, JSON.stringify(slots.body));
+  const switched = await request(ui, '/api/switch/native', { mode: 'direct' });
+  assert.equal(switched.status, 200, JSON.stringify(switched.body));
+  const speed = await request(ui, '/api/providers/native/speed', { mode: 'fast' });
+  assert.equal(speed.status, 200, JSON.stringify(speed.body));
+  const result = await request(ui, '/api/providers/native',
+    { model: 'next-default', models: ['next-default', 'next-added'] }, 'PUT');
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+
+  const models = catalog().models;
+  assert.ok(models.some(model => model.slug === 'next-default' && model.visibility === 'list'));
+  const added = models.find(model => model.slug === 'next-added');
+  assert.equal(added.visibility, 'list');
+  assert.deepEqual(added.supported_reasoning_levels, [
+    { effort: 'low', description: 'Fast responses with lighter reasoning' },
+    { effort: 'high', description: 'Greater reasoning depth for complex problems' },
+  ]);
+  assert.deepEqual(added.service_tiers.map(tier => tier.id), ['priority']);
+  assert.equal(config.read(file).document.get('service_tier'), 'fast');
+  assert.ok(models.every(model => !model.slug.startsWith('mixr-')));
+});
+
 test('Codex deletion and disabled targets never fall through to ordinary fallback; removed aliases leave picker', async () => {
   assert.equal((await put(activeSlots())).status, 200);
   assert.equal((await put({ main: null })).status, 200);

@@ -346,7 +346,7 @@ function insightsModelCard(group, models) {
     const observed = observation && observation.upstream_model
       ? `<span class="insights-sub" title="上游响应自报,不是身份认证">自报 ${insightsEsc(observation.upstream_model)}</span>` : '';
     return `<li><span class="ins-model"><span class="insights-model-name" title="${insightsEsc(model.model || '—')}">${insightsEsc(model.model || '—')}</span> ${insightsDefaultVisionBadge(model)}${observed}</span>`
-      + `<button class="small quiet" type="button" title="未登记;登记能力只影响本页显示,不改路由或客户端配置" onclick="insightsSelectModel(${index});insightsEditModel()">登记</button></li>`;
+      + `<button class="small quiet" type="button" title="登记能力并同步到受管 Codex 模型目录；不改路由或当前推理强度" onclick="insightsSelectModel(${index});insightsEditModel()">登记</button></li>`;
   }).join('');
   return `<section class="insights-model-card"><div class="insights-model-card-head"><span class="insights-group-name" title="渠道 ID：${insightsEsc(entry.provider || '—')}">${insightsEsc(name)}</span>`
     + `<span class="insights-group-meta">${insightsEsc(insightsAppLabel(entry.app))} · ${fmtCount(group.rows.length)} 个模型</span></div>`
@@ -545,8 +545,17 @@ async function insightsSaveModel() {
     }) });
     insightsAcceptModels(next);
     insightsState.editingModel = false;
-    insightsState.modelsMessage = '能力声明已保存（只影响本页显示，不改路由与客户端配置）。';
-    insightsState.modelsKind = 'ok';
+    const sync = next.codex_catalog_sync;
+    if (sync?.status === 'applied') {
+      insightsState.modelsMessage = '能力已保存，托管 Codex 模型目录已同步；重新打开模型菜单读取新档位。';
+      insightsState.modelsKind = 'ok';
+    } else if (sync?.status === 'failed') {
+      insightsState.modelsMessage = `能力已保存，但 Codex 模型目录同步失败：${insightsErrorText({ message: sync.error || '未知错误' })}`;
+      insightsState.modelsKind = 'error';
+    } else {
+      insightsState.modelsMessage = '能力已保存；当前 Codex 模型目录未由 MixRouter 管理，未同步。';
+      insightsState.modelsKind = 'ok';
+    }
     insightsRenderModels();
   } catch (e) {
     if (e.status === 409) {

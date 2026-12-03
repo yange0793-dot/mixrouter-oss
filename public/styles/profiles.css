@@ -27,8 +27,8 @@
 #view-profiles .profiles-scope { margin-top: 4px; }
 #view-profiles .panel > .empty { margin: 0; }
 
-/* 已保存方案与差异表:区块里的凹陷表;名称吃剩余宽度,时间 / 状态 / 操作定宽,操作靠右。 */
-#view-profiles .table-wrap { margin: 0; background: var(--panel); border: 1px solid var(--border-soft); border-radius: var(--radius); box-shadow: none; }
+/* 已保存方案与差异表:区块里的台账表;名称吃剩余宽度,时间 / 状态 / 操作定宽,操作靠右。 */
+#view-profiles .table-wrap { margin: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: none; }
 #view-profiles .table-wrap :is(th, td) { padding: 8px 12px; }
 #view-profiles .table-wrap td { vertical-align: middle; }
 .profiles-table table { min-width: 720px; }

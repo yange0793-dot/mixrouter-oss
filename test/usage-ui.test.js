@@ -1147,7 +1147,7 @@ test('HTTP 首响应保留独立含义，不冒充延迟组里的首字耗时', 
   const header = /<th[^>]*data-column="ttfb_ms"[\s\S]*?<\/th>/.exec(h.get('usage-table-head').innerHTML)[0];
   assert.match(header, /首响应/);
   assert.doesNotMatch(header, /首字/);
-  assert.match(h.get('usage-rows').innerHTML, /title="HTTP 上游响应头到达时间;不是首流事件或首 Token，Harness 本地未记录时保持空缺"/);
+  assert.match(h.get('usage-rows').innerHTML, /title="HTTP 上游响应头到达时间;不是首流事件或首 Token"/);
 });
 
 test('首内容与总耗时按来源标注，TPS 独立显示，排序和导出保留完整数值', async () => {
@@ -1155,7 +1155,7 @@ test('首内容与总耗时按来源标注，TPS 独立显示，排序和导出�
     status: 200, in: 20, out: 10, cache_read: 0 };
   const records = [
     { ...base, ms: 12345, ttfb_ms: 1000, ttft_ms: 2000 },
-    { ...base, source: 'dsh-local', status: null, outcome: 'completed', ms: 42901, ttft_ms: 30621 },
+    { ...base, source: 'codex-local', status: null, ms: 42901, ttft_ms: 30621 },
     { ...base, source: 'codex-local', ms: null },
     { ...base, ms: 0, ttft_ms: 0 },
     { ...base, source: 'codex-local', ms: 28551, ttfb_ms: 25428, ttft_ms: 25655 },
@@ -1177,8 +1177,8 @@ test('首内容与总耗时按来源标注，TPS 独立显示，排序和导出�
   assert.match(latency, /网关总耗时：MixRouter 收到请求到响应结束[\s\S]*<span>网关总耗时<\/span>[\s\S]*data-timing="ms">12.35s/);
   assert.doesNotMatch(latency, /TPS|tok\/s/);
   assert.match(rows[0], /data-column="latency"[\s\S]*<\/td><td data-column="speed_tps"/);
-  assert.match(rows[1], /总响应时间：Harness 模型阶段开始到本次响应结算[\s\S]*data-timing="ms">42.90s/);
-  assert.match(rows[1], /<span>阶段首内容<\/span>/);
+  assert.match(rows[1], /客户端总耗时：客户端发起 HTTP 请求到收到响应完成事件[\s\S]*data-timing="ms">42.90s/);
+  assert.match(rows[1], /<span>客户端首内容<\/span>/);
   assert.match(rows[2], /data-timing="ms" data-missing="true">—/);
   assert.match(rows[2], /data-timing="ttft_ms" data-missing="true">—/);
   assert.match(rows[3], /data-timing="ms">0.00s/);
@@ -1653,107 +1653,52 @@ test('本地用量在表格、成功率样本、来源、筛选与导出中保�
   assert.match(h.requests.at(-1).url, /status=unknown/);
 });
 
-for (const [app, label] of [['codex', 'OpenAI'], ['claude', 'Anthropic']]) {
-  test(`Harness 本地用量保留 ${label} 协议组并展示来源、计数和未知状态`, async () => {
+for (const [app, label, localLabel] of [['codex', 'OpenAI', 'Codex'], ['claude', 'Anthropic', 'Claude Code']]) {
+  test(`${label} 本地用量展示来源、计数和未知状态`, async () => {
     const fixture = usageFixture();
     fixture.scope.source = 'gateway+local';
     fixture.scope.status_samples = 40;
-    fixture.scope.local_usage = { codex: 0, claude: 0, dsh: 2, warnings: [] };
+    fixture.scope.local_usage = { codex: app === 'codex' ? 2 : 0, claude: app === 'claude' ? 2 : 0, warnings: [] };
     fixture.dashboard.outcomes = { succeeded: 39, failed: 1, unknown: 2 };
     fixture.dashboard.records.rows = [{
-      ts: new Date().toISOString(), app, source: 'dsh-local', provider: 'Harness provider',
-      model_in: 'model-harness', model_out: 'model-harness', in: 60, out: 10, cache_read: 40,
-      status: null, ms: null, ttfb_ms: null, request_id: 'dsh:response-one',
+      ts: new Date().toISOString(), app, source: `${app}-local`, provider: 'Local provider',
+      model_in: 'local-model', model_out: 'local-model', in: 60, out: 10, cache_read: 40,
+      status: null, ms: null, ttfb_ms: null, request_id: `${app}:response-one`,
     }];
     const h = harness({ response: fixture });
     await h.run('loadUsage()');
     const rows = h.get('usage-rows').innerHTML;
-    assert.match(rows, /DeepSeek Harness 本地/);
+    assert.match(rows, new RegExp(`${localLabel} 本地`));
     assert.match(rows, new RegExp(`data-app="${app}">${label}`));
     assert.match(rows, /用量已记录/);
     assert.doesNotMatch(rows, /badge ok|badge err|HTTP 0/);
     assert.equal(h.get('usage-ok-rate').textContent, '40 次结果样本 · 2 次结果未知');
     assert.equal(h.get('usage-fail').textContent, '失败 1 次');
-    assert.match(h.get('usage-source-detail').innerHTML, /DeepSeek Harness 本地 2 次/);
-    assert.match(h.get('usage-source-detail').innerHTML, /不改变原请求路由/);
+    assert.match(h.get('usage-source-detail').innerHTML, new RegExp(`${localLabel} 本地 2 次`));
+    assert.doesNotMatch(h.get('usage-source-detail').innerHTML, /Harness|dsh/i);
     const csv = h.run('usageCsv(usageState.data)');
     assert.match(csv, new RegExp(`"${label}"`));
     assert.match(csv, /"状态未知"/);
-    assert.match(csv, /"dsh-local"/);
+    assert.match(csv, new RegExp(`"${app}-local"`));
+    assert.doesNotMatch(csv, /dsh-local|DeepSeek Harness/i);
     assert.doesNotMatch(csv, /"成功"|"失败"/);
     h.run(`setUsageFilter('app', '${app}')`);
     assert.match(h.requests.at(-1).url, new RegExp(`app=${app}`));
   });
 }
 
-test('Harness 来源说明兼容尚未返回 dsh 计数的后端', async () => {
+test('本地用量来源说明只列 Codex 与 Claude Code', async () => {
   const fixture = usageFixture();
   fixture.scope.local_usage = { codex: 2, claude: 0, warnings: [] };
   const h = harness({ response: fixture });
   await h.run('loadUsage()');
-  assert.match(h.get('usage-source-detail').innerHTML, /DeepSeek Harness 本地 0 次/);
+  assert.match(h.get('usage-source-detail').innerHTML, /Codex 本地 2 次、Claude Code 本地 0 次/);
+  assert.doesNotMatch(h.get('usage-source-detail').innerHTML, /Harness|dsh/i);
   const html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
-  assert.match(html, /用量来自网关日志与 Codex、Claude、DeepSeek Harness 本地会话/);
+  assert.match(html, /用量来自网关日志与 Codex、Claude Code 本地会话/);
   assert.match(html, /data-usage-app="codex"/);
   assert.match(html, /data-usage-app="claude"/);
-  assert.doesNotMatch(html, /data-usage-app="dsh"/);
-});
-
-test('Harness 模型结果独立于 HTTP 状态，性能列显示真实阶段吞吐并保护缓冲流', async () => {
-  const fixture = usageFixture();
-  fixture.scope.local_usage = { codex: 0, claude: 0, dsh: 3, warnings: [] };
-  fixture.scope.status_samples = 3;
-  fixture.totals.speed_tps = 28.6;
-  fixture.totals.speed_tpm = 1716.04;
-  fixture.totals.decode_tps = 99.92;
-  fixture.totals.first_event_p50_ms = 14965;
-  fixture.totals.ttft_p50_ms = 30621;
-  fixture.dashboard.outcomes = { succeeded: 1, failed: 2, unknown: 0 };
-  const base = { ts: new Date().toISOString(), app: 'codex', source: 'dsh-local', provider: 'Harness',
-    model_out: 'native-model', status: null, ttfb_ms: null, in: 60, cache_read: 40 };
-  fixture.dashboard.records.rows = [
-    { ...base, outcome: 'completed', finish_reason: 'stop', out: 1227, ms: 42901, first_event_ms: 14965,
-      ttft_ms: 30621, decode_ms: 12280, timing_quality: 'streamed', speed_tps: 28.6, speed_tpm: 1716.04, decode_tps: 99.92 },
-    { ...base, outcome: 'failed', finish_reason: 'error', err_class: 'RATE_LIMIT', out: 0, ms: 2000 },
-    { ...base, outcome: 'cancelled', finish_reason: 'aborted', out: 1480, ms: 46534, first_event_ms: 12838,
-      ttft_ms: 45960, decode_ms: 574, timing_quality: 'buffered', speed_tps: 31.8, speed_tpm: 1908.28, decode_tps: 2578 },
-  ];
-  const h = harness({ response: fixture });
-  await h.run('loadUsage()');
-  const [completed, failed, cancelled] = h.get('usage-rows').innerHTML.split('</tr>');
-  assert.match(completed, /badge ok badge-dot[^>]*>成功/);
-  assert.match(failed, /badge err badge-dot[^>]*>失败/);
-  assert.match(cancelled, /badge muted badge-dot[^>]*>取消/);
-  assert.doesNotMatch(h.get('usage-rows').innerHTML, /HTTP 200|HTTP 0/);
-  assert.match(completed, /data-column="latency"[\s\S]*data-timing="ttft_ms">30.62s/);
-  assert.match(completed, /data-timing="ms">42.90s/);
-  assert.match(completed, /data-column="first_event_ms"[^>]*>15.0s/);
-  assert.match(completed, /data-column="speed_tps"[^>]*>28.6tok\/s/);
-  assert.match(completed, /data-column="decode_tps"[^>]*>99.9tok\/s/);
-  assert.match(completed, /data-column="speed_tpm"[^>]*>1716tok\/min/);
-  assert.match(cancelled, /流时间不完整/);
-  assert.match(cancelled, /含隐藏推理/);
-  assert.match(cancelled, /data-timing="ttft_ms" data-missing="true">—/);
-  assert.match(cancelled, /data-column="decode_tps"[^>]*>—/);
-  assert.doesNotMatch(cancelled, /2578tok\/s/);
-  assert.equal(h.get('usage-speed').textContent, '28.6tok/s');
-  assert.equal(h.get('usage-tpm').textContent, '1716tok/min');
-  assert.equal(h.get('usage-decode-speed').textContent, '99.9tok/s');
-  assert.equal(h.get('usage-first-event').textContent, '15.0s');
-  assert.equal(h.get('usage-ttft').textContent, '30.6s');
-  assert.equal(h.get('usage-ok-rate').textContent, '3 次结果样本');
-  assert.match(h.get('usage-source-detail').innerHTML, /不是滚动一分钟用量或服务商配额 TPM/);
-  const csv = h.run('usageCsv(usageState.data)');
-  assert.match(csv, /"首流事件 ms".*"首内容 ms".*"吞吐 TPS".*"吞吐 TPM".*"生成 TPS"/);
-  assert.match(csv, /"1716.04"/);
-  assert.match(csv, /"completed"/);
-  assert.match(csv, /"取消"/);
-  assert.doesNotMatch(csv, /"2578"|"45960"|"574"/);
-  assert.equal((completed.match(/<td /g) || []).length, 14);
-  for (const key of ['ms', 'first_event_ms', 'ttft_ms', 'decode_tps', 'speed_tpm']) {
-    h.run(`setUsageSort('${key}')`);
-    assert.match(h.requests.at(-1).url, new RegExp(`sort=${key}`));
-  }
+  assert.doesNotMatch(html, /DeepSeek Harness|dsh-local|data-usage-app="dsh"/i);
 });
 
 test('新性能可选列默认隐藏，旧空列偏好迁移后仍可开启并保存', async () => {

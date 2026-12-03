@@ -163,7 +163,7 @@ function renderLogRows() {
       : '<span class="dim">—</span>';
     const fo = l.failover ? ' <span class="cool" title="首选渠道失败,已转移到当前渠道">已转移</span>' : '';
     const tr = l.wire === 'chat' && (l.kind === 'responses') ? ' <span class="cool" title="responses→chat 协议翻译">协议翻译</span>' : '';
-    const appTag = l.app === 'codex' ? '<span class="badge info">OpenAI</span>' : '<span class="badge info">Anthropic</span>';
+    const appTag = `<span class="badge info">${l.app === 'pi' ? 'Pi' : l.app === 'codex' ? 'OpenAI' : 'Anthropic'}</span>`;
     // 模型名常是长串:换行会把一列撑成三行,这里只做「入 → 出」两段,超宽由列宽截断。
     // 两段都带 title —— 被省略掉的那半截才是排查时要读的原文。
     const swap = l.model_out && l.model_out !== l.model_in
@@ -173,10 +173,12 @@ function renderLogRows() {
     const errMsg = l.err ? `<span class="err-text" title="${esc(l.err)}">${esc(l.err)}</span>` : '';
     // tokens 与缓存合成一格(上行入/出,下行缓存读与命中率)。缓存读数不能只剩百分比 ——
     // 「命中 300、占比 75%」是两个不同的量,少了读数就没法判断省了多少。cacheHitText 两者都给。
-    // 入/出 0 是没记到用量的占位,显示「—」;超过 1000 缩写成 K/M/B,完整数字放 title。
+    // 入/出:usage_recorded 为 true 时上游真实计数,0 就显示 0;未记录到用量(失败/中断/无 usage)显示「—」。
+    // 旧日志没有该字段,按原口径回落:非 0 显示,0 视为未记录。超过 1000 缩写成 K/M/B,完整数字放 title。
+    const usageKnown = l.usage_recorded === true;
     const tokTitle = l.in >= 1000 || l.out >= 1000
       ? ` title="输入 ${fmtCount(l.in || 0)} / 输出 ${fmtCount(l.out || 0)}"` : '';
-    const tok = `<span class="tok-main"${tokTitle}>${l.in ? fmtTok(l.in) : '—'} / ${l.out ? fmtTok(l.out) : '—'}</span><span class="tok-sub">缓存 ${cacheHitText(l)}</span>`;
+    const tok = `<span class="tok-main"${tokTitle}>${usageKnown ? fmtTok(l.in ?? 0) : (l.in ? fmtTok(l.in) : '—')} / ${usageKnown ? fmtTok(l.out ?? 0) : (l.out ? fmtTok(l.out) : '—')}</span><span class="tok-sub">缓存 ${cacheHitText(l)}</span>`;
     return `<tr><td class="c-time" title="${fmtFullTime(l.ts)}">${fmtWhen(l.ts)}</td><td class="c-sess">${sess}</td>
       <td class="c-prov"><span class="prov-name" title="${esc(l.provider || '')}">${esc(l.provider || '—')}</span><span class="prov-meta">${appTag}${fo}${tr}</span></td>
       <td class="c-model"><span class="mdl-in" title="${esc(l.model_in || '')}">${esc(l.model_in || '—')}</span>${swap}</td>

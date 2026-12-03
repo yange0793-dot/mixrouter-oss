@@ -3,6 +3,53 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { Readable } = require('node:stream');
+
+test('request conversion forwards output_config.effort as thinkingConfig.thinkingLevel and records stats.effort', () => {
+  for (const [effort, expected] of [['low', 'low'], ['medium', 'medium'], ['high', 'high'], ['xhigh', 'xhigh'], ['max', 'xhigh']]) {
+    const stats = {};
+    const out = anthropicToGemini({ output_config: { effort }, messages: [{ role: 'user', content: 'hi' }] }, { stats });
+    assert.deepEqual(out.generationConfig.thinkingConfig, { thinkingLevel: expected, includeThoughts: true });
+    assert.equal(stats.effort, expected);
+  }
+  const untouched = anthropicToGemini({ output_config: { effort: 'bogus' }, messages: [] });
+  assert.equal(untouched.generationConfig, undefined);
+});
+
+test('signature-only thought frames stay buffered until content or a terminal arrives', async () => {
+  const part = { text: '', thoughtSignature: 'thought-signature' };
+  const partial = { candidates: [{ content: { role: 'model', parts: [part] } }] };
+  const interrupted = Readable.from([Buffer.from(`data: ${JSON.stringify(partial)}\n\n`)]);
+  interrupted.statusCode = 200;
+  const retrySink = memorySink();
+  const retry = await relayGeminiStream(interrupted, retrySink.res, 'gemini-4-neon', { mayRetry: true });
+  assert.equal(retry.retryable, true);
+  assert.equal(retrySink.text(), '');
+  const complete = { candidates: [{ content: { role: 'model', parts: [part] }, finishReason: 'STOP' }] };
+  const finished = Readable.from([Buffer.from(`data: ${JSON.stringify(complete)}\n\n`)]);
+  finished.statusCode = 200;
+  const finishSink = memorySink();
+  const result = await relayGeminiStream(finished, finishSink.res, 'gemini-4-neon');
+  assert.equal(result.aborted, false);
+  const message = collectAnthropicMessage(finishSink.text());
+  assert.equal(message.content[0].type, 'thinking');
+  assert.match(message.content[0].signature, /^mixr_gemini_/);
+  assert.equal(message.stop_reason, 'end_turn');
+});
+
+test('streaming text chunks coalesce into one text block without per-chunk block splits', async () => {
+  const frames = [
+    `data: ${JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ text: 'first ' }] } }] })}\n\n`,
+    `data: ${JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ text: 'second' }] }, finishReason: 'STOP' }] })}\n\n`,
+  ];
+  const up = Readable.from(frames.map(f => Buffer.from(f)));
+  up.statusCode = 200;
+  const sink = memorySink();
+  const relayed = await relayGeminiStream(up, sink.res, 'gemini-4-neon');
+  assert.equal(relayed.aborted, false);
+  const message = collectAnthropicMessage(sink.text());
+  assert.equal(message.content.length, 1);
+  assert.equal(message.content[0].text, 'first second');
+});
 const {
   anthropicToGemini, responsesToGemini, geminiToResponses, geminiToAnthropic,
   geminiErrorOf, relayGeminiStream, relayGeminiResponsesStream,

@@ -51,6 +51,7 @@ beforeEach(() => {
   fs.writeFileSync(codexFile, initial());
   fs.writeFileSync(claudeFile, originalClaude);
   fs.writeFileSync(path.join(temporary, 'catalog.json'), JSON.stringify({ models: [model] }));
+  fs.rmSync(path.join(temporary, 'model-specs.json'), { force: true });
   router._state.store = { claude: [], codex: [provider, chat] };
   router._state.current = { claude: '@router', codex: '@router', zcode: null };
   router._state.slotMap = { claude: {}, codex: { main: { provider: 'native' }, reviewer: { provider: 'chat' } } };
@@ -138,6 +139,62 @@ test('Codex routed catalog retains Fast from a namespaced canonical model declar
   assert.equal(main.x_mixrouter.target, 'known-model');
   assert.equal(generated.models.find(item => item.slug === 'mixr-reviewer').x_mixrouter.capabilities_known, false);
   assert.equal(fs.readFileSync(path.join(temporary, 'catalog.json'), 'utf8'), source);
+});
+
+test('Codex direct and routed catalogs consume shared model capability declarations', () => {
+  const specs = [{ model: 'gpt-6.2-astra', spec: {
+    context_window: 1050000, max_input_tokens: 922000, max_output_tokens: 128000,
+    reasoning_levels: ['low', 'medium', 'high', 'xhigh', 'max'],
+  } }];
+  const document = config.read(codexFile).document;
+  const routed = config.prepareCatalog(codexFile, document, [
+    { alias: 'mixr-main', model: 'gpt-6.2-astra', name: 'main', provider: 'native', enabled: true },
+  ], [], specs);
+  const direct = config.prepareDirectCatalog(codexFile, document, ['gpt-6.2-astra'], undefined, specs);
+  for (const prepared of [routed, direct]) {
+    const slug = prepared === routed ? 'mixr-main' : 'gpt-6.2-astra';
+    const entry = JSON.parse(prepared.content).models.find(item => item.slug === slug);
+    assert.equal(entry.context_window, 1050000);
+    assert.equal(entry.max_input_tokens, 922000);
+    assert.equal(entry.max_output_tokens, 128000);
+    assert.deepEqual(entry.supported_reasoning_levels, [
+      { effort: 'low', description: 'Fast responses with lighter reasoning' },
+      { effort: 'medium', description: 'Balances speed and reasoning depth for everyday tasks' },
+      { effort: 'high', description: 'Greater reasoning depth for complex problems' },
+      { effort: 'xhigh', description: 'Extra high reasoning depth for complex problems' },
+      { effort: 'max', description: 'Maximum reasoning depth for the hardest problems' },
+    ]);
+    assert.equal(entry.default_reasoning_level, null, '不得从公开档位猜默认值');
+    assert.equal(entry.x_mixrouter.capabilities_known, true);
+    assert.deepEqual(prepared.unknown, []);
+  }
+});
+
+test('managed Codex catalog rereads shared specs as a channel default model changes', () => {
+  fs.writeFileSync(path.join(temporary, 'model-specs.json'), JSON.stringify({ version: 2, models: [
+    { model: 'gpt-6.2-astra', spec: { context_window: 1050000, reasoning_levels: ['low', 'medium', 'high', 'xhigh', 'max'] } },
+    { model: 'gpt-6.2-sol', spec: { context_window: 900000, reasoning_levels: ['low', 'medium', 'high'] } },
+  ] }));
+  router._state.store = { claude: [], codex: [{ ...provider, model: 'gpt-6.2-astra',
+    models: ['gpt-6.2-astra', 'gpt-6.2-sol'] }] };
+  router._state.slotMap.codex.main = { provider: 'native' };
+
+  const sync = () => router.updateCodexConfig({ action: 'sync_catalog',
+    revision: router.liveState().codex.revision });
+  sync();
+  let main = JSON.parse(fs.readFileSync(path.join(temporary, 'mixrouter-model-catalog.json'), 'utf8'))
+    .models.find(item => item.slug === 'mixr-main');
+  assert.equal(main.x_mixrouter.target, 'gpt-6.2-astra');
+  assert.equal(main.context_window, 1050000);
+  assert.deepEqual(main.supported_reasoning_levels.map(item => item.effort), ['low', 'medium', 'high', 'xhigh', 'max']);
+
+  router._state.store.codex[0].model = 'gpt-6.2-sol';
+  sync();
+  main = JSON.parse(fs.readFileSync(path.join(temporary, 'mixrouter-model-catalog.json'), 'utf8'))
+    .models.find(item => item.slug === 'mixr-main');
+  assert.equal(main.x_mixrouter.target, 'gpt-6.2-sol');
+  assert.equal(main.context_window, 900000);
+  assert.deepEqual(main.supported_reasoning_levels.map(item => item.effort), ['low', 'medium', 'high']);
 });
 
 test('新渠道模型和旧的纯文本条目在路由与直连目录中都默认支持图片', () => {

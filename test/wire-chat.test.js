@@ -60,7 +60,7 @@ test('请求:system 进首条,文本消息原样,恒流式且主动要 usage', (
 });
 
 // /effort 在 chat 线上的落点。以前这里整字段不发:客户端切档,上游收到的请求一模一样。
-test('请求:output_config.effort 转成 reasoning_effort,xhigh 夹到 high', () => {
+test('请求:output_config.effort 转成 reasoning_effort,xhigh 原样透传', () => {
   const at = effort => wire.anthropicToChat({
     model: 'deepseek-flash', max_tokens: 100, output_config: { effort },
     messages: [{ role: 'user', content: '你好' }],
@@ -71,13 +71,13 @@ test('请求:output_config.effort 转成 reasoning_effort,xhigh 夹到 high', ()
   // 实测 2026-09-24:aitoken/deepseek-flash 与基元律动/glm-5.3-flash 都收 max(200),
   // 且前者的 reasoning tokens 真的随档位变(不带 2388 / low 1266 / high 1277 / max 1417)
   assert.strictEqual(at('max').reasoning_effort, 'max');
-  assert.strictEqual(at('xhigh').reasoning_effort, 'high', 'chat 口径没有 xhigh,原样发出去就是吃 400');
+  assert.strictEqual(at('xhigh').reasoning_effort, 'xhigh');
   assert.strictEqual(at('bogus').reasoning_effort, undefined, '认不出的值宁可不发');
   assert.strictEqual(wire.anthropicToChat({ model: 'm', messages: [] }).reasoning_effort, undefined,
     '客户端没选档位时不替它造一个默认档:那样日志分不清这档是谁定的');
   const stats = {};
   wire.anthropicToChat({ model: 'm', output_config: { effort: 'xhigh' }, messages: [] }, { stats });
-  assert.strictEqual(stats.effort, 'high', 'stats 记的是真的发出去那个值,不是客户端想要的');
+  assert.strictEqual(stats.effort, 'xhigh', 'stats 记的是真的发出去那个值,不是客户端想要的');
 });
 
 test('请求:[1M] 后缀不发给上游', () => {

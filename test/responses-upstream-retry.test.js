@@ -96,7 +96,11 @@ before(async () => {
   await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
   proxy = await mod.listen(0, mod.proxyHandler);
 });
-beforeEach(() => {
+beforeEach(async () => {
+  // A timed-out request can still be waiting for its fixture socket callbacks.
+  // Close those sockets before replacing the shared reply function and counters.
+  for (const socket of sockets) socket.destroy();
+  await waitFor(() => sockets.size === 0, { label: '上一用例的上游连接已关闭' });
   hits = 0; seen = []; finishedResponses = 0;
   mod._state.sessions.clear(); mod._state.cooldowns = {}; mod._state.resetPools();
   configure();

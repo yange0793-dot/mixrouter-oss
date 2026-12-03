@@ -145,12 +145,30 @@ test('白名单与代理源码的 entry 字段实际集合双向相等', () => {
   // resource_recovery_skipped 只记录历史投影拒绝的固定分类,不含请求内容;
   // retry_reason 同理,只记固定枚举(例如 unprojected_resource_retry)。
   // provider_id / provider_app 是渠道身份(id 与所在渠道库),供用量页按渠道分组。
-  assert.equal(LOG_FIELDS.length, 47 + USAGE_PERFORMANCE_FIELDS.length);
+  assert.deepEqual([...LOG_FIELDS].sort(), [...new Set([...used, ...USAGE_PERFORMANCE_FIELDS])].sort());
   assert.equal(new Set(LOG_FIELDS).size, LOG_FIELDS.length);
   // 先建后挂的三个字段只能靠赋值扫出来(不在字面量里),这里单独钉住扫描有效性
   for (const f of ['think', 'reasoning', 'tools_dropped', 'effort', 'images_removed', 'image_bytes_saved',
-    'images_recompressed', 'recompressed_bytes_saved']) {
+    'images_recompressed', 'recompressed_bytes_saved', 'usage_recorded']) {
     assert.ok(assigned.has(f), `${f} 应由赋值扫描命中(它是先建后挂的)`);
+  }
+});
+
+test('usage_recorded preserves true, false and absent through disk and history projection', async t => {
+  const root = tmpDir();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, 'requests.jsonl');
+  const log = createRequestLog({ file, retentionDays: 0, maxEntries: 0 });
+  t.after(() => log.flush());
+  log.append(entry({ request_id: 'observed-zero', in: 0, out: 0, usage_recorded: true }));
+  log.append(entry({ request_id: 'unreported', in: 0, out: 0, usage_recorded: false }));
+  log.append(entry({ request_id: 'legacy', in: 0, out: 0 }));
+  const disk = readAll(file).trim().split('\n').map(line => JSON.parse(line));
+  const history = (await log.listHistory({ limit: 10 })).logs;
+  for (const rows of [disk, history, log.list().logs]) {
+    assert.equal(rows.find(row => row.request_id === 'observed-zero').usage_recorded, true);
+    assert.equal(rows.find(row => row.request_id === 'unreported').usage_recorded, false);
+    assert.equal(Object.hasOwn(rows.find(row => row.request_id === 'legacy'), 'usage_recorded'), false);
   }
 });
 

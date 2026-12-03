@@ -430,7 +430,7 @@ test('summary passes channel and protocol filters plus the manual/cache refresh 
       local({ provider_id: 'p3', provider: 'Shared', app: 'codex', provider_app: 'claude' }),
     ], providerTiming: {
       sync: async options => { calls.push(options); return { connections: [], warnings: [] }; },
-      match: () => null,
+      matchAll: rows => rows.map(() => null),
     } });
   const query = { dashboard: '1', timing: 'provider' };
   await summary.summarize({ ...query, channel: 'id:p1', timing_refresh: 'force' });

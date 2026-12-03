@@ -19,6 +19,7 @@ Object.assign(process.env, {
   MIXR_CODEX_CONFIG: path.join(HOME, 'codex.toml'),
   MIXR_ZCODE_CONFIG: path.join(HOME, 'zcode.json'),
   MIXR_DSH_CONFIG: path.join(HOME, '.dsh', 'profile.yml'),
+  MIXR_DSH_HOME: path.join(HOME, '.dsh'),
   MIXR_DSH_APP: path.join(TMP, 'absent-harness'),
   MIXROUTER_PORT: '0', MIXUI_PORT: '0', MIXROUTER_ALT_PORTS: '',
   MIXR_MAX_ATTEMPTS: '1', MIXR_CONV_RETRIES: '0', MIXR_RETRY_DELAY_MS: '0',
@@ -136,6 +137,36 @@ test('removed Harness and ZCode console APIs return 404 and expose no client bas
   assert.equal(fs.existsSync(path.join(TMP, 'dsh.json')), false);
   assert.equal(fs.existsSync(path.join(TMP, 'harness.json')), false, 'Harness 运行数据不再生成');
   assert.equal(fs.existsSync(process.env.MIXR_ZCODE_CONFIG), false, 'ZCode 配置文件不再被读写');
+});
+
+test('usage API never reads or returns local Harness session records', async () => {
+  const dir = path.join(HOME, '.dsh', 'sessions', 'project');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'session.v4.jsonl');
+  const now = Date.now();
+  const records = [
+    { type: 'session', version: 4, id: 'retired-session' },
+    { type: 'request/header', time: now - 1000,
+      data: { header: { config: { provider: 'retired', model: 'retired-model' } } } },
+    { type: 'assistant/message', time: now, data: {
+      turn: 1, step: 1, usage: { inputTokens: 20, outputTokens: 10, totalTokens: 30 },
+      message: { id: 'retired-response', role: 'assistant', content: [],
+        source: { kind: 'model', provider: 'retired', model: 'retired-model',
+          replayState: { response: { api: 'openai-responses', responseId: 'retired-response' } } } },
+      stream: [],
+    } },
+  ];
+  const bytes = Buffer.from(records.map(row => JSON.stringify(row)).join('\n') + '\n');
+  fs.writeFileSync(file, bytes);
+  try {
+    const response = await request(ui, '/api/usage?range=today&dashboard=1&limit=200');
+    assert.equal(response.status, 200);
+    assert.equal(Object.hasOwn(response.data.scope.local_usage, 'dsh'), false);
+    assert.doesNotMatch(JSON.stringify(response.data.dashboard.records.rows), /dsh-local|retired-session|retired-response/);
+    assert.deepEqual(fs.readFileSync(file), bytes, 'the retired source file stays untouched');
+  } finally {
+    fs.rmSync(path.join(HOME, '.dsh'), { recursive: true, force: true });
+  }
 });
 
 test('ordinary model listing and both health endpoints still work without a configured Harness pool', async () => {

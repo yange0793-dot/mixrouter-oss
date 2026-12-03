@@ -61,7 +61,7 @@ const ask = (model, extra = {}) => raw(proxyPort, 'POST', '/v1/messages',
 // 所以无论 /api/attempts 有没有接线,日志键集都是同一套。
 const RUNTIME_FIELDS = ['app', 'attempts', 'bytes_in', 'cache_read', 'cache_write', 'context', 'effort', 'err', 'err_class', 'failover', 'in', 'key_id', 'key_source', 'kind', 'model_in',
   'model_out', 'ms', 'out', 'pool', 'provider', 'provider_app', 'provider_id', 'request_id', 'rule', 'session', 'session_kind', 'slot', 'status', 'sticky',
-  'strategy', 'stream', 'ts', 'ttfb_ms', 'upstream_model', 'wire', 'source', 'usage_normalized'].sort();
+  'strategy', 'stream', 'ts', 'ttfb_ms', 'upstream_model', 'wire', 'source', 'usage_normalized', 'usage_recorded'].sort();
 const keysOf = o => Object.keys(o).sort();
 // 槽位分组合计。瘦身后普通路由规则已删除,唯一能给请求打上 slot 标签的路径是槽位别名,
 // 但本文件前面那几条脱敏用例会故意打一条 `mixr-haiku`(要验"不在用渠道的密钥也脱敏"),

@@ -48,7 +48,8 @@ body.shell-ready :is(#view-compact, #view-settings, #view-insights, #view-profil
 @media (prefers-reduced-motion: reduce) { .cfg-more > summary::before { transition: none; } }
 /* 必须在展开说明前看见的区别；不是普通灰色说明，也不冒充故障。 */
 #view-compact .cfg-critical, #view-settings .cfg-critical {
-  margin: 12px 0 0; padding-left: 10px; border-left: 2px solid var(--accent-line);
+  margin: 12px 0 0; padding: 8px 12px; border: 1px solid var(--accent-line);
+  border-radius: var(--radius); background: var(--accent-soft);
   color: var(--text); font-size: 13px; line-height: 1.6;
 }
 #view-compact .cfg-critical strong, #view-settings .cfg-critical strong { font-weight: 600; }

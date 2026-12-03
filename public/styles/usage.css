@@ -111,7 +111,7 @@
   font-size: 12.5px; color: var(--dim); white-space: nowrap;
 }
 #view-usage .usage-today > b {
-  font: 600 26px/1.2 var(--sans); letter-spacing: 0; color: var(--text);
+  font: 600 24px/1.2 var(--mono); letter-spacing: 0; color: var(--text);
   font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 #view-usage .usage-today > small {
@@ -203,14 +203,16 @@
 
 /* ---- Metric cards ----------------------------------------------------------- */
 #view-usage .usage-grid {
-  display: grid; grid-template-columns: 1fr 1.5fr 1fr 1fr; gap: 0; margin: 0 0 22px;
+  display: grid; grid-template-columns: 1fr 1.5fr 1fr 1fr; gap: 0;
+  margin: 0 0 20px; padding: 14px 0;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
 }
 #view-usage .usage-grid .metric {
-  min-width: 0; padding: 0 20px; background: transparent; border: 0; border-right: 1px solid var(--border);
+  min-width: 0; padding: 2px 18px; background: transparent; border: 0; border-right: 1px solid var(--border-soft);
   border-radius: 0; box-shadow: none;
 }
-#view-usage .usage-grid .metric:first-child { padding-left: 0; }
-#view-usage .usage-grid .metric:last-child { border-right: 0; }
+#view-usage .usage-grid .metric:first-child { padding-left: 18px; }
+#view-usage .usage-grid .metric:last-child { border-right: 0; padding-right: 18px; }
 #view-usage .usage-grid .metric::before,
 #view-usage .usage-grid .metric::after { display: none; }
 #view-usage .usage-grid .metric-label {
@@ -501,7 +503,7 @@
 #view-usage #usage-count { margin: 0; font-size: 12.5px; color: var(--dim); font-variant-numeric: tabular-nums; }
 #view-usage .usage-table {
   width: 100%; min-width: 0; max-width: 100%; margin: 0; max-height: 62vh; overflow: auto; overscroll-behavior-x: contain;
-  background: var(--surface); border: 0; border-bottom: 1px solid var(--border); border-radius: 0;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
   box-shadow: none; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent;
 }
 #view-usage .usage-table:focus-visible { outline-offset: 2px; }
@@ -886,10 +888,11 @@
 
 /* ---- Metrics + detail ledger ----------------------------------------------- */
 #view-usage .usage-grid {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) repeat(2, minmax(0, 1fr)); gap: 0; margin: 0 0 16px; padding: 0 0 16px;
-  border-bottom: 1px solid var(--border);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) repeat(2, minmax(0, 1fr)); gap: 0;
+  margin: 0 0 16px; padding: 14px 0;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
 }
-#view-usage .usage-grid .metric { padding-top: 4px; padding-bottom: 0; }
+#view-usage .usage-grid .metric { padding-top: 2px; padding-bottom: 2px; }
 #view-usage .usage-detail-head {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
   gap: 8px 16px; margin: 0; padding: 0; border-bottom: 1px solid var(--border);
@@ -902,8 +905,8 @@
 #view-usage .usage-records-window { padding: 12px 0; }
 #view-usage .usage-records-window .hint { flex: 1 1 280px; }
 #view-usage .usage-table {
-  max-height: min(62vh, 720px); border: 0; border-bottom: 1px solid var(--border);
-  border-radius: 0; background: var(--surface);
+  max-height: min(62vh, 720px); border: 1px solid var(--border);
+  border-radius: var(--radius); background: var(--surface);
 }
 #view-usage .usage-table table { min-width: 100%; }
 #view-usage .usage-pagination { gap: 8px 16px; margin: 0; padding: 12px 0; }
@@ -913,9 +916,9 @@
 #view-usage .usage-analytics { margin-top: 16px; }
 
 @media (max-width: 1100px) {
-  #view-usage .usage-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 16px; }
+  #view-usage .usage-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 14px; }
   #view-usage .usage-grid .metric:nth-child(2) { border-right: 0; }
-  #view-usage .usage-grid .metric:nth-child(3) { padding-left: 0; }
+  #view-usage .usage-grid .metric:nth-child(3) { padding-left: 18px; }
   #view-usage .usage-detail-head { align-items: center; }
   #view-usage .usage-detail-tabs { gap: 16px; }
   #view-usage .usage-table-tools { justify-content: flex-end; }

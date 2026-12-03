@@ -8,6 +8,7 @@ const path = require('node:path');
 const http = require('node:http');
 const { spawn } = require('node:child_process');
 const { FIXED_PREFIX } = require('../lib/routing/compact-signature');
+const { sessionIdentity } = require('../lib/session/identity');
 const { waitFor } = require('./wait-for');
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'mixr-session-routing-'));
@@ -239,7 +240,7 @@ before(async () => {
   ui = await mod.listen(0, mod.apiHandler); proxy = await mod.listen(0, mod.proxyHandler);
 });
 
-beforeEach(() => {
+beforeEach(async () => {
   mod._state.store = { claude: [makeProvider('primary'), makeProvider('secondary')],
     codex: [makeProvider('cx-primary', 'responses'), makeProvider('cx-chat', 'chat')] };
   mod._state.store.claude[0].models.push('ordinary-model');
@@ -247,7 +248,10 @@ beforeEach(() => {
   mod._state.slotMap = { claude: { main: { provider: 'primary', model: 'shared-model' },
     haiku: { provider: 'primary', model: 'shared-model' } },
   codex: { main: { provider: 'cx-primary' }, chat: { provider: 'cx-chat' } } };
-  mod._state.sessions.clear(); mod._state.cooldowns = {};
+  // Cancel the parent's delayed save before a restart child shares this directory.
+  const cleared = await api('/api/sessions', 'DELETE');
+  assert.equal(cleared.status, 200, cleared.text);
+  mod._state.cooldowns = {};
   mod._state.resetPools();
   onHit = null; hits.length = 0;
   saveFixtureFiles();
@@ -298,12 +302,20 @@ test('migrate legacy pins, keys and slot overrides before serving the first requ
     'cc:B': { ...common, pinned: false, providerId: 'primary', model: 'ordinary-model', ruleId: 'model:primary',
       routing: routing({ primary: 'missing-key' }) },
     'cx:C': { ...common, app: 'codex', routing: routing({}, { removed: { provider: 'cx-chat' } }) },
+    'cxf:fedcba9876543210': { ...common, app: 'codex' },
+    'fp:0123456789abcdef': { ...common, label: 'Rakazo old session title' },
+    anon: { ...common, label: 'Anonymous old session title' },
+    'cx-anon': { ...common, app: 'codex', label: 'Anonymous Codex old title' },
   };
   fs.writeFileSync(path.join(TMP, 'sessions.json'), JSON.stringify({ version: 1, bindings: legacy }));
   const child = await restartFixture();
   try {
     const migrated = JSON.parse(diskSessions()).bindings;
-    for (const [key, row] of Object.entries(legacy)) {
+    const retainedKeys = ['cc:A', 'cc:B', 'cx:C', 'cxf:fedcba9876543210'];
+    assert.deepEqual(Object.keys(migrated).sort(), retainedKeys.sort());
+    assert.ok(!JSON.stringify(migrated).includes('Rakazo old session title'));
+    for (const key of retainedKeys) {
+      const row = legacy[key];
       const { pinned, routing, ...rest } = row;
       assert.deepEqual(migrated[key], pinned ? { ...rest, providerId: '', model: '', ruleId: '' } : rest);
     }
@@ -579,13 +591,27 @@ test('fixed Key never switches accounts or channels; provider-only binding keeps
 test('binding writes validate the full session identity, provider, model and Key', async () => {
   const id = 'binding-validation';
   assert.equal((await send(id)).status, 200);
-  assert.equal((await send('', { sessionless: true })).status, 200);
+  const rakazoTitle = 'Rakazo private conversation title';
+  const rakazoClaudeId = 'rakazo-claude-thread';
+  assert.equal((await send(rakazoClaudeId, { sessionless: true, marker: rakazoTitle,
+    headers: { 'user-agent': 'rakazo/fixture', 'x-claude-code-session-id': rakazoClaudeId },
+    body: { system: 'Rakazo private system prompt' } })).status, 200);
+  const rakazoOpenAiId = 'rakazo-openai-thread';
+  assert.equal((await send(rakazoOpenAiId, { app: 'codex', marker: rakazoTitle,
+    headers: { 'user-agent': 'rakazo/fixture', originator: 'rakazo' } })).status, 200);
   assert.equal((await send('', { sessionless: true, body: { messages: [] } })).status, 200);
   const rows = await listSessions();
-  const fingerprint = rows.find(row => row.key.startsWith('fp:'));
-  const anon = rows.find(row => row.key === 'anon');
-  assert.equal(fingerprint.session_binding_editable, false);
-  assert.equal(anon.session_binding_editable, false);
+  assert.ok(rows.every(row => /^(?:cc:|cx:|cxf:)/.test(row.key)));
+  assert.ok(!JSON.stringify(rows).includes(rakazoTitle));
+  assert.ok(!rows.some(row => row.key === sessionKey(rakazoOpenAiId, 'codex')));
+  const stored = diskSessions();
+  assert.ok(!stored.includes(rakazoTitle));
+  assert.ok(!stored.includes('Rakazo private system prompt'));
+  const fingerprint = sessionIdentity({ headers: {} }, {
+    system: 'Rakazo private system prompt', messages: [{ role: 'user', content: rakazoTitle }],
+  }, 'claude');
+  assert.equal(fingerprint.kind, 'fingerprint');
+  assert.ok(!rows.some(row => row.key === fingerprint.key));
   const binding = { provider: 'primary', key_id: 'account-a' };
   await bind(id, binding);
   const before = diskSessions();
@@ -595,8 +621,8 @@ test('binding writes validate the full session identity, provider, model and Key
 
   for (const [route, body, status] of [
     [bindingPath('absent'), { binding }, 404],
-    [`/api/sessions/${encodeURIComponent(fingerprint.key)}/binding`, { binding }, 400],
-    ['/api/sessions/anon/binding', { binding }, 400],
+    [`/api/sessions/${encodeURIComponent(fingerprint.key)}/binding`, { binding }, 404],
+    ['/api/sessions/anon/binding', { binding }, 404],
     ...[{}, { binding: 'primary' }, { binding: { provider: 'cx-primary' } }, { binding: { provider: 'disabled' } },
       { binding: { provider: 'no-model' } }, { binding: { provider: 'primary', key_id: 42 } },
       { binding: { provider: 'primary', key_id: 'unknown' } }, { binding: { provider: 'primary', key_id: 'account-b' } },

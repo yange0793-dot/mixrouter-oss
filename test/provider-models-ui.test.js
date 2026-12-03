@@ -159,6 +159,16 @@ async function harness(data = fixture()) {
   };
 }
 
+const closeProviderModal = async h => {
+  h.run('closeModal()');
+  // 确认框 resolve 后 closeModal 的收尾(hideDialog/clearProviderDraft)在微任务里,
+  // 等到弹窗真的关掉(activeDialog 清空)再返回,后续 openProvider 才不会被 guard 挡掉。
+  for (let i = 0; i < 50 && h.run('activeDialog') !== null; i++) {
+    if (h.run('!!confirmResolve')) h.run('finishConfirm(true)');
+    await new Promise(r => setImmediate(r));
+  }
+  if (h.run('activeDialog') !== null) throw new Error('closeModal 未完成');
+};
 const providerReqs = h => h.requests.filter(r => r.url === '/api/providers/models');
 
 test('新渠道只填 URL 和 Key 就能取模型，勾选后追加到 Claude 列表且不自动保存', async () => {
@@ -308,7 +318,7 @@ test('错误、空列表与缺字段都只给状态，不写候选', async () =>
     assert.equal(h.get('m-fetch-models').disabled, false, '失败后按钮恢复可用');
   }
   const sent = providerReqs(h).length;
-  h.run('closeModal()'); h.run('openProvider()');
+  await closeProviderModal(h); h.run('openProvider()');
   h.get('m-base').value = 'https://api.example.com';
   h.fetchStub(async () => { throw new Error('should not be called'); });
   await h.run('fetchProviderModels()');
@@ -345,7 +355,7 @@ test('已保存多账号渠道：默认用当前生效 Key，可指定账号，�
   assert.equal(Object.hasOwn(providerReqs(h).at(-1).body, 'api_key'), false);
   assert.equal(JSON.stringify(providerReqs(h).map(r => r.body)).includes('***'), false, '掩码 Key 绝不上送');
   // 单 Key 渠道:留空沿用已保存 Key
-  h.run('closeModal()'); h.run("openProvider('a2')");
+  await closeProviderModal(h); h.run("openProvider('a2')");
   await h.run('fetchProviderModels()');
   assert.deepEqual(providerReqs(h).at(-1).body, { base_url: 'https://solo.example', wire_api: 'anthropic', direct: false, provider_id: 'a2' });
 });
@@ -772,10 +782,10 @@ test('#29 多 Key 渠道隐藏单行 Key;清单删空时明确提示移除凭据
   h.run('removeKeyDraft(2); removeKeyDraft(1); removeKeyDraft(0)');
   assert.equal(h.get('m-key').hidden, false);
   assert.match(h.get('m-key-hint').textContent, /留空将删除全部已保存 Key/);
-  h.run('closeModal()'); h.run("openProvider('a2')");
+  await closeProviderModal(h); h.run("openProvider('a2')");
   assert.equal(h.get('m-key').hidden, false, '单 Key 渠道照常显示');
   assert.match(h.get('m-key-hint').textContent, /留空保持不变/);
-  h.run('closeModal()'); h.run('openProvider()');
+  await closeProviderModal(h); h.run('openProvider()');
   assert.equal(h.get('m-key').hidden, false, '新建渠道照常显示');
   assert.equal(h.get('m-key-hint').textContent, '');
 });

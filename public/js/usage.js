@@ -20,8 +20,8 @@ const USAGE_PREF_KEY = 'mixr.usage.prefs';
 const USAGE_RANGE_LABELS = { today: '今天', '24h': '近 24 小时', '7d': '近 7 天', '30d': '近 30 天', all: '全部', custom: '自定义日期' };
 const USAGE_METRIC_LABELS = { tokens: 'Tokens', reqs: '请求' };
 const USAGE_TABS = ['requests', 'providers', 'models'];
-const USAGE_APP_LABELS = { claude: 'Anthropic', codex: 'OpenAI' };
-const USAGE_TIMING_SCOPES = { 'codex-local': '客户端', 'claude-local': '客户端', 'dsh-local': '阶段' };
+const USAGE_APP_LABELS = { claude: 'Anthropic', codex: 'OpenAI', pi: 'Pi' };
+const USAGE_TIMING_SCOPES = { 'codex-local': '客户端', 'claude-local': '客户端' };
 const USAGE_WEEKDAY_CHARS = ['日', '一', '二', '三', '四', '五', '六'];
 const USAGE_DETAIL_HEAD = {
   requests: ['时间', '协议组', '供应商', '模型', '新增输入', '输出', '缓存读取', '状态', '延迟', '输出 TPS', '首流事件', 'HTTP 首响应', '生成 TPS', '吞吐 TPM'],
@@ -53,6 +53,7 @@ const usageState = {
   heatSig: '', heatModel: null, heatLive: null, dailyRefs: null, heatFit: 0,
   legendResolved: false, legendHost: null, legendExtra: null,
   sourceOpen: false, trendRefs: null, trendRows: [], trendIndex: 0,
+  todayShown: false,
 };
 
 // ---- 数值格式 -------------------------------------------------------------
@@ -113,7 +114,7 @@ function usageLoadPrefs() {
     if (USAGE_RANGE_LABELS[raw.range]) usageState.range = raw.range;
     if (Object.hasOwn(USAGE_METRIC_LABELS, raw.metric)) usageState.metric = raw.metric;
     if ([0, 30, 60, 300].includes(Number(raw.interval))) usageState.interval = Number(raw.interval);
-    if (['', 'claude', 'codex'].includes(raw.app)) usageState.app = raw.app;
+    if (['', 'claude', 'codex', 'pi'].includes(raw.app)) usageState.app = raw.app;
     if (typeof raw.source === 'boolean') usageState.sourceOpen = raw.source;
     if ([25, 50, 100, 200].includes(raw.limit)) usageState.limit = raw.limit;
     if (['compact', 'comfortable'].includes(raw.density)) usageState.density = raw.density;
@@ -484,7 +485,7 @@ function setUsageRange(range) {
 }
 function setUsageFilter(key, value) {
   if (!['app', 'provider', 'model', 'statusCode', 'search'].includes(key)) return;
-  if (key === 'app' && !['', 'claude', 'codex'].includes(value)) return;
+  if (key === 'app' && !['', 'claude', 'codex', 'pi'].includes(value)) return;
   const next = value == null ? '' : String(value);
   if (usageState[key] === next) return;
   usageState[key] = next;
@@ -631,13 +632,8 @@ function usageDrillDown(key, value) {
   loadUsage();
 }
 const USAGE_BUFFERED_TIMING = '上游未提供完整逐 Token / 推理时间（含隐藏推理），首内容时间和生成 TPS 不可测；晚到工具 Token 不代表此前推理的开始。吞吐 TPS 仍按输出 / 完整模型阶段耗时计算。';
-function usageDshOutcome(row) {
-  return row.source === 'dsh-local' && ['completed', 'failed', 'cancelled'].includes(row.outcome) ? row.outcome : '';
-}
 function usageResultLabel(row) {
-  const outcome = usageDshOutcome(row);
-  if (outcome) return { completed: '成功', failed: '失败', cancelled: '取消' }[outcome];
-  if (row.status == null && ['codex-local', 'claude-local', 'dsh-local'].includes(row.source)) return '状态未知';
+  if (row.status == null && ['codex-local', 'claude-local'].includes(row.source)) return '状态未知';
   return !row.err && !row.err_class && row.status >= 200 && row.status < 400 ? '成功' : '失败';
 }
 function usageThroughput(row) {
@@ -799,7 +795,7 @@ function usageRenderCards(data) {
   set('usage-ok-rate', reqs === null ? '暂无成功率样本'
     : unknown ? `${fmtCount(samples)} 次结果样本 · ${fmtCount(unknown)} 次结果未知`
       : rate === null ? '暂无成功率样本' : `${fmtCount(samples)} 次结果样本`,
-    '成功率按已记录最终结果的请求计算；断流与取消计为失败。Harness 模型结束结果独立于 HTTP 状态，结果未知的本地用量不参与计算');
+    '成功率按已记录最终结果的请求计算；断流与取消计为失败。结果未知的客户端本地用量不参与计算');
   // 成功率低于 95% 时把数字本身染成告警色:失败是这页唯一需要人动手看的数字。
   const success = $('usage-success');
   if (success && success.classList) {
@@ -836,8 +832,51 @@ function usageRenderCards(data) {
     }
     usageRelabelTtfb(ttfb);
   }
+  usageRenderToday(data, totals);
+  usageRenderDailySummary(data);
 }
-// 静态 HTML 里的标签文字写成「首字延迟」会误导;这里就地改成「首响应」,找不到标签就只靠
+// 页面第一行:「今日 tokens 总数」。口径固定为本地日历日,不随区间/筛选变化:
+//   · 区间是 today 且无筛选时,直接用 totals(与服务端口径完全一致);
+//   · 其余情况从 daily 的今天那行取(区间覆盖今天时服务端总会带上);
+//   · 区间不含今天(如过去的自定义区间)时保留上一次读数,首读显示 0,不清空。
+// 不为它单独发请求:它只是把既有响应里的一行摆到最前面。
+function usageRenderToday(data, totals) {
+  const el = $('usage-today-tokens');
+  if (!el) return;
+  const todayKey = usageDayKey(new Date());
+  const unfiltered = !(usageState.app || usageState.provider || usageState.model || usageState.status || usageState.statusCode || usageState.search);
+  let row = null;
+  if (usageState.range === 'today' && unfiltered) {
+    const inTok = usageNum(totals.tokens_in), outTok = usageNum(totals.tokens_out), cacheRead = usageNum(totals.cache_read);
+    if (inTok !== null || outTok !== null || cacheRead !== null) {
+      row = { tokens_in: inTok || 0, tokens_out: outTok || 0, cache_read: cacheRead || 0 };
+    }
+  }
+  if (!row) row = usageDailyRows(data).find(item => item.t === todayKey)
+    || (usageState.todayShown ? null : { tokens_in: 0, tokens_out: 0, cache_read: 0 });
+  if (!row) return;
+  usageState.todayShown = true;
+  const total = (usageNum(row.tokens_in) || 0) + (usageNum(row.tokens_out) || 0) + (usageNum(row.cache_read) || 0);
+  el.textContent = fmtTok(total);
+  if (el.setAttribute) el.setAttribute('title',
+    `${fmtCount(total)} tokens = 新增输入 ${fmtCount(row.tokens_in)} + 输出 ${fmtCount(row.tokens_out)} + 缓存读取 ${fmtCount(row.cache_read)}(本地日历日,不受当前区间与筛选影响)`);
+  const split = $('usage-today-split');
+  if (split) {
+    split.innerHTML = [['新增', row.tokens_in], ['输出', row.tokens_out], ['缓存', row.cache_read]]
+      .map(([label, value]) => `<span class="usage-split"${usageTokTitle(value)}><span>${label}</span> ${fmtTok(value)}</span>`)
+      .join('');
+  }
+}
+// 「按日查看数据」收起时 summary 也要有总数:不展开看不到行,没有计数就像一个空承诺。
+// 只改 summary 文本;行数据仍由热力图那一路按需渲染,这里不算重复请求。
+function usageRenderDailySummary(data) {
+  const details = $('usage-daily-details');
+  if (!details) return;
+  const summary = usageFindChild(details, 'summary');
+  if (!summary) return;
+  const days = usageDailyRows(data).filter(row => row.reqs > 0 || row.tokens > 0).length;
+  summary.textContent = days ? `按日查看数据(共 ${days} 天)` : '按日查看数据';
+}
 // title/aria 兜底。不改 index.html(那是外壳的文件)。
 function usageRelabelTtfb(value) {
   const parent = value && value.parentNode;
@@ -1753,14 +1792,7 @@ const USAGE_ERR_LABELS = {
 // err / err_class 优先于数字上的 200(断流时 status 仍记 200)。
 function usageRecordStatus(row) {
   const status = usageNum(row.status);
-  const outcome = usageDshOutcome(row);
-  if (outcome) {
-    const label = usageResultLabel(row);
-    const details = [row.finish_reason, row.err_class, row.err].filter(Boolean).join(' · ');
-    const title = `Harness 模型结果；${status === null ? 'HTTP 状态未记录' : `HTTP ${status}`}${details ? ' · ' + details.slice(0, 300) : ''}`;
-    return `<span class="badge ${outcome === 'completed' ? 'ok' : outcome === 'failed' ? 'err' : 'muted'} badge-dot" title="${esc(title)}">${label}</span>`;
-  }
-  if (status === null && ['codex-local', 'claude-local', 'dsh-local'].includes(row.source))
+  if (status === null && ['codex-local', 'claude-local'].includes(row.source))
     return '<span class="muted" title="客户端已记录用量；HTTP 状态、请求耗时与首响应未记录">用量已记录</span>';
   const errClass = typeof row.err_class === 'string' ? row.err_class : '';
   const err = row.err ? String(row.err) : '';
@@ -1785,15 +1817,12 @@ function usageRecordRow(row) {
     : '—';
   // 每项单独显示:缺失是「—」,记录为 0 就是 0,不从其它字段推断是否回报。
   const when = fmtFullTime(row.ts);
-  const source = row.source === 'codex-local' ? 'Codex 本地' : row.source === 'claude-local' ? 'Claude 本地'
-    : row.source === 'dsh-local' ? 'DeepSeek Harness 本地' : '';
+  const source = row.source === 'codex-local' ? 'Codex 本地' : row.source === 'claude-local' ? 'Claude Code 本地' : '';
   const providerTiming = row.timing_source === 'provider';
   const timingScope = providerTiming ? '后台' : USAGE_TIMING_SCOPES[row.source] || '网关';
   const totalTitle = providerTiming
     ? row.provider_timing_id === null ? '尚未同步到这次请求的后台计时'
       : `供应商后台总耗时${row.provider_timing_precision_ms === 1000 ? '，后台精度为整秒' : ''}；本地总耗时 ${usageDuration(row.local_ms)}`
-    : row.source === 'dsh-local'
-    ? '总响应时间：Harness 模型阶段开始到本次响应结算，包含阶段内准备、等待、重试和输出，不含之前的预处理或之后的工具执行；不是 HTTP 耗时'
     : timingScope === '客户端'
       ? '客户端总耗时：客户端发起 HTTP 请求到收到响应完成事件，包含连接、上传、等待和接收；按客户端原生遥测计时，不等于供应商后台耗时'
       : '网关总耗时：MixRouter 收到请求到响应结束，包含准备、等待、重试和输出；失败或取消时截止到请求结束';
@@ -1803,9 +1832,7 @@ function usageRecordRow(row) {
     : row.timing_quality === 'buffered' ? USAGE_BUFFERED_TIMING
     : timingScope === '客户端'
       ? '客户端首内容：客户端发起 HTTP 请求到收到首个文本、推理文本或工具参数增量；不代表服务端开始生成，也不等于供应商后台首字'
-      : row.source === 'dsh-local'
-        ? '阶段首内容：Harness 模型阶段开始到首个非空文本、推理或工具增量；仅完整流时间样本'
-        : '网关首内容：MixRouter 收到请求到记录首个内容增量；不代表服务端开始生成')
+      : '网关首内容：MixRouter 收到请求到记录首个内容增量；不代表服务端开始生成')
     + (usageNum(row.ttfb_ms) === null ? '' : `；HTTP 首响应 ${usageDuration(row.ttfb_ms)}，与首内容分开计时`);
   const timingValues = [usageTokenDelay(row), usageNum(row.ms)];
   const allTimingMissing = timingValues.every(value => value === null || value < 0);
@@ -1833,7 +1860,7 @@ function usageRecordRow(row) {
     [latency],
     [fmtRate(row), `含等待吞吐 TPS = 输出 Tokens / ${timingScope}总秒数；等效输出 TPM ${usageTpmText(usageThroughputTpm(row))} = 未舍入 TPS × 60，不是服务商配额 TPM`],
     [usageDuration(row.first_event_ms), '模型阶段开始到首个已记录流事件，可能是 block-start；不是 HTTP 响应头或首 Token'],
-    [fmtTtfb(usageNum(row.ttfb_ms)), 'HTTP 上游响应头到达时间;不是首流事件或首 Token，Harness 本地未记录时保持空缺'],
+    [fmtTtfb(usageNum(row.ttfb_ms)), 'HTTP 上游响应头到达时间;不是首流事件或首 Token'],
     [fmtRate({ speed_tps: usageDecodeTps(row) }), row.timing_quality === 'buffered' ? USAGE_BUFFERED_TIMING : '生成 TPS = 输出 Tokens / 首 Token 到模型结算的秒数；仅完整逐 Token 时间样本'],
     [usageTpmText(usageThroughputTpm(row)), '等效输出吞吐 TPM = 未舍入吞吐 TPS × 60；不是滚动一分钟用量或服务商配额 TPM'],
   ];
@@ -2013,7 +2040,7 @@ function usageRenderSource(data) {
   const last = usageLocalDayKey(coverage.last_ts);
   const today = usageDayKey(new Date());
   const lines = [
-    `数据来源:${usageSourceLabel(data)}。网关请求来自本机请求日志及内存窗口；Codex、Claude 和 DeepSeek Harness 本地会话补入未经过网关的实际用量，路由请求与重复消息去重。`,
+    `数据来源:${usageSourceLabel(data)}。网关请求来自本机请求日志及内存窗口；Codex、Claude Code 本地会话补入未经过网关的实际用量，路由请求与重复消息去重。`,
     `统计区间:${usageLocalDayKey(scope.from) || '—'} – ${usageLocalDayKey(scope.to) || '—'}(${scope.timezone || '本地时区'})。`,
     first && last
       ? `当前可用日志:最早一条记录 ${first},最新一条 ${last}。这是日志里实际观察到的最早/最晚记录,既不是完整保留期,也不保证中间没有断档;每天读取都会扫到当前时刻,所以 ${last} 之后到今天(${today})没有记录的日子按「没有请求」计算,而 ${first} 之前的日期显示为「未覆盖」,不会算成 0。`
@@ -2023,17 +2050,16 @@ function usageRenderSource(data) {
     '失败次数按实际记录计数，不从四舍五入的成功率倒推。导出本页包含完整数值、请求 ID 与错误信息。',
     'Tokens 合计 = 新增输入 + 输出 + 缓存读取;缓存命中率 = 缓存读取 / (新增输入 + 缓存读取)。新增输入包含缓存写入，OpenAI 已包含在输入中的缓存读取只计算一次。页面不折算金额。',
     'Codex 原生遥测可补充直连请求的状态、客户端耗时和首响应。仅按会话、模型、完整用量与完成时间唯一对应；采集前的历史记录仍为未知，不计入成功率、失败次数或速度样本。供应商无法从历史记录确定时显示未知，不使用当前渠道倒推。',
-    '计时口径随来源标注：客户端总耗时从客户端发起 HTTP 请求到收到完成事件；网关总耗时从 MixRouter 收到请求到响应结束；DeepSeek Harness 阶段总耗时从模型阶段开始到本次助手响应结算，包含阶段内准备，不含此前预处理和之后的工具执行。未记录耗时的历史请求保持空缺。',
+    '计时口径随来源标注：客户端总耗时从客户端发起 HTTP 请求到收到完成事件；网关总耗时从 MixRouter 收到请求到响应结束。未记录耗时的历史请求保持空缺。',
     '中转站计时直接同步供应商后台的 duration_ms 与 first_token_ms，并按渠道、模型、完整用量和完成时间唯一匹配。未同步、未接入或有歧义的请求保持空缺；不使用本地计时替代。输出 TPS 同样按后台总耗时计算。',
-    '本地计时保留客户端、网关与 Harness 的原始测量。客户端直连记录由 MixRouter 读取遥测，不代表经过 MixRouter 转发。它与供应商后台的起止点和首字事件定义可能不同，差额也不能全部归因于网络。',
-    'DeepSeek Harness 本地会话仅补入已记录的统计用量，不改变原请求路由。成功、失败和取消按模型结束证据判断，独立于 HTTP 状态；没有 HTTP 响应头证据时不虚构状态码或首响应。',
-    '首流事件是模型阶段到首个记录流事件的延迟，可能是 block-start；首内容是从对应计时起点到首个已记录文本、推理文本或工具参数增量，不代表服务端开始生成。两者与 HTTP 首响应分开计时。Harness 上游未提供完整逐 Token / 推理时间（含隐藏推理）时标记「流时间不完整」，首内容与生成 TPS 留空。',
+    '本地计时保留客户端与网关的原始测量。客户端直连记录由 MixRouter 读取遥测，不代表经过 MixRouter 转发。它与供应商后台的起止点和首字事件定义可能不同，差额也不能全部归因于网络。',
+    '首流事件是请求转发后到首个记录流事件的延迟，可能是 block-start；首内容是从对应计时起点到首个已记录文本、推理文本或工具参数增量，不代表服务端开始生成。两者与 HTTP 首响应分开计时。',
     '输出 TPS = 有耗时样本的输出合计 / 对应计时口径的总秒数（含等待）；生成 TPS = 完整逐 Token 时间样本的输出合计 / 生成总秒数。等效输出吞吐 TPM = 未舍入的输出 TPS × 60，不是滚动一分钟用量或服务商配额 TPM。首内容与总耗时合并显示在延迟列，首流事件、HTTP 首响应、生成 TPS 与吞吐 TPM 可在显示设置中开启。',
     '首响应 = 上游响应头到达的时间(ttfb_ms),不是模型首个输出 token 的时间;两者不能互相替代。',
   ];
   if (scope.local_usage) {
     const local = scope.local_usage;
-    lines.splice(1, 0, `当前筛选包含 Codex 本地 ${fmtCount(local.codex)} 次、Claude 本地 ${fmtCount(local.claude)} 次、DeepSeek Harness 本地 ${fmtCount(local.dsh ?? 0)} 次。`
+    lines.splice(1, 0, `当前筛选包含 Codex 本地 ${fmtCount(local.codex)} 次、Claude Code 本地 ${fmtCount(local.claude)} 次。`
       + (local.truncated ? '本地记录已达到条数上限。' : '')
       + (local.warnings?.length ? `部分来源未读取：${local.warnings.join('；')}。` : ''));
   }

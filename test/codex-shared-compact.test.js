@@ -22,7 +22,8 @@ const message = text => ({ role: 'user', content: [{ type: 'input_text', text }]
 let ui, proxy, base;
 const request = async (server, endpoint, body, method = 'POST') => {
   const res = await fetch(`http://127.0.0.1:${server.address().port}${endpoint}`, {
-    method, headers: { 'content-type': 'application/json', 'session-id': 'shared-compact-session' },
+    method, headers: { 'content-type': 'application/json', 'user-agent': 'codex_cli_rs/0.1.0',
+      'session-id': 'shared-compact-session' },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   return { status: res.status, headers: res.headers, text: await res.text() };

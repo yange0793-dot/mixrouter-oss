@@ -102,7 +102,7 @@ test('Claude uses updated global slots in the same session on subsequent request
   const id = '628bc894-89ca-4f20-84d2-1623f1ddc028', key = 'cc:' + id;
   const send = (model = 'mixr-main') => request(`http://127.0.0.1:${proxyPort()}/v1/messages`, 'POST',
     { model, max_tokens: 32, messages: [{ role: 'user', content: 'fixture' }] },
-    { 'x-claude-code-session-id': id });
+    { 'user-agent': 'claude-cli/2.0', 'x-claude-code-session-id': id });
   mod._state.store.claude[1].enabled = true;
   const put = slot => api('/api/slots', { claude: { main: slot } }, 'PUT');
   assert.equal((await send('glm-5.3')).status, 200);

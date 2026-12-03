@@ -12,7 +12,7 @@
    侧栏收成抽屉(≤860px)时,客户端分段才回到页内(见本文件末尾的媒体查询)。 */
 :is(#view-providers, #view-pi) .provider-navigation {
   display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 24px; min-width: 0;
-  margin: 0 0 16px; border-bottom: 1px solid var(--border);
+  margin: 0 0 10px; border-bottom: 1px solid var(--border);
 }
 #view-providers .provider-navigation > .apptabs { display: none; }
 :is(#view-providers, #view-pi) .provider-sections {
@@ -32,43 +32,54 @@
 #provider-library-pane { container: provider-library / inline-size; min-width: 0; }
 #provider-models-pane { min-width: 0; }
 
-/* 接入状态:向导入口、当前配置与连接详情连成一段,不加外框;下方一条分隔线接渠道库。 */
+/* 接入状态:向导入口与当前配置合为一张整洁的状态台账卡片,避免碎线漂浮。 */
 #view-providers #readiness-entry {
-  margin: 0; padding: 0 0 8px; border: 0; border-radius: 0;
-  background: transparent; box-shadow: none;
+  margin: 0; padding: 10px 16px; border: 1px solid var(--border); border-bottom: 0;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: var(--panel); box-shadow: none;
 }
+#view-providers #readiness-entry[data-connected="true"] .readiness-entry-copy { flex-basis: auto; }
+#view-providers #readiness-entry[data-connected="true"] #readiness-entry-status {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+#view-providers #readiness-entry[data-connected="true"] .readiness-entry-icon { width: 24px; height: 24px; }
+#view-providers #readiness-entry[data-connected="true"] .readiness-entry-actions button { min-height: 28px; padding: 3px 8px; font-size: 12px; }
 #liveinfo {
-  margin: 0 0 24px; padding: 0 0 12px;
-  background: transparent; border: 0; border-bottom: 1px solid var(--border-soft);
-  border-radius: 0;
+  margin: 0 0 16px; padding: 12px 16px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+#readiness-entry:not([hidden]) + #liveinfo {
+  border-top: 1px solid var(--border-soft);
+  border-top-left-radius: 0; border-top-right-radius: 0;
 }
 #liveinfo .current-config {
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1.65fr); gap: 0;
-  margin: 0 0 4px; padding: 8px 0; border: 0;
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1.65fr); gap: 8px 0;
+  margin: 0; padding: 2px 0; border: 0;
 }
 #liveinfo .current-config.codex-config { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1.3fr) minmax(168px, .85fr); }
-#liveinfo .current-config > div { display: block; min-width: 0; padding: 0 16px; }
+#liveinfo .current-config > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px; min-width: 0; padding: 0 16px; }
 #liveinfo .current-config > div:first-child { padding-left: 0; }
 #liveinfo .current-config > div:last-child { padding-right: 0; }
 #liveinfo .current-config > div + div { border-left: 1px solid var(--border-soft); }
-#liveinfo .current-config dt { font-size: 12px; margin: 0 0 4px; color: var(--dim); }
+#liveinfo .current-config dt { font-size: 12px; margin: 0; color: var(--dim); }
 #liveinfo .current-config dd {
   margin: 0; min-width: 0; font-size: 14px; font-weight: 600; line-height: 1.45;
   color: var(--text); white-space: normal; overflow-wrap: anywhere;
 }
 #liveinfo .current-config dd.mono { font: 500 13px/1.65 var(--mono); color: var(--text); }
 #liveinfo .current-config .codex-speed-switch {
-  display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; overflow: visible;
+  display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; overflow: visible;
 }
-.codex-speed-switch button { min-height: var(--control-h); padding: 4px 9px; font-size: 12px; white-space: nowrap; }
+.codex-speed-switch button { min-height: 28px; padding: 3px 9px; font-size: 12px; white-space: nowrap; }
 .codex-speed-switch button[aria-pressed="true"] {
   color: var(--accent-text); border-color: var(--accent); background: var(--accent-soft);
 }
-#liveinfo .current-config small { display: block; margin: 4px 0 0; font-size: 12px; line-height: 1.4; color: var(--dim); }
-#liveinfo .mode-pill { display: inline-flex; align-items: center; gap: 8px; }
+#liveinfo .current-config small { display: block; flex-basis: 100%; margin: 0; font-size: 12px; line-height: 1.4; color: var(--dim); }
+#liveinfo .mode-pill { display: inline-flex; align-items: center; gap: 7px; }
 #liveinfo .mode-pill.on { color: var(--accent-text); }
 #liveinfo .mode-pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: 0 0 auto; }
-#liveinfo .connection-details { margin-bottom: 0; }
+#liveinfo .connection-details { margin: 8px 0 0; padding-top: 6px; border-top: 1px solid var(--border-soft); }
 #liveinfo .connection-details > summary { padding: 4px 0; font-size: 12.5px; }
 #liveinfo .mode-grid { gap: 12px 16px; margin-top: 8px; }
 #liveinfo .mode-card { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
@@ -85,7 +96,7 @@
 }
 :is(#view-providers, #view-pi) .channel-toolbar {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-  gap: 8px 16px; margin: 0 0 12px;
+  gap: 8px 16px; margin: 0 0 8px;
 }
 :is(#view-providers, #view-pi) .channel-toolbar > :first-child {
   display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-width: 0;
@@ -139,7 +150,7 @@
 #prov-grid > .card { box-shadow: none; }
 #prov-grid .provider-identity { display: flex; align-items: center; justify-content: flex-start; gap: 10px; min-width: 0; margin: 0; }
 #prov-grid .provider-avatar {
-  display: grid; place-items: center; width: 30px; height: 30px; flex: 0 0 auto;
+  display: grid; place-items: center; width: 26px; height: 26px; flex: 0 0 auto;
   border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--border);
   color: var(--dim); font: 600 12px/1 var(--mono);
 }
@@ -153,9 +164,9 @@
 #prov-grid .card.off .provider-info .name { color: var(--dim); }
 #prov-grid .provider-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 #prov-grid .provider-status .badge { max-width: 100%; min-height: 20px; padding: 1px 6px; border-radius: var(--radius-xs); font-size: 11px; white-space: normal; overflow-wrap: anywhere; }
-#prov-grid .provider-status .badge.on { background: var(--accent-soft); color: var(--accent-text); border-color: var(--accent-line); }
+#prov-grid .provider-status .badge.on { background: transparent; color: var(--accent-text); border-color: transparent; }
 #prov-grid .provider-status .badge.info { background: var(--ok-soft); color: var(--ok-text); border-color: var(--ok-line); }
-#prov-grid .provider-status .badge.route { background: transparent; color: var(--accent-text); border-color: var(--accent-line); }
+#prov-grid .provider-status .badge.route { background: transparent; color: var(--accent-text); border-color: transparent; }
 #prov-grid .provider-status .badge.sel { background: var(--surface-3); color: var(--text); border-color: var(--border); }
 #prov-grid .provider-status .provider-state.info { gap: 6px; padding: 1px 4px; background: transparent; border-color: transparent; color: var(--dim); }
 #prov-grid .provider-status .provider-state.info::before { content: ""; width: 6px; height: 6px; flex: 0 0 auto; border-radius: 50%; background: var(--ok); }
@@ -167,7 +178,8 @@
 #prov-grid .provider-models { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 #prov-grid .provider-models .tag { min-width: 0; max-width: 100%; padding: 1px 6px; border-radius: var(--radius-xs); font-size: 11.5px; white-space: normal; overflow-wrap: anywhere; }
 #prov-grid .provider-models .wire-tag { padding-left: 0; border-color: transparent; background: transparent; color: var(--dim); }
-#prov-grid .provider-models .model-tag { color: var(--text); }
+#prov-grid .provider-models .model-tag { color: var(--text); background: transparent; border-color: transparent; padding-inline: 0; }
+#prov-grid .provider-models .model-tag + .model-tag::before { content: "/"; color: var(--faint); margin-right: 6px; }
 #prov-grid .provider-content .note { margin: 0; font-size: 12px; line-height: 1.55; }
 #prov-grid .note.dev-note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
 #prov-grid .provider-meta {
@@ -254,25 +266,24 @@
 #prov-grid .provider-more-actions button.provider-icon-action[data-action="delete"]:hover:not(:disabled) { color: var(--err-text); background: var(--err-soft); border-color: var(--err-line); }
 
 /* ---- 5. Channel list and responsive grid ------------------------------------ */
-/* 列表是一张带外框的账本:宽屏每行两层,上层「身份 | 动作」,下层「协议·模型·地址 | Key」。
-   右列用 subgrid 由所有行共享,动作和 Key 在整张表里上下对齐;中屏 Key 移到右上,
-   动作单独一行;窄屏逐块堆叠。 */
+/* Identity and model details share a column; account and actions align across rows. */
 #prov-grid:not([data-layout="grid"]) {
   grid-template-columns: minmax(0, 1fr); gap: 0;
-  border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface);
+  overflow: visible;
 }
 #prov-grid:not([data-layout="grid"]) > .card {
   position: relative;
   display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "identity" "content" "meta" "actions";
-  align-items: center; gap: 8px 16px; min-width: 0; padding: 12px 16px;
+  align-items: center; gap: 6px 14px; min-width: 0; padding: 10px 14px;
   border: 0; border-top: 1px solid var(--border-soft); border-radius: 0;
   background: transparent; box-shadow: inset 2px 0 0 transparent;
 }
-#prov-grid:not([data-layout="grid"]) > .card:first-child { border-top: 0; border-top-left-radius: calc(var(--radius) - 1px); border-top-right-radius: calc(var(--radius) - 1px); }
-#prov-grid:not([data-layout="grid"]) > .card:last-child { border-bottom-left-radius: calc(var(--radius) - 1px); border-bottom-right-radius: calc(var(--radius) - 1px); }
-#prov-grid:not([data-layout="grid"]) > .card:focus-within { z-index: 1; }
+#prov-grid:not([data-layout="grid"]) > .card:first-child { border-top: 0; border-top-left-radius: calc(var(--radius-lg) - 1px); border-top-right-radius: calc(var(--radius-lg) - 1px); }
+#prov-grid:not([data-layout="grid"]) > .card:last-child { border-bottom-left-radius: calc(var(--radius-lg) - 1px); border-bottom-right-radius: calc(var(--radius-lg) - 1px); }
+#prov-grid:not([data-layout="grid"]) > .card:focus-within { z-index: 2; }
 #prov-grid:not([data-layout="grid"]) > .card:hover { background: var(--nav-hover); }
-#prov-grid:not([data-layout="grid"]) > .card.cur { box-shadow: inset 2px 0 0 var(--accent); }
+#prov-grid:not([data-layout="grid"]) > .card.cur { box-shadow: inset 2px 0 0 var(--accent); background: var(--accent-soft); }
 #prov-grid:not([data-layout="grid"]) > .card.off { background: var(--panel); }
 #prov-grid:not([data-layout="grid"]) > .card.sel:not(.cur) { box-shadow: inset 2px 0 0 var(--border-strong); }
 #prov-grid:not([data-layout="grid"]) > .card > .provider-identity { grid-area: identity; }
@@ -291,39 +302,48 @@ body[data-connection="offline"] #prov-grid .provider-state.info::before { backgr
 #prov-grid[data-layout="grid"] > .card { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 #prov-grid[data-layout="grid"] > .card:hover { border-color: var(--border-strong); }
 #prov-grid[data-layout="grid"] > .card.off { background: var(--panel); }
-#prov-grid[data-layout="grid"] > .card.cur { border-left-color: var(--accent); }
-#prov-grid[data-layout="grid"] > .card.sel:not(.cur) { border-left-color: var(--border-strong); }
+#prov-grid[data-layout="grid"] > .card.cur { box-shadow: inset 2px 0 0 var(--accent); border-color: var(--accent-line); }
+#prov-grid[data-layout="grid"] > .card.sel:not(.cur) { box-shadow: inset 2px 0 0 var(--border-strong); border-color: var(--border-strong); }
 #prov-grid[data-layout="grid"] > .card > .provider-actions { margin-top: auto; padding-top: 8px; border-top: 1px solid var(--border-soft); }
 #prov-grid[data-layout="grid"] .provider-connect-actions { flex-basis: 100%; margin: 0 0 4px; }
 #prov-grid[data-layout="grid"] .provider-connect-actions button { flex: 1 1 auto; }
 #prov-grid[data-layout="grid"] .provider-more-actions button { flex: 0 0 auto; }
 /* 中屏:Key 在右上,协议与地址缩进到名字下方,动作独占底行并靠右。 */
-@container provider-library (min-width: 560px) and (max-width: 879.98px) {
+@container provider-library (min-width: 560px) and (max-width: 859.98px) {
   #prov-grid:not([data-layout="grid"]) > .card {
-    grid-template-columns: minmax(0, 1fr) fit-content(320px);
+    grid-template-columns: minmax(0, 1fr) minmax(200px, .75fr);
     grid-template-areas: "identity meta" "content meta" "actions actions";
     gap: 8px 16px;
   }
   #prov-grid:not([data-layout="grid"]) .provider-info { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-  #prov-grid:not([data-layout="grid"]) > .card > .provider-content { padding-left: 40px; align-self: start; }
+  #prov-grid:not([data-layout="grid"]) > .card > .provider-content { padding-left: 36px; align-self: start; }
   #prov-grid:not([data-layout="grid"]) > .card > .provider-meta { align-self: start; }
   #prov-grid:not([data-layout="grid"]) > .card > .provider-actions { justify-content: flex-end; }
 }
-/* 宽屏:右列由整张列表共享(subgrid),最宽一行的动作决定列宽,其余行与它右缘对齐。 */
-@container provider-library (min-width: 880px) {
-  #prov-grid:not([data-layout="grid"]) { grid-template-columns: minmax(0, 1fr) fit-content(520px); column-gap: 24px; }
+@container provider-library (min-width: 860px) {
+  #prov-grid:not([data-layout="grid"]) { grid-template-columns: minmax(0, 1fr) minmax(200px, 232px) max-content; column-gap: 16px; }
   #prov-grid:not([data-layout="grid"]) > .card {
     grid-column: 1 / -1; grid-template-columns: subgrid;
-    grid-template-areas: "identity actions" "content meta";
-    column-gap: 24px; row-gap: 6px; padding: 12px 16px;
+    grid-template-areas: "identity meta actions" "content meta actions";
+    column-gap: 16px; row-gap: 3px; padding: 10px 14px;
   }
   #prov-grid:not([data-layout="grid"]) .provider-info { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-  #prov-grid:not([data-layout="grid"]) > .card > .provider-content { align-self: start; padding-left: 40px; }
-  #prov-grid:not([data-layout="grid"]) > .card > .provider-meta { align-self: start; }
-  #prov-grid:not([data-layout="grid"]) > .card > .provider-actions { flex-wrap: nowrap; justify-content: flex-end; }
+  #prov-grid:not([data-layout="grid"]) > .card > .provider-content { align-self: start; padding-left: 36px; }
+  #prov-grid:not([data-layout="grid"]) > .card > .provider-meta { align-self: center; }
+  #prov-grid:not([data-layout="grid"]) .provider-meta .keycount { grid-column: 2 / -1; font-size: 11px; }
+  #prov-grid:not([data-layout="grid"]) .provider-meta { grid-template-columns: auto minmax(0, 1fr); }
+  #prov-grid:not([data-layout="grid"]) > .card > .provider-actions { flex-wrap: nowrap; justify-content: flex-end; gap: 4px; }
+  #prov-grid:not([data-layout="grid"]) .provider-actions button { padding: 4px 9px; font-size: 12px; }
+  #prov-grid:not([data-layout="grid"]) .provider-actions button.provider-speed-action { width: 28px; height: var(--control-h); padding: 0; }
+  #prov-grid:not([data-layout="grid"]) .provider-actions [data-action="switch"],
+  #prov-grid:not([data-layout="grid"]) .provider-actions .route-only-tag,
+  #prov-grid:not([data-layout="grid"]) .provider-connect-actions,
+  #prov-grid:not([data-layout="grid"]) .provider-speed-actions { margin-right: 2px; }
+  #prov-grid:not([data-layout="grid"]) .provider-connect-actions { flex-wrap: nowrap; justify-content: flex-end; }
   /* 「更多」在宽屏是右对齐的下拉菜单,不再把整行撑高;点外面、Esc 或焦点移出时收起(providers.js)。 */
   #prov-grid:not([data-layout="grid"]) .provider-actions details.provider-more { position: relative; }
   #prov-grid:not([data-layout="grid"]) .provider-actions details.provider-more[open] { flex: 0 0 auto; }
+  #prov-grid:not([data-layout="grid"]) .provider-actions details.provider-more > summary { padding: 4px 8px; font-size: 12px; }
   #prov-grid:not([data-layout="grid"]) .provider-actions details.provider-more > .provider-more-actions {
     position: absolute; top: calc(100% + 4px); right: 0; z-index: 30;
     flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 2px;
@@ -334,8 +354,8 @@ body[data-connection="offline"] #prov-grid .provider-state.info::before { backgr
   #prov-grid:not([data-layout="grid"]) .provider-more-actions button { width: 100%; }
 }
 @supports not (grid-template-columns: subgrid) {
-  @container provider-library (min-width: 880px) {
-    #prov-grid:not([data-layout="grid"]) > .card { grid-template-columns: minmax(0, 1fr) minmax(0, 480px); }
+  @container provider-library (min-width: 860px) {
+    #prov-grid:not([data-layout="grid"]) > .card { grid-template-columns: minmax(0, 1fr) minmax(200px, 232px) max-content; }
   }
 }
 @container provider-library (max-width: 559.98px) {
@@ -541,12 +561,12 @@ body[data-client="codex"][data-codex-mode="direct"] #kf-health { display: none; 
    identical channel/model facts five times; the expanded table remains the editor. */
 #view-providers #slots-details,
 #view-providers #provider-models-pane > .panel {
-  margin-top: 12px; padding: 0; border: 0; border-top: 1px solid var(--border);
-  border-radius: 0; background: transparent; box-shadow: none;
+  margin-top: 14px; padding: 14px 18px; border: 1px solid var(--border);
+  border-radius: var(--radius-lg); background: var(--surface); box-shadow: none;
 }
-#slots-details > summary { padding: 12px 0; }
-#view-providers #slots-panel { padding: 12px 0; box-shadow: none; }
-#view-providers #provider-models-pane > .panel { padding-top: 12px; }
+#slots-details > summary { padding: 4px 0; }
+#view-providers #slots-panel { padding: 12px 0 0; border-top: 1px solid var(--border-soft); margin-top: 10px; box-shadow: none; }
+#view-providers #provider-models-pane > .panel { padding-top: 16px; }
 #slots-details > summary .slots-summary {
   display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; min-width: 0;
 }

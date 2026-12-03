@@ -545,7 +545,8 @@ test('402 额度耗尽在多候选池里会换渠道重打(单候选时仍如实
   await rawRequest(uiPort, 'DELETE', `/api/providers/${poolB}`);
 });
 const claudeSend = (model, sessionId) => rawRequest(proxyPort, 'POST', '/v1/messages', {
-  headers: { 'Content-Type': 'application/json', 'x-claude-code-session-id': sessionId },
+  headers: { 'Content-Type': 'application/json', 'User-Agent': 'claude-cli/2.0',
+    'x-claude-code-session-id': sessionId },
   body: { model, max_tokens: 4, messages: [{ role: 'user', content: 'hi' }] },
 });
 

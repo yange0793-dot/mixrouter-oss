@@ -10,7 +10,10 @@
 /* ---- Tables ------------------------------------------------------------------ */
 /* 表格是区块里唯一带框的容器:细边框、无阴影;行内上下 8px,第二行是 12px dim 补充信息。 */
 #view-insights .insights-table,
-#view-insights .insights-req-table { margin: 0; border-radius: var(--radius); box-shadow: none; }
+#view-insights .insights-req-table {
+  margin: 0; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface); box-shadow: none;
+}
 #view-insights .insights-req-table table { min-width: 1040px; }
 #view-insights .insights-table td, #view-insights .insights-req-table td { vertical-align: top; padding: 8px 12px; }
 #view-insights .insights-table th, #view-insights .insights-req-table th { padding: 8px 12px; }

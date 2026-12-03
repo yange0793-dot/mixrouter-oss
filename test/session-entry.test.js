@@ -31,6 +31,7 @@ function request(port, endpoint, body, session) {
     const data = body === undefined ? '' : JSON.stringify(body);
     const req = http.request({ hostname: '127.0.0.1', port, path: endpoint, method: body === undefined ? 'GET' : 'POST',
       headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data),
+        'user-agent': 'claude-cli/2.1.219 (external, cli)',
         'x-claude-code-session-id': session || '' } }, res => {
       const chunks = [];
       res.on('data', c => chunks.push(c));

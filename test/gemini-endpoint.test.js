@@ -38,7 +38,7 @@ const JSON_OK = JSON.stringify({
   modelVersion: 'gemini-4-carbon',
 });
 
-const stub = { server: null, hits: [], fail: null, response: null };
+const stub = { server: null, hits: [], fail: null, response: null, responses: null };
 stub.server = http.createServer((req, res) => {
   const chunks = [];
   req.on('data', c => chunks.push(c));
@@ -54,7 +54,7 @@ stub.server = http.createServer((req, res) => {
     }
     if (req.url.includes(':streamGenerateContent')) {
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-      return res.end(stub.response ?? SSE);
+      return res.end(stub.responses?.length ? stub.responses.shift() : (stub.response ?? SSE));
     }
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON_OK);
@@ -352,6 +352,28 @@ test('Claude Messages crosses Gemini streaming bridge with resumable tool calls 
     } });
     assert.equal(JSON.parse(whole.text).stop_reason, 'tool_use');
   } finally { stub.response = null; }
+});
+
+test('Claude Gemini buffers signature-only progress so a pre-output EOF can retry', async () => {
+  const signatureOnly = `data: ${JSON.stringify({
+    candidates: [{ content: { role: 'model', parts: [{ text: '', thoughtSignature: 'orphan-signature' }] } }],
+  })}\n\n`;
+  stub.responses = [signatureOnly, SSE];
+  stub.hits.length = 0;
+  try {
+    const response = await rawRequest('POST', '/v1/messages', { body: {
+      model: 'gemini-bridge', stream: true, max_tokens: 64,
+      messages: [{ role: 'user', content: 'retry an incomplete stream' }],
+    } });
+    assert.equal(response.status, 200);
+    assert.equal(stub.hits.length, 2);
+    const message = collectAnthropicMessage(response.text);
+    assert.equal(message.content[0].text, 'ok from stub');
+    assert.doesNotMatch(response.text, /orphan-signature/);
+    const entry = await logEntryFor('gemini-bridge');
+    assert.equal(entry.attempts, 2);
+    assert.equal(entry.retry_reason, 'translated_preoutput_retry');
+  } finally { stub.responses = null; }
 });
 
 test('wududu Gemini replaces only recognized system identity lines', async () => {

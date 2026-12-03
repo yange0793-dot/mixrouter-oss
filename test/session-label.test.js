@@ -2,7 +2,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
-const { sessionLabel, looksInternal, applyLabel, firstUserText, codexFirstUserText, sessionIdentity } = require('../lib/session/identity');
+const { sessionLabel, looksInternal, applyLabel, firstUserText, codexFirstUserText,
+  sessionIdentity, sessionRecordMode } = require('../lib/session/identity');
 
 const codexMessage = text => ({ type: 'message', role: 'user', content: [{ type: 'input_text', text }] });
 const injected = [
@@ -13,6 +14,19 @@ const injected = [
   '<user_instructions source="user">规则</user_instructions>',
   '<System-Reminder source="hook">通告</System-Reminder>',
 ];
+
+test('session records are limited to identified Claude Code and Codex conversations', () => {
+  assert.equal(sessionRecordMode('claude', 'cc:thread-1'), 'transient');
+  assert.equal(sessionRecordMode('claude', 'cc:thread-1', true), 'persistent');
+  assert.equal(sessionRecordMode('claude', 'fp:0123456789abcdef'), 'transient');
+  assert.equal(sessionRecordMode('claude', 'anon'), 'none');
+  assert.equal(sessionRecordMode('codex', 'cx:thread-2'), 'transient');
+  assert.equal(sessionRecordMode('codex', 'cx:thread-2', true), 'persistent');
+  assert.equal(sessionRecordMode('codex', 'cxf:fedcba9876543210'), 'transient');
+  assert.equal(sessionRecordMode('codex', 'cxf:fedcba9876543210', true), 'persistent');
+  assert.equal(sessionRecordMode('codex', 'cx-anon'), 'none');
+  assert.equal(sessionRecordMode('gemini', 'cc:thread-1'), 'none');
+});
 
 test('non-string text blocks cannot break session identity or labels', () => {
   for (const text of [42, true, {}, [], null]) {

@@ -32,7 +32,7 @@ let codexCompactError = '', codexCompactMessage = '', codexCompactStateRevision 
 // /api/health 的最近一次只读快照(渠道页的可用性徽标与设置页共用)。它是**独立**的一次
 // fetch:读失败只让徽标与设置页那一块显示"未读取",绝不阻断 /api/state 的整页刷新。
 let liveHealth = null, healthError = '', healthTask = null;
-const providerGroup = () => curApp;
+const providerGroup = () => view === 'pi' ? 'claude' : curApp;
 const providers = (group = providerGroup()) => state?.providers?.[group] || [];
 const allProviders = () => [...providers('claude'), ...providers('codex')];
 const handlerArg = value => esc(JSON.stringify(String(value))); // Escape both the JS string and its HTML attribute.
@@ -46,19 +46,42 @@ async function api(path, opt = {}) {
     return j;
   } finally { clearTimeout(timer); }
 }
+// ---- toast 多槽位 -------------------------------------------------------------
+// 全站共 3 个静态槽位(index.html 底部 #toast-stack),轮转使用:后弹的找空闲槽位,
+// 三个都在显示期就顶掉最旧的一个;前一条到点自然消失,不再互相覆盖。
+// #toast 保留为"最新一条"的镜像:测试与排障只看它(样式表把它隐藏,不参与显示)。
+let toastSeq = 0;
+function toastSlot() {
+  const slots = ['toast-1', 'toast-2', 'toast-3'].map($).filter(Boolean);
+  for (const slot of slots) if (!slot._mixrBusy) return slot;
+  let oldest = slots[0];
+  for (const slot of slots.slice(1)) if (slot._mixrSeq < oldest._mixrSeq) oldest = slot;
+  return oldest;
+}
+function showSlot(slot, msg, cls, ms) {
+  slot._mixrSeq = ++toastSeq; slot._mixrBusy = true;
+  slot.textContent = msg; slot.className = cls ? `toast-slot ${cls}` : 'toast-slot'; slot.style.display = 'block';
+  clearTimeout(slot._h);
+  slot._h = setTimeout(() => { slot.style.display = 'none'; slot._mixrBusy = false; }, ms);
+}
 function toast(msg, cls = '') {
   const t = $('toast'); t.textContent = msg; t.className = cls; t.style.display = 'block';
+  const slot = toastSlot();
+  if (slot) showSlot(slot, msg, cls, msg.length > 65 ? 10000 : 4500);
   clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', msg.length > 65 ? 10000 : 4500);
 }
 // 备份保留池轮换这类"操作成功、但有东西被清出池了"的结果。既不能塞进 ok 里让人以为万事大吉,
 // 也不该用 err 吓人(配置确实写成功了)。停留时间放宽:池满时这条会带上好几个文件名。
 function warnToast(msg) {
   const t = $('toast'); t.textContent = msg; t.className = 'warn'; t.style.display = 'block';
+  const slot = toastSlot();
+  if (slot) showSlot(slot, msg, 'warn', 12000);
   clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 12000);
 }
 // 写入配置的接口会把备份池轮换一并带回来(mixrouter.js 的 backupWithWatch → 响应体 warnings)。
-// 有轮换就把那句话并进同一条提示再显示,而不是单独再弹一条——同一个 #toast 只能显示一条,
-// 后弹的会把"已写入配置"顶掉,用户看到的就是"操作失败了"。
+// 有轮换仍然并成一条 warn 提示:成功基调与"有东西被清出池了"必须同框出现,
+// 拆成两条会在轮换超时后只剩一条孤零零的"已写入配置"。toast 槽位已堆叠,
+// 这条与其他提示并行不冲突。
 function toastWithBackupWarnings(okMsg, res) {
   const w = res && Array.isArray(res.warnings) ? res.warnings : [];
   if (w.length) warnToast(`${okMsg}\n${w.join('\n')}`);
@@ -214,7 +237,7 @@ document.addEventListener('focusin', e => {
   if (activeDialog && !activeDialog.contains(e.target)) activeDialog.querySelector('.modal').focus();
 });
 // 模型发现的请求入口(地址/Key/协议/直连)一变:在途响应作废,已取到的候选也清掉,需重新获取。
-for (const id of ['m-base', 'm-key', 'm-wire', 'm-wire-claude', 'm-direct']) {
+for (const id of ['m-base', 'm-key', 'm-wire', 'm-wire-claude', 'm-direct', 'm-proxy-url']) {
   for (const event of ['input', 'change']) $(id)?.addEventListener(event, () => invalidateDiscovery());
 }
 // 「直连上游」与「出站代理」互斥:前者是退出隧道,后者是强制走隧道,同时给服务端只能回 400。
@@ -253,6 +276,8 @@ function setConnection(connected, error = '') {
   if (changed && typeof profilesRender === 'function') profilesRender();
   if (connected && view === 'insights' && typeof insightsSetVisible === 'function') insightsSetVisible(true);
   if (connected && view === 'profiles' && typeof profilesSetVisible === 'function') profilesSetVisible(true);
+  if (typeof renderPiConfig === 'function') renderPiConfig();
+  if (connected && view === 'pi' && typeof loadPiConfig === 'function') loadPiConfig(false);
   if (changed && state) renderSlots(true);
 }
 function renderOverview() {
@@ -309,7 +334,7 @@ function refresh() {
       // 早一步渲染就会把一次成功的刷新说成"待确认"。
       renderOverviewPage();
       loadOverviewUsage();
-      if (view === 'providers') renderProviders();
+      if (view === 'providers' || view === 'pi') renderProviders();
       // 保留会话搜索框和行内按钮的键盘焦点。
       const editingSession = $('sess-body').contains(document.activeElement) || document.activeElement === $('sess-search');
       if (view === 'sessions' && !activeDialog && !editingSession) renderSessions();
@@ -319,7 +344,7 @@ function refresh() {
       // 离线时概览与渠道页都要重画:它们显示的"客户端接入状态"按 online 判断,
       // 不重画就会留着上一份快照说"已写入配置",而连接横幅同时在说离线。
       renderOverviewPage(); renderSlots();
-      if (view === 'providers') renderProviders();
+      if (view === 'providers' || view === 'pi') renderProviders();
       // 会话表的「配置 Key / 槽位」「解绑」和绑定下拉按 online 禁用,离线时同样要重画一次;编辑守卫与上面相同。
       const editingSession = $('sess-body').contains(document.activeElement) || document.activeElement === $('sess-search');
       if (view === 'sessions' && !activeDialog && !editingSession) renderSessions();
@@ -332,8 +357,8 @@ function refresh() {
   })();
   return refreshTask;
 }
-const VIEWS = ['overview', 'usage', 'providers', 'compact', 'sessions', 'diagnostics', 'settings', 'insights', 'profiles'];
-const VIEW_LABELS = { overview: '概览', usage: '用量统计', providers: '渠道与 Key', compact: '压缩设置', sessions: '会话', diagnostics: '诊断', settings: '设置与备份', insights: '模型与上下文', profiles: '模型方案' };
+const VIEWS = ['overview', 'usage', 'providers', 'pi', 'compact', 'sessions', 'diagnostics', 'settings', 'insights', 'profiles'];
+const VIEW_LABELS = { overview: '概览', usage: '用量统计', providers: '渠道与 Key', pi: 'Pi', compact: '压缩设置', sessions: '会话', diagnostics: '诊断', settings: '设置与备份', insights: '模型与上下文', profiles: '模型方案' };
 // 切视图只有这一条路径。原先 nav 的 onclick 里写着全部逻辑,gotoLogs() 只能去"点"那个 <a>
 // ——视图一改名,选择器返回 null,.click() 就当场抛 TypeError(会话页的「日志」按钮变成死按钮,
 // 而且没有任何提示)。抽成函数后,程序化切换不再依赖导航项是否存在。
@@ -347,6 +372,7 @@ function syncViewNav() {
 function showView(name) {
   if (!VIEWS.includes(name)) return;
   view = name;
+  if (typeof mountProviderLibrary === 'function') mountProviderLibrary();
   syncViewNav();
   // 少一个视图节不该把整个切换炸掉(拿不到就跳过),但它必须是"看得见的少",不是静默错位。
   for (const v of VIEWS) { const el = $('view-' + v); if (el) el.style.display = v === view ? '' : 'none'; }
@@ -359,9 +385,10 @@ function showView(name) {
   // 没有轮询,也不会在别的页面后台拉取。模块不存在时(例如只加载 app.js 的测试)直接跳过。
   if (typeof insightsSetVisible === 'function') insightsSetVisible(view === 'insights');
   if (typeof profilesSetVisible === 'function') profilesSetVisible(view === 'profiles');
-  if (view === 'providers') {
+  if (view === 'pi' && typeof renderPiConfig === 'function') renderPiConfig();
+  if (view === 'providers' || view === 'pi') {
     renderProviders(); ensureHealth();
-    if (typeof loadBotsModels === 'function') loadBotsModels(false);
+    if (view === 'providers' && typeof loadBotsModels === 'function') loadBotsModels(false);
   }
   if (view === 'sessions') renderSessions();
   // 压缩页进入时才去读磁盘窗口(默认「用户全局」层);已读过且有草稿时不重读,免得覆盖草稿。

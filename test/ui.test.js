@@ -122,11 +122,27 @@ async function harness(data = fixture(), opts = {}) {
       if (el.parentElement) el.parentElement.children = el.parentElement.children.filter(child => child !== el);
       this.children.push(el); el.parentElement = this; return el;
     }
+    // mountProviderLibrary 用 insertBefore 把渠道库控件挂回 agent-panel;假 DOM 也要有这一手,
+    // 不然 providers/pi 视图切换会当场抛 TypeError(库被移走后 parentElement 变化同样要处理)。
+    insertBefore(el, anchor) {
+      if (el.parentElement) el.parentElement.children = el.parentElement.children.filter(child => child !== el);
+      const at = anchor ? this.children.indexOf(anchor) : -1;
+      if (at < 0) this.children.push(el); else this.children.splice(at, 0, el);
+      el.parentElement = this; return el;
+    }
     after(el) {
       const parent = this.parentElement;
       if (!parent) return;
       if (el.parentElement) el.parentElement.children = el.parentElement.children.filter(child => child !== el);
       parent.children.splice(parent.children.indexOf(this) + 1, 0, el); el.parentElement = parent;
+    }
+    insertBefore(el, ref) {
+      if (el.parentElement) el.parentElement.children = el.parentElement.children.filter(child => child !== el);
+      const at = ref ? this.children.indexOf(ref) : -1;
+      if (at < 0) this.children.push(el);
+      else this.children.splice(at, 0, el);
+      el.parentElement = this;
+      return el;
     }
     reportValidity() { return true; }
     // 静态骨架里的行内 onclick(例如会话页空表那个「清除搜索与筛选」按钮)不是由脚本赋值的,
@@ -1099,6 +1115,25 @@ test('会话短 ID 相同时筛选与删除按完整 ID 定位', async () => {
   assert.equal(new Set(rows()).size, 3);
   h.run('setSessQuery("重构压缩")');
   assert.deepEqual(rows(), [data.sessions[1].key]);
+});
+
+test('诊断表区分真实零用量与未记录用量(usage_recorded)', async () => {
+  const h = await harness();
+  // 三条日志:真实零出量(usage_recorded:true,out 为 0)、未记录用量(无字段,in/out 为 0)、正常计数
+  const logs = [
+    { ts: '2026-10-27T10:30:00Z', status: 200, app: 'codex', model_in: 'mixr-main', in: 10, out: 0, usage_recorded: true },
+    { ts: '2026-10-27T10:31:00Z', status: 502, app: 'codex', model_in: 'mixr-main', in: 0, out: 0 },
+    { ts: '2026-10-27T10:32:00Z', status: 200, app: 'codex', model_in: 'mixr-main', in: 7, out: 5, usage_recorded: true },
+  ];
+  h.run(`fetch = async () => ({ ok: true, json: async () => ({ logs: ${JSON.stringify(logs)} }) })`);
+  await h.run('loadLogs()');
+  const row = h.get('logs-body').innerHTML;
+  // 真实零出量显示 0,不显示 —
+  assert.match(row, /tok-main[^>]*>10 \/ 0/);
+  // 未记录用量的失败请求仍显示 — 占位
+  assert.match(row, /tok-main[^>]*>— \/ —/);
+  // 正常计数照旧
+  assert.match(row, /tok-main[^>]*>7 \/ 5/);
 });
 
 test('诊断表合并指标列后仍保留缓存读数、命中率与完整实际模型', async () => {
@@ -2651,11 +2686,11 @@ test('「应用槽位到客户端」带回备份轮换:并进同一条提示,且
 //   · 最近实际落点只认会话的 actual,没有就写「暂无」,绝不拿路由预览冒充
 //   · 设置页只读那四个端点,且不请求任何配置正文
 
-test('概览:九个视图里最靠前的一页,只读,且不放任何可写控件', async () => {
+test('概览:十个视图里最靠前的一页,只读,且不放任何可写控件', async () => {
   const h = await harness();
   assert.equal(h.run('view'), 'overview', '默认视图是概览');
-  assert.equal(h.run('VIEWS.length'), 9);
-  assert.deepEqual(Array.from(h.run('VIEWS')), ['overview', 'usage', 'providers', 'compact', 'sessions', 'diagnostics', 'settings', 'insights', 'profiles']);
+  assert.equal(h.run('VIEWS.length'), 10);
+  assert.deepEqual(Array.from(h.run('VIEWS')), ['overview', 'usage', 'providers', 'pi', 'compact', 'sessions', 'diagnostics', 'settings', 'insights', 'profiles']);
   assert.equal(h.run("VIEW_LABELS.compact"), '压缩设置');
   assert.equal(h.run("VIEW_LABELS.diagnostics"), '诊断');
   assert.equal(h.run("VIEW_LABELS.settings"), '设置与备份');

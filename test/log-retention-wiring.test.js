@@ -30,13 +30,12 @@ fs.writeFileSync(path.join(logs, 'requests.jsonl'), reqBody);
 const mixr = require('../mixrouter.js');
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 
-test('startLogRetention 用 MIXR_DATA_DIR/logs 清一次:旧归档删、窗内留、launchd 旧行清掉', () => {
+test('startLogRetention 用 MIXR_DATA_DIR/logs 清归档,不截断不属于当前输出的 launchd.log', () => {
   mixr.startLogRetention();
   assert.equal(fs.existsSync(path.join(logs, 'responses', archive(now - 3 * DAY))), false, '启动清理应删超期归档');
   assert.equal(fs.existsSync(path.join(logs, 'responses', archive(now - 1 * DAY))), true, '窗内归档保留');
   const launchd = fs.readFileSync(path.join(logs, 'launchd.log'), 'utf8');
-  assert.doesNotMatch(launchd, /old boot/, 'launchd.log 超期行应清掉');
-  assert.match(launchd, /fresh boot/, '窗内行保留');
+  assert.equal(launchd, launchdBody, '测试进程未持有该文件的 stdout/stderr,不应截断');
 });
 
 test('startLogRetention 不碰 requests.jsonl(那是 log-files 轮转的地盘)', () => {

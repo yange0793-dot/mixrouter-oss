@@ -302,6 +302,44 @@ test('会话 store:TTL 过期与容量上限都按 lastUsed 淘汰', () => {
   assert.equal(cap.store.sessions.has('k1'), false, '最久未用的先淘汰');
 });
 
+test('会话 store:旧指纹记录清除;非 Claude Code 的指纹仅保留进程内路由粘性', () => {
+  const oldRows = {
+    'cc:claude-session': { app: 'claude', label: 'Claude title' },
+    'cx:codex-session': { app: 'codex', label: 'Codex title' },
+    'cxf:fedcba9876543210': { app: 'codex', label: 'Codex fingerprint title' },
+    'fp:0123456789abcdef': { app: 'claude', label: 'Rakazo old title' },
+    anon: { app: 'claude', label: 'Anonymous title' },
+    'cx-anon': { app: 'codex', label: 'Anonymous Codex title' },
+  };
+  const { store, saved } = mkStore({
+    claude: [{ id: 'pa' }, { id: 'pb' }],
+    deps: { loadJson: () => ({ version: 1, bindings: oldRows }) },
+  });
+  store.load();
+  assert.deepEqual([...store.sessions.keys()].sort(), ['cc:claude-session', 'cxf:fedcba9876543210', 'cx:codex-session'].sort());
+  assert.equal(store.sessions.get('cxf:fedcba9876543210').app, 'codex');
+  assert.deepEqual(Object.keys(saved[0].bindings).sort(), [...store.sessions.keys()].sort());
+  assert.ok(!JSON.stringify(saved[0]).includes('Rakazo old title'));
+
+  const key = 'fp:1122334455667788';
+  const hidden = store.entry(key, 'fingerprint', 'Rakazo title must not be kept', 'claude', true);
+  hidden.providerId = 'pb';
+  assert.equal(hidden.label, '');
+  const members = [{ provider: { id: 'pa' }, model: '', weight: 1 }, { provider: { id: 'pb' }, model: '', weight: 1 }];
+  const target = store.resolveTarget({ id: 'r1' }, members, key, 'Rakazo title', 'fingerprint', 'claude', undefined, true);
+  assert.deepEqual([target.member.provider.id, target.sticky], ['pb', true]);
+  const result = store.settleRequest(store.captureRequest(key, true), {
+    usage: { in: 12, out: 4 }, binding: { providerId: 'pa', model: 'm1', ruleId: 'r1' },
+    actual: { providerId: 'pa', model: 'm1' },
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.applied.usage, false);
+  assert.equal(result.applied.actual, false);
+  assert.equal(store.sessions.has(key), false);
+  assert.ok(!JSON.stringify(store.list({ findProvider: () => null, short: value => value })).includes('Rakazo'));
+  assert.equal(saved.length, 1, 'transient affinity must not trigger a sessions.json write');
+});
+
 test('resolveTarget:粘性复用已绑渠道;不可用则重绑并重新挑', () => {
   let eligible = true;
   const { store } = mkStore({

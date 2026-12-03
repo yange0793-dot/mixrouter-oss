@@ -100,12 +100,22 @@ for (const [wire, { translator, payload, tool }] of Object.entries(fixtures)) {
     }
   });
 
-  test(`${wire}: non-JSON response and already-sent headers preserve fallback behavior`, () => {
-    const ctx = context({ text: '<html>not JSON</html>', bodyStream: true });
-    translator.endWholeJson(ctx);
-    assert.equal(ctx.res.status, 200);
-    assert.equal(ctx.res.text, ctx.text);
-    assert.deepEqual(ctx.usage, { in: 0, out: 0, cache_read: 0 });
+  test(`${wire}: invalid JSON responses report protocol errors before sending 502`, () => {
+    for (const text of ['<html>not JSON</html>', 'null', '[]', '7']) {
+      for (const bodyStream of [false, true]) {
+        const ctx = context({ text, bodyStream });
+        translator.endWholeJson(ctx);
+        assert.equal(ctx.res.status, 502);
+        assert.equal(ctx.logged.status, 502);
+        assert.equal(ctx.logged.err_class, 'protocol_error');
+        assert.equal(JSON.parse(ctx.res.text).type, 'error');
+        assert.equal(ctx.calls[0], 'log');
+        assert.equal(ctx.calls.includes('commit'), false);
+      }
+    }
+  });
+
+  test(`${wire}: already-sent headers are not written twice`, () => {
     const sent = context({ text: JSON.stringify(payload) });
     sent.res.headersSent = true;
     translator.endWholeJson(sent);

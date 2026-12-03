@@ -27,13 +27,13 @@
 #view-sessions .chip:first-child, #view-diagnostics .chip:first-child { padding-left: 0; border-left: 0; }
 #view-sessions .chip b, #view-diagnostics .chip b {
   display: block; margin-top: 4px; color: var(--text);
-  font: 600 20px/1.25 var(--sans); font-variant-numeric: tabular-nums;
+  font: 600 20px/1.25 var(--mono); font-variant-numeric: tabular-nums;
 }
 
-/* 宽表（base .table-wrap 是圆角卡片）：只留上下细线，表头一条浅底；只在自己的容器里横滚。 */
+/* 宽表：整洁台账边框，只在自己的容器里横滚。 */
 #view-sessions .table-wrap, #view-diagnostics .table-wrap {
   overflow-x: auto; overscroll-behavior-x: contain; margin-bottom: 0;
-  background: transparent; border: 0; border-block: 1px solid var(--border); border-radius: 0; box-shadow: none;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: none;
   scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent;
 }
 #view-sessions .table-wrap::-webkit-scrollbar, #view-diagnostics .table-wrap::-webkit-scrollbar { height: 10px; }

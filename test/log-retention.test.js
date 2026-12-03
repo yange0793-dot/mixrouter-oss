@@ -31,18 +31,20 @@ test('textLineAge:行首 ISO 才算;支持 [tag] 前缀;正文里的日期不算
   assert.equal(textLineAge('no timestamp here'), null);
 });
 
-test('launchd.log:原地截断保留 inode(不 rename,继承的 fd 不飘走)', t => {
+test('launchd.log:独立清理者不截断,由持有 stdout/stderr 的服务进程清理', t => {
   const root = tmpDir();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const file = path.join(root, 'launchd.log');
-  fs.writeFileSync(file, [`${OLD} old boot`, `${FRESH} fresh boot`].join('\n') + '\n');
+  const body = [`${OLD} old boot`, `${FRESH} fresh boot`].join('\n') + '\n';
+  fs.writeFileSync(file, body);
   const inoBefore = fs.statSync(file).ino;
   const r = truncateFileByAge(file, NOW - 2 * DAY_MS, textLineAge);
-  assert.equal(r.dropped, 1);
-  assert.equal(r.kept, 1);
-  assert.equal(fs.statSync(file).ino, inoBefore, '必须是原地写, inode 不变');
-  assert.match(fs.readFileSync(file, 'utf8'), /fresh boot/);
-  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /old boot/);
+  assert.equal(r.dropped, 0);
+  assert.equal(r.kept, 2);
+  assert.equal(r.rewritten, false);
+  assert.equal(r.skipped, 'not-log-writer');
+  assert.equal(fs.statSync(file).ino, inoBefore);
+  assert.equal(fs.readFileSync(file, 'utf8'), body);
 });
 
 test('符号链接不跟随:链接目标不被当作日志处理', t => {
@@ -62,7 +64,8 @@ test('sweepLogs:端到端清旧留新,且只碰本模块产物', t => {
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const logs = path.join(root, 'logs');
   fs.mkdirSync(logs, { recursive: true });
-  fs.writeFileSync(path.join(logs, 'launchd.log'), [`${OLD} boot`, `${FRESH} boot2`].join('\n') + '\n');
+  const launchdBody = [`${OLD} boot`, `${FRESH} boot2`].join('\n') + '\n';
+  fs.writeFileSync(path.join(logs, 'launchd.log'), launchdBody);
   // 归档目录:两个超期(删除)、一个窗内(保留)、一个非本模块产物(跳过)
   const resp = path.join(logs, 'responses');
   fs.mkdirSync(path.join(resp, archiveName(NOW - 3 * DAY_MS)), { recursive: true });
@@ -78,7 +81,8 @@ test('sweepLogs:端到端清旧留新,且只碰本模块产物', t => {
   assert.equal(r.responses.skipped, 1, '非本模块产物应跳过');
   assert.equal(fs.existsSync(path.join(resp, archiveName(NOW - 1 * DAY_MS))), true, '窗内归档保留');
   assert.equal(fs.existsSync(path.join(resp, 'not-an-archive')), true, '无关目录不得被删');
-  assert.doesNotMatch(fs.readFileSync(path.join(logs, 'launchd.log'), 'utf8'), /old/, 'launchd.log 旧行清掉');
+  assert.equal(r.launchd.skipped, 'not-log-writer');
+  assert.equal(fs.readFileSync(path.join(logs, 'launchd.log'), 'utf8'), launchdBody);
 });
 
 test('不碰 requests.jsonl:那是 log-files 轮转的地盘', t => {

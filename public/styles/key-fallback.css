@@ -3,9 +3,9 @@
    卡片外观和通用卡片一致;Codex 直连时隐藏面板的规则归 providers.css,这里不重复。 */
 
 .kf-panel {
-  margin-top: 16px; padding: 20px;
+  margin-top: 16px; padding: 16px 18px;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
-  box-shadow: var(--highlight), var(--shadow-sm);
+  box-shadow: none;
   display: flex; flex-direction: column; gap: 10px; min-width: 0;
 }
 .kf-panel[hidden] { display: none; }

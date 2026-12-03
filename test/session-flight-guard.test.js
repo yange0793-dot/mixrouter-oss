@@ -97,7 +97,7 @@ function request(port, method, reqPath, { headers = {}, body } = {}) {
 async function startProxy(sid, { model = 'model-pa', body = {} } = {}) {
   const before = pending.length;
   const done = request(proxyPort, 'POST', '/v1/messages', {
-    headers: { 'x-claude-code-session-id': sid },
+    headers: { 'user-agent': 'claude-cli/2.0', 'x-claude-code-session-id': sid },
     body: { model, max_tokens: 8, messages: [{ role: 'user', content: 'hi' }], ...body },
   });
   await waitFor(() => pending.length > before, '上游收到在途请求');
