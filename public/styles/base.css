@@ -977,11 +977,10 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
 #toast.ok::before { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
 #toast.warn::before { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
 #toast.err::before { background: var(--err); box-shadow: 0 0 0 3px var(--err-soft); }
-/* Toast 多槽位堆叠:3 个静态槽位,右下角向上排,后弹的进空闲槽位,不顶掉还在显示期的前一条。
-   空槽位 display:none,不占位;#toast 镜像仍被上面的规则隐藏。 */
+/* 与 #toast 一并停用右下角浮动提示，槽位更新不再影响界面布局。 */
 #toast-stack {
   position: fixed; right: 20px; bottom: 20px; z-index: 99;
-  display: flex; flex-direction: column-reverse; align-items: flex-end; gap: 8px;
+  display: none !important; flex-direction: column-reverse; align-items: flex-end; gap: 8px;
   max-width: min(440px, calc(100vw - 32px)); pointer-events: none;
 }
 .toast-slot {
