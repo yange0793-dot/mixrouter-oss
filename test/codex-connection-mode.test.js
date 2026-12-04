@@ -436,6 +436,57 @@ test('direct status flags unregistered memory models and conflicting authenticat
   }
 });
 
+test('direct memory warnings use the explicitly selected provider', async () => {
+  assert.equal((await request('/api/switch/native', { mode: 'direct' })).status, 200);
+  const document = config.read(file).document;
+  const conversationProvider = document.get('model_provider');
+  for (const memoryProvider of ['memory-isolated', conversationProvider]) {
+    fs.writeFileSync(file, config.patch(fs.readFileSync(file, 'utf8'), {
+      tables: [
+        { parts: ['memories'], values: {
+          model_provider: memoryProvider, extract_model: 'memory/selected',
+          consolidation_model: 'memory/selected',
+        } },
+        { parts: ['model_providers', 'memory-isolated'], values: {
+          base_url: `${router.ROUTER_URL}/v1`, wire_api: 'responses',
+        } },
+      ],
+    }));
+    const live = (await request('/api/state', undefined, 'GET')).body.live.codex;
+    const warnings = live.warnings.filter(warning => warning.includes('memories.'));
+    assert.equal(warnings.length, memoryProvider === conversationProvider ? 2 : 0);
+    assert.equal(live.provider, conversationProvider);
+  }
+});
+
+test('explicit memory provider keeps its models across main model and connection switches', async () => {
+  assert.equal((await request('/api/switch/native', { mode: 'direct' })).status, 200);
+  fs.writeFileSync(file, config.patch(fs.readFileSync(file, 'utf8'), {
+    tables: [
+      { parts: ['memories'], values: {
+        model_provider: 'memory-isolated', extract_model: 'real-main',
+        consolidation_model: 'mixr-reviewer',
+      } },
+      { parts: ['model_providers', 'memory-isolated'], values: {
+        base_url: `${router.ROUTER_URL}/v1`, wire_api: 'responses',
+      } },
+    ],
+  }));
+  const edited = await request('/api/codex/config', {
+    action: 'direct_models', model: 'real-alt', revision: config.read(file).revision,
+  });
+  assert.equal(edited.status, 200, JSON.stringify(edited.body));
+  for (const mode of ['direct', 'router']) {
+    const switched = await request('/api/switch/other', { mode });
+    assert.equal(switched.status, 200, JSON.stringify(switched.body));
+    const document = config.read(file).document;
+    assert.equal(document.get('memories', 'model_provider'), 'memory-isolated');
+    assert.equal(document.get('memories', 'extract_model'), 'real-main');
+    assert.equal(document.get('memories', 'consolidation_model'), 'mixr-reviewer');
+    assert.equal(document.get('model_providers', 'memory-isolated', 'base_url'), `${router.ROUTER_URL}/v1`);
+  }
+});
+
 test('Codex direct edits reject aliases, invalid fields, stale revision and routed/profile configs without writes', async () => {
   const body = { action: 'direct_models', model: 'valid', revision: config.read(file).revision };
   assert.equal((await request('/api/codex/config', body)).status, 400);

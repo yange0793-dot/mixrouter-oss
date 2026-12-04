@@ -39,6 +39,8 @@
 
 #### 修复
 
+- Codex 显式配置 `memories.model_provider` 时，后台模型不再跟随普通聊天切换；
+  直连模型冲突提示只检查实际共用主渠道的记忆请求。
 - Codex 配置读写兼容 CRLF 换行；`features`/`memories` 已用点号键或内联表定义时，
   不再追加同名表头（会产出重复表定义，Codex 拒绝加载）。
 - Codex 流式翻译在 `output_index` 只在部分事件出现时，不再重复下发正文或同一次工具调用。
