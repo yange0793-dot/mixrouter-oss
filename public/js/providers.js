@@ -504,6 +504,14 @@ function closeProviderMenus(keep) {
     if (row !== keep && providerMenuFloats(row)) row.open = false;
   }
 }
+document.addEventListener('mousedown', e => {
+  const button = e.target?.closest?.('.provider-more-actions button');
+  const row = button?.closest?.('details.provider-more[open]');
+  if (e.button !== 0 || !row || button.disabled || !providerMenuFloats(row)) return;
+  // WKWebView 会在鼠标按下按钮时将焦点退到 main，先留住焦点，避免 focusout 吞掉 click。
+  e.preventDefault();
+  button.focus({ preventScroll: true });
+});
 document.addEventListener('click', e => closeProviderMenus(e.target?.closest?.('details.provider-more')));
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape' || activeDialog) return;
