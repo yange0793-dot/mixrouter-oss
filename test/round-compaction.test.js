@@ -37,7 +37,7 @@ const send = async (input, kind = 'responses', extra = {}, headers = {}) => {
     'session-id': `round-session-${session}`, 'x-claude-code-session-id': `round-session-${session}`, ...headers },
     body: JSON.stringify(body),
   });
-  return { status: res.status, text: await res.text() };
+  return { status: res.status, headers: res.headers, text: await res.text() };
 };
 const state = async () => (await fetch(`http://127.0.0.1:${ui.address().port}/api/state`)).json();
 
@@ -89,13 +89,16 @@ test('provider names and exact domain suffixes identify only the two limited ser
 for (const name of ['Omniai', 'chatflow']) {
   test(`${name}: round 98 passes; round 99 uses the configured summary route then resumes the same model`, async () => {
     router._state.store.codex[0].name = name;
-    assert.equal((await send(history(97))).status, 200);
+    const before = await send(history(97));
+    assert.equal(before.status, 200);
+    assert.equal(before.headers.get('x-reasoning-included'), null);
     assert.equal(summaryRequests().length, 0);
     const original = history(98);
     const snapshot = structuredClone(original);
     const result = await send(original, 'responses', { stream: true, reasoning: { effort: 'max' },
       prompt_cache_key: 'client-cache', tools: [{ type: 'function', name: 'test_tool', parameters: { type: 'object' } }] });
     assert.equal(result.status, 200, result.text);
+    assert.equal(result.headers.get('x-reasoning-included'), 'true');
     assert.match(result.text, /response.completed/);
     assert.match(result.text, /mock-echo:main-model/);
     assert.deepEqual(mock.requests.slice(-2).map(request => request.body.model), ['summary-model', 'main-model']);
@@ -116,13 +119,19 @@ for (const name of ['Omniai', 'chatflow']) {
 }
 
 test('summary cache resets counting and supports another complete cycle in the same conversation', async () => {
-  assert.equal((await send(history(98))).status, 200);
+  const first = await send(history(98));
+  assert.equal(first.status, 200);
+  assert.equal(first.headers.get('x-reasoning-included'), 'true');
   const firstSession = mainRequests().at(-1).headers['session-id'];
-  assert.equal((await send(history(195))).status, 200);
+  const cached = await send(history(195));
+  assert.equal(cached.status, 200);
+  assert.equal(cached.headers.get('x-reasoning-included'), 'true');
   assert.equal(summaryRequests().length, 1);
   assert.equal(mainRequests().at(-1).headers['session-id'], firstSession);
   assert.equal(assistantGroups(mainRequests().at(-1).body.input, true).length, 97);
-  assert.equal((await send(history(196))).status, 200);
+  const nextCycle = await send(history(196));
+  assert.equal(nextCycle.status, 200);
+  assert.equal(nextCycle.headers.get('x-reasoning-included'), 'true');
   assert.equal(summaryRequests().length, 2);
   assert.notEqual(mainRequests().at(-1).headers['session-id'], firstSession);
   assert.equal(assistantGroups(mainRequests().at(-1).body.input, true).length, 0);
@@ -151,6 +160,7 @@ test('Claude uses its own compact route and fixed key, preserving normal slot an
   const store = structuredClone(router._state.store);
   const result = await send(input, 'messages', { output_config: { effort: 'max' } });
   assert.equal(result.status, 200, result.text);
+  assert.equal(result.headers.get('x-reasoning-included'), null);
   assert.equal(summaryRequests()[0].headers.authorization, 'Bearer fixture-summary-fixed');
   assert.match(mainRequests().at(-1).body.input[0].content[0].text, /mock-echo:summary-model/);
   assert.deepEqual(router._state.slotMap, slots);
@@ -167,15 +177,31 @@ test('a Chat client still compacts via the Codex Responses route before resuming
     ? item.content : item.content[0].text }));
   const result = await send(input, 'chat/completions');
   assert.equal(result.status, 200, result.text);
+  assert.equal(result.headers.get('x-reasoning-included'), null);
   assert.equal(summaryRequests()[0].url, '/v1/responses');
   assert.equal(mainRequests()[0].url, '/v1/chat/completions');
   assert.match(mainRequests()[0].body.messages[0].content, /mock-echo:summary-model/);
 });
 
+test('Responses translated to Chat retain summarized-context accounting and original usage', async () => {
+  router._state.store.codex[0].wire_api = 'chat';
+  const result = await send(history(98), 'responses', { stream: true });
+  assert.equal(result.status, 200, result.text);
+  assert.equal(result.headers.get('x-reasoning-included'), 'true');
+  assert.equal(mainRequests()[0].url, '/v1/chat/completions');
+  const events = result.text.split('\n').filter(line => line.startsWith('data: {'))
+    .map(line => JSON.parse(line.slice(6)));
+  const completed = events.find(event => event.type === 'response.completed');
+  assert.equal(completed.response.usage.input_tokens, 21);
+  assert.equal(completed.response.usage.output_tokens, 13);
+});
+
 test('other providers with the same model and long history remain unchanged', async () => {
   router._state.store.codex[0].name = 'Unrestricted';
   const input = history(105);
-  assert.equal((await send(input)).status, 200);
+  const result = await send(input);
+  assert.equal(result.status, 200);
+  assert.equal(result.headers.get('x-reasoning-included'), null);
   assert.equal(summaryRequests().length, 0);
   assert.deepEqual(mainRequests()[0].body.input, input);
 });
@@ -228,10 +254,21 @@ test('long client-initiated compact requests bypass the round guard even on a li
   router._state.store.codex[1].name = 'chatflow';
   const input = history(120);
   input.push({ role: 'user', content: CODEX_COMPACT_PREFIX });
-  assert.equal((await send(input)).status, 200);
+  const result = await send(input);
+  assert.equal(result.status, 200);
+  assert.equal(result.headers.get('x-reasoning-included'), null);
   assert.equal(summaryRequests().length, 1);
   assert.deepEqual(summaryRequests()[0].body.input, input);
   assert.equal(mainRequests().length, 0);
+});
+
+test('client history reset stops advertising usage for an earlier summarized context', async () => {
+  assert.equal((await send(history(98))).headers.get('x-reasoning-included'), 'true');
+  const reset = history(0);
+  const result = await send(reset);
+  assert.equal(result.status, 200);
+  assert.equal(result.headers.get('x-reasoning-included'), null);
+  assert.deepEqual(mainRequests().at(-1).body.input, reset);
 });
 
 test('system instructions and opaque native compaction survive replacement of readable history', async () => {
