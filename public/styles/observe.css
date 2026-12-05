@@ -2,47 +2,48 @@
    Owned by the observe pages. Tokens only; every rule is scoped to #view-sessions /
    #view-diagnostics (and the session-binding dialog) so nothing leaks into other pages.
    Page rhythm: description row → toolbar → metrics → one dim note line → table.
-   Sections further down are separated by 24px plus a --border-soft divider; a section head is
+   Sections further down use 18px gaps and matte cards; a section head is
    h2 15px/600 with its dim note on the same line and actions on the right.
    Wide tables scroll inside their own .table-wrap; at ≤560px both tables become card rows.
    Where a rule overrides base.css, the comment names the base rule it replaces. */
 
 /* ---------------------------------------------------------------- 共用 */
-#view-sessions, #view-diagnostics { --radius-lg: 8px; --radius-xl: 8px; min-width: 0; }
+#view-sessions, #view-diagnostics { min-width: 0; }
 /* base .head：间距 18px、说明单行省略。这里 16px、说明可换行，右侧控件与说明垂直居中。 */
 #view-sessions .head, #view-diagnostics .head { align-items: center; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 16px; }
 #view-sessions .head .sub, #view-diagnostics .head .sub { white-space: normal; overflow-wrap: anywhere; }
 
-/* 指标带（base .chip 是卡片）：等宽分栏，竖向细线分隔，数字 20px 等宽。 */
+/* 指标带：同一块哑光表面内分栏，数字是主角，颜色只表达真实状态。 */
 #view-sessions .chips, #view-diagnostics .chips {
-  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px 0;
-  margin: 0 0 16px; padding: 0; border: 0;
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px 0;
+  margin: 0 0 16px; padding: 16px 0;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--highlight);
 }
 #view-sessions .chips { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 #view-sessions .chip, #view-diagnostics .chip {
-  min-width: 0; margin: 0; padding: 0 16px;
+  min-width: 0; margin: 0; padding: 0 20px;
   background: transparent; border: 0; border-left: 1px solid var(--border-soft); border-radius: 0; box-shadow: none;
-  font-size: 12.5px; line-height: 1.4; color: var(--dim); overflow-wrap: anywhere;
+  font-size: var(--fs-sm); line-height: 1.4; color: var(--dim); overflow-wrap: anywhere;
 }
-#view-sessions .chip:first-child, #view-diagnostics .chip:first-child { padding-left: 0; border-left: 0; }
+#view-sessions .chip:first-child, #view-diagnostics .chip:first-child { border-left: 0; }
 #view-sessions .chip b, #view-diagnostics .chip b {
-  display: block; margin-top: 4px; color: var(--text);
-  font: 600 20px/1.25 var(--mono); font-variant-numeric: tabular-nums;
+  display: block; margin-top: 8px; color: var(--text);
+  font: 500 26px/1.2 var(--mono); font-variant-numeric: tabular-nums;
 }
 
 /* 宽表：整洁台账边框，只在自己的容器里横滚。 */
 #view-sessions .table-wrap, #view-diagnostics .table-wrap {
   overflow-x: auto; overscroll-behavior-x: contain; margin-bottom: 0;
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: none;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--highlight);
   scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent;
 }
 #view-sessions .table-wrap::-webkit-scrollbar, #view-diagnostics .table-wrap::-webkit-scrollbar { height: 10px; }
 #view-sessions .table-wrap::-webkit-scrollbar-thumb, #view-diagnostics .table-wrap::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: var(--radius-sm); }
 #view-sessions .table-wrap::-webkit-scrollbar-track, #view-diagnostics .table-wrap::-webkit-scrollbar-track { background: transparent; }
 #view-sessions .table-wrap:focus-visible, #view-diagnostics .table-wrap:focus-visible { outline-offset: 2px; }
-/* base .empty 是虚线框：这里与表格同样只留上下细线。 */
+/* 空态与表格共享卡片材质；真实数据到来后仍由 data-empty 控制表格。 */
 #view-sessions .empty, #view-diagnostics .empty {
-  padding: 24px 0; background: transparent; border: 0; border-block: 1px solid var(--border); border-radius: 0; box-shadow: none;
+  padding: 28px 24px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--highlight);
 }
 /* 「表格可横向滚动 →」默认不显示，只在表格真的会横滚的宽度出现（见响应式段）。 */
 #view-sessions .table-scroll-hint, #view-diagnostics .table-scroll-hint {
@@ -82,18 +83,25 @@
 }
 #view-sessions .c-app .badge::before, #view-diagnostics .c-prov .badge::before { content: none; }
 
-/* 请求状态（会话「最近实际请求」与诊断状态列共用）：成功 / 失败是胶囊徽章，状态码是 dim 等宽小字。 */
+/* 请求状态（会话与诊断共用）：成功是轻文字与微点，失败保留底色，状态码是 dim 等宽小字。 */
 #view-sessions .req-st, #view-diagnostics .req-st {
   display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; max-width: 100%; vertical-align: middle;
 }
 #view-sessions .req-st-code, #view-diagnostics .req-st-code { font: 12px/1.5 var(--mono); color: var(--dim); font-variant-numeric: tabular-nums; }
+/* 成功是常态：小点与轻文字即可，亮底留给真正需要排查的失败。 */
+#view-sessions .req-st .badge.ok, #view-diagnostics .badge.ok {
+  padding: 0; background: transparent; border-color: transparent; color: var(--ok-text); font-weight: 400;
+}
+#view-sessions .req-st .badge.ok::before, #view-diagnostics .badge.ok::before {
+  content: ""; flex: 0 0 5px; width: 5px; height: 5px; border-radius: var(--radius-pill); background: currentColor;
+}
 
 /* ---------------------------------------------------------------- 会话页 */
 /* 工具条（base .sessbar / .logbar 是上方带标签的表单行）：搜索框 + 清除，一行，控件 34px。
    标签文字只留给读屏，放大镜画在输入框里。 */
 #view-sessions .sessbar {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
-  margin: 0 0 16px; padding: 0; background: transparent; border: 0; border-radius: 0; box-shadow: none;
+  margin: 0 0 16px; padding: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--highlight);
 }
 #view-sessions .sessbar .sess-search-field { position: relative; display: block; flex: 0 1 420px; min-width: 200px; max-width: 420px; margin: 0; }
 #view-sessions .sessbar .sess-search-field::before {
@@ -134,12 +142,12 @@
 #view-sessions .sess-table td.c-sess { white-space: nowrap; color: var(--text); }
 #view-sessions .sess-kind { display: block; margin-top: 4px; font-size: 12px; line-height: 1.4; color: var(--dim); }
 #view-sessions .sess-table td.c-app { white-space: nowrap; }
-/* 对话名最多两行，超出省略；全文在 title。系统指令兜底文案用 dim 斜体，和真标题区分开。 */
+/* 对话名最多两行，超出省略；全文在 title。系统指令兜底文案用 dim，和真标题区分开。 */
 #view-sessions .c-label .lbl {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
   max-width: 100%; overflow: hidden; white-space: normal; overflow-wrap: anywhere; color: var(--text);
 }
-#view-sessions .c-label .lbl.lbl-system { color: var(--dim); font-style: italic; }
+#view-sessions .c-label .lbl.lbl-system { color: var(--dim); font-style: normal; }
 /* 最近实际请求：渠道 + 状态 → 模型 → 槽位 / 粘性 / Key / 时间（每项整体换行，不再溢出到邻列）；
    与当前槽位目标不同时整格转 warn，下方多一枚提示胶囊。 */
 #view-sessions .actual-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
@@ -180,7 +188,11 @@
 }
 #view-sessions .c-binding .sess-bind:hover:not(:disabled) { background: var(--accent-soft); border-color: transparent; color: var(--accent-text); }
 #view-sessions .c-binding .sess-bind:active:not(:disabled) { background: var(--accent-line); }
-#sess-binding-mask .sess-binding-dialog { width: 560px; }
+#sess-binding-mask .sess-binding-dialog {
+  width: 560px; max-width: 100%; padding: 24px;
+  background: var(--raised); border: 1px solid var(--border-strong); border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-overlay), var(--highlight);
+}
 #sess-binding-mask .sess-binding-dialog select { width: 100%; min-width: 0; min-height: var(--control-h); }
 #sess-binding-mask .sess-binding-dialog .sess-binding-scope { margin: 8px 0 14px; }
 #sess-binding-mask .sess-binding-dialog #sess-binding-status { min-height: 1.6em; margin: 14px 0 0; }
@@ -229,7 +241,10 @@ body[data-connection="offline"] #view-diagnostics #logs-error.show { display: no
   min-width: 0; margin: 0; padding: 0;
   background: transparent; border: 0; border-radius: 0; box-shadow: none;
 }
-#view-diagnostics #attempt-flow[data-state="live"] { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--border-soft); }
+#view-diagnostics #attempt-flow[data-state="live"] {
+  margin-top: 18px; padding: 20px 24px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--highlight);
+}
 #view-diagnostics #attempt-flow h2 { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.4; }
 #view-diagnostics #attempt-flow:not([data-state="live"]) h2 { font-size: 13px; line-height: 1.5; }
 #view-diagnostics #attempt-flow:not([data-state="live"]) #attempt-flow-active,
@@ -237,8 +252,8 @@ body[data-connection="offline"] #view-diagnostics #logs-error.show { display: no
 #view-diagnostics #attempt-flow[data-state="history"] .attempt-flow-done { margin-top: 8px; }
 #view-diagnostics #attempt-flow[data-state="history"] .attempt-flow-done > summary { display: none; }
 #view-diagnostics .attempt-flow-head > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
-#view-diagnostics .attempt-card { box-shadow: none; }
-#view-diagnostics .attempt-card.done { background: transparent; border: 0; border-top: 1px solid var(--border-soft); border-radius: 0; }
+#view-diagnostics .attempt-card { box-shadow: var(--highlight); }
+#view-diagnostics .attempt-card.done { background: var(--panel); border: 1px solid var(--border-soft); border-radius: var(--radius-lg); }
 #view-diagnostics .attempt-card > header > b,
 #view-diagnostics .attempt-card .attempt-now { max-width: 100%; overflow-wrap: anywhere; }
 #view-diagnostics .attempt-card > header > .cool { max-width: 100%; height: auto; min-height: 20px; white-space: normal; overflow-wrap: anywhere; }
@@ -249,8 +264,8 @@ body[data-connection="offline"] #view-diagnostics #logs-error.show { display: no
    由占位符或当前值说明字段；应用 / 清空在行尾。宽度不够时整组换到下一行。 */
 #view-diagnostics .logbar {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
-  margin: 24px 0 0; padding: 24px 0 0;
-  background: transparent; border: 0; border-top: 1px solid var(--border-soft); border-radius: 0; box-shadow: none;
+  margin: 18px 0 0; padding: 12px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--highlight);
 }
 #view-diagnostics .logbar > label { display: block; flex: 1 1 112px; min-width: 96px; margin: 0; font-size: 13px; }
 #view-diagnostics .logbar > .logbar-select { flex: 0 1 auto; max-width: 200px; }
@@ -331,10 +346,10 @@ body[data-connection="offline"] #view-diagnostics #logs-error.show { display: no
 #view-diagnostics .log-table tr.logs-more td { padding: 8px 10px; text-align: center; }
 #view-diagnostics .log-table tr.logs-more .dim { margin-left: 12px; font-size: 12px; font-variant-numeric: tabular-nums; }
 
-/* 页内分区（分槽用量、脱敏诊断报告；base .panel 是 18px 内边距 + 实线）：24px 间距 + --border-soft 分隔线。 */
+/* 页内分区：主日志之后的次级表面，保持同一套哑光卡片语言。 */
 #view-diagnostics #slot-stats-panel, #view-diagnostics #readiness-report-panel {
-  min-width: 0; margin: 24px 0 0; padding: 24px 0 0;
-  background: transparent; border: 0; border-top: 1px solid var(--border-soft); border-radius: 0; box-shadow: none;
+  min-width: 0; margin: 18px 0 0; padding: 20px 24px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--highlight);
 }
 #view-diagnostics #slot-stats-panel h2, #view-diagnostics #readiness-report-panel h2 { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.4; }
 /* 区块头：h2 与一句 dim 说明同一行，说明过长时自己换行。 */
@@ -374,7 +389,7 @@ body[data-connection="offline"] #view-diagnostics #logs-error.show { display: no
 }
 @media (max-width: 1020px) {
   #view-diagnostics .chips { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  #view-diagnostics .chip:nth-child(3n + 1) { padding-left: 0; border-left: 0; }
+  #view-diagnostics .chip:nth-child(3n + 1) { border-left: 0; }
 }
 @media (max-width: 860px) {
   /* base 在这里把 .head 改成纵向：说明在上，范围选择靠左放在下面。 */
@@ -394,6 +409,13 @@ body[data-connection="offline"] #view-diagnostics #logs-error.show { display: no
 
 /* 手机保留卡片行与字段顺序。 */
 @media (max-width: 560px) {
+  #view-sessions .chips, #view-diagnostics .chips { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #view-sessions .chip, #view-diagnostics .chip { padding: 0 16px; border-left: 1px solid var(--border-soft); }
+  #view-sessions .chip:nth-child(odd), #view-diagnostics .chip:nth-child(odd) { border-left: 0; }
+  #view-sessions .chip:nth-child(even), #view-diagnostics .chip:nth-child(even) { border-left: 1px solid var(--border-soft); }
+  #view-sessions .chip b, #view-diagnostics .chip b { font-size: 24px; }
+  #view-diagnostics #attempt-flow[data-state="live"],
+  #view-diagnostics #slot-stats-panel, #view-diagnostics #readiness-report-panel { padding: 16px; }
   #view-diagnostics .logbar-actions { flex: 1 1 100%; }
   #view-diagnostics .logbar-actions button { flex: 1 1 0; }
   #view-sessions .sess-table-wrap, #view-diagnostics .log-table-wrap { overflow: visible; }
@@ -410,7 +432,7 @@ body[data-connection="offline"] #view-diagnostics #logs-error.show { display: no
   }
   #view-sessions .sess-table tbody tr, #view-diagnostics .log-table tbody tr {
     display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
-    min-width: 0; max-width: 100%; padding: 12px 0; border-top: 1px solid var(--border-soft);
+    min-width: 0; max-width: 100%; padding: 16px; border-top: 1px solid var(--border-soft);
   }
   #view-sessions .sess-table tbody tr:first-child, #view-diagnostics .log-table tbody tr:first-child { border-top: 0; }
 
@@ -469,6 +491,7 @@ body[data-connection="offline"] #view-diagnostics #logs-error.show { display: no
 }
 
 @media (forced-colors: active) {
+  #view-sessions .chips, #view-diagnostics .chips { border-color: CanvasText; }
   #view-sessions .chip, #view-diagnostics .chip { border-left-color: CanvasText; }
   #view-sessions .actual-cell .why { border: 1px solid CanvasText; }
 }

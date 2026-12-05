@@ -1,6 +1,10 @@
 /* Bots 模型(2026-11 视觉重做):卡片外观沿用通用 .panel;每行就是一个独立落点,不复用槽位表。
    行按网格对齐:标签在上、控件在下;桌面宽度下第 2 行起的列标签只留给读屏。 */
-.bots-panel { margin: 16px 0; }
+.bots-panel {
+  margin: 16px 0; padding: 16px;
+  border: 1px solid var(--border); border-radius: var(--radius-lg);
+  background: var(--surface); box-shadow: var(--highlight); min-width: 0;
+}
 .bots-panel[hidden] { display: none; }
 .bots-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px 20px; }
 .bots-head > div { flex: 1 1 auto; min-width: 0; }
@@ -9,12 +13,14 @@
 #bots-panel .bots-head .hint { margin: 0; }
 #bots-panel .bots-scope { margin: 4px 0 0; max-width: 92ch; }
 
-#bots-rows { margin-top: 14px; }
+#bots-rows { margin-top: 16px; min-width: 0; }
 .bots-row {
   display: grid;
   grid-template-columns: minmax(110px, .8fr) minmax(140px, 1fr) minmax(160px, 1.2fr) minmax(150px, 1fr) auto;
   gap: 12px; align-items: end; padding: 12px 0; border-top: 1px solid var(--border-soft);
+  min-width: 0; border-radius: var(--radius-sm); transition: background-color var(--dur) var(--ease);
 }
+.bots-row:hover, .bots-row:focus-within { background: var(--nav-hover); }
 .bots-row:first-child { border-top: 0; padding-top: 0; }
 .bots-row .field { position: relative; min-width: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--dim); }
 .bots-row input, .bots-row select { width: 100%; min-width: 0; color: var(--text); }
@@ -61,4 +67,10 @@
   .bots-row > .field:first-child { grid-column: 1; }
   .bots-row > .bots-remove { grid-column: 2; grid-row: 1; align-self: end; }
   #bots-panel .bots-actions .hint { flex-basis: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bots-row { transition: none; }
+}
+@media print {
+  .bots-panel, .bots-row { break-inside: avoid; }
 }

@@ -1,22 +1,22 @@
 /* 模型与上下文(#view-insights)。沿用控制台的表格与面板语言,不引入图表、比例条或新的颜色体系。
-   区块骨架(间距、分隔线、区块头)来自 config.css 的四个配置页共用规则。
+   区块骨架(哑光卡片、间距、区块头)来自 config.css 的四个配置页共用规则。
    未知与未采集是两种必须看得见的状态:统一是安静的「—」,原因在 title 里,不用 0 或空白代替。
    胶囊只给请求状态(成功 / 失败 / 中断);来源(手动 / 默认)、视觉能力、推理档位都是安静的文字。
    选择器全部带 #view-insights 作用域;颜色只用 base.css 的 token。 */
 #view-insights .insights-intro { max-width: 96ch; }
 #view-insights .cfg-panel-head + .insights-intro { margin: -8px 0 12px; font-size: 13px; line-height: 1.6; }
-#view-insights .panel > .empty { margin: 0; }
+#view-insights .panel > .empty { margin: 0; border-style: solid; border-color: var(--border-soft); border-radius: var(--radius-lg); background: var(--panel); }
 
 /* ---- Tables ------------------------------------------------------------------ */
 /* 表格是区块里唯一带框的容器:细边框、无阴影;行内上下 8px,第二行是 12px dim 补充信息。 */
 #view-insights .insights-table,
 #view-insights .insights-req-table {
-  margin: 0; border: 1px solid var(--border); border-radius: var(--radius);
-  background: var(--surface); box-shadow: none;
+  margin: 0; border: 1px solid var(--border-soft); border-radius: var(--radius-lg);
+  background: var(--surface); box-shadow: var(--highlight);
 }
 #view-insights .insights-req-table table { min-width: 1040px; }
-#view-insights .insights-table td, #view-insights .insights-req-table td { vertical-align: top; padding: 8px 12px; }
-#view-insights .insights-table th, #view-insights .insights-req-table th { padding: 8px 12px; }
+#view-insights .insights-table td, #view-insights .insights-req-table td { vertical-align: top; padding: 12px 16px; }
+#view-insights .insights-table th, #view-insights .insights-req-table th { padding: 10px 16px; background: var(--panel); font-weight: 500; }
 #view-insights .insights-table :is(th, td).num, #view-insights .insights-req-table :is(th, td).num {
   text-align: right; font-variant-numeric: tabular-nums;
 }
@@ -35,19 +35,19 @@
 /* 分组行:渠道名 + 「协议组 · N 个模型」,代替每行重复的协议组 / 渠道两列。
    组与组之间是一条 --border 实线(比行线重一级),组头和它的第一行之间不再画线。 */
 #view-insights .insights-table tr.insights-group > th {
-  padding: 16px 12px 4px; background: transparent; border-top: 1px solid var(--border); border-bottom: 0;
-  text-align: left; font-size: 13px; font-weight: 600; line-height: 1.5; color: var(--text); white-space: nowrap;
+  padding: 12px 16px; background: var(--surface-2); border-top: 1px solid var(--border); border-bottom: 0;
+  text-align: left; font-size: 13px; font-weight: 500; line-height: 1.5; color: var(--text); white-space: nowrap;
 }
-#view-insights .insights-table tbody tr.insights-group:first-child > th { border-top: 0; padding-top: 12px; }
-#view-insights .insights-table tbody tr.insights-group:hover { background: transparent; }
+#view-insights .insights-table tbody tr.insights-group:first-child > th { border-top: 0; }
+#view-insights .insights-table tbody tr.insights-group:hover { background: var(--surface-2); }
 #view-insights .insights-table tr.insights-group + tr > td { border-top: 0; }
 #view-insights .insights-group-label { display: inline-flex; align-items: baseline; gap: 8px; }
 #view-insights .insights-group-meta { font-size: 12px; font-weight: 400; color: var(--dim); }
 
 /* 全部能力未登记时按渠道排成紧凑网格,不铺满四列未知值。 */
-#view-insights .insights-model-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin: 0; }
+#view-insights .insights-model-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 12px; margin: 0; }
 #view-insights .insights-model-grid[hidden] { display: none; }
-#view-insights .insights-model-card { min-width: 0; padding: 12px 16px 4px; background: var(--panel); border: 1px solid var(--border-soft); border-radius: var(--radius); }
+#view-insights .insights-model-card { min-width: 0; padding: 16px 20px 8px; background: var(--panel); border: 1px solid var(--border-soft); border-radius: var(--radius-lg); box-shadow: var(--highlight); }
 #view-insights .insights-model-card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 #view-insights .insights-model-card .insights-group-name { font-size: 13px; font-weight: 600; color: var(--text); }
 #view-insights .insights-unregistered { margin: 4px 0 8px; font-size: 12px; color: var(--dim); }
@@ -76,7 +76,8 @@
 #view-insights .insights-time { display: block; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
 #view-insights .insights-sub .insights-time { display: inline; color: inherit; }
 #view-insights .insights-session { max-width: 104px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 11.5px; }
-#view-insights .insights-value { font-variant-numeric: tabular-nums; }
+#view-insights .insights-value { color: var(--text); font-family: var(--mono); font-variant-numeric: tabular-nums; }
+#view-insights :is(.insights-tok-main, .insights-ctx-tiles dd) { font-family: var(--mono); }
 #view-insights .insights-obs-main { display: block; font: 12.5px/1.5 var(--mono); color: var(--text); overflow-wrap: anywhere; }
 #view-insights .insights-sub { display: block; margin-top: 2px; font-size: 12px; line-height: 1.5; color: var(--dim); overflow-wrap: anywhere; }
 #view-insights .insights-tok-main { display: block; }
@@ -109,7 +110,7 @@
   color: var(--text); font: 500 12px/1 var(--sans); font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 #view-insights .insights-code::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-#view-insights td.st2 .insights-code { background: var(--ok-soft); color: var(--ok-text); border-color: var(--ok-line); }
+#view-insights td.st2 .insights-code { padding-right: 0; background: transparent; color: var(--ok-text); border-color: transparent; }
 #view-insights :is(td.st4, td.st5) .insights-code { background: var(--err-soft); color: var(--err-text); border-color: var(--err-line); }
 #view-insights td.st5 .insights-sub { color: var(--err-text); }
 #view-insights .insights-code-raw { margin-left: 8px; font-size: 12px; color: var(--dim); }
@@ -120,13 +121,13 @@
 #view-insights .insights-req-table td button.small { margin-left: 4px; }
 
 /* ---- Detail panels --------------------------------------------------------- */
-/* 详情跟在长表后面,点了表里第一行也要立刻看得见:浮层贴在视口底部(sticky),
-   随它所在的区块滚动,滚到表格末尾时回到原位;过高时在浮层内部滚动。 */
+/* 详情跟在长表后面,点了第一行也能看见:限宽浮层沿右缘贴在视口底部(sticky),
+   随区块滚动,到表末尾时回归原位;长内容在抽屉内滚动。 */
 #view-insights .insights-detail {
-  position: sticky; bottom: 12px; z-index: 5;
-  max-height: min(64vh, 560px); overflow: auto; overscroll-behavior: contain;
-  margin: 12px 0 0; padding: 16px; min-width: 0;
-  background: var(--raised); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg);
+  position: sticky; bottom: 16px; z-index: 5;
+  width: min(680px, 100%); max-height: min(68vh, 600px); overflow: auto; overscroll-behavior: contain;
+  margin: 16px 0 0 auto; padding: 20px; min-width: 0;
+  background: var(--raised); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg), var(--highlight);
 }
 #view-insights .insights-detail[hidden] { display: none; }
 #view-insights .insights-detail-head {
@@ -168,15 +169,15 @@
 #view-insights .insights-summary > .hint { margin: 0 0 8px; font-size: 12.5px; line-height: 1.6; }
 #view-insights .insights-ctx-tiles {
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; margin: 0;
-  background: var(--panel); border: 1px solid var(--border-soft); border-radius: var(--radius); overflow: hidden;
+  background: var(--panel); border: 1px solid var(--border-soft); border-radius: var(--radius-lg); overflow: hidden;
 }
 #view-insights .insights-ctx-tiles > div {
-  min-width: 0; padding: 8px 16px; border-top: 1px solid var(--border-soft); border-left: 1px solid var(--border-soft);
+  min-width: 0; padding: 12px 16px; border-top: 1px solid var(--border-soft); border-left: 1px solid var(--border-soft);
 }
 #view-insights .insights-ctx-tiles > div:nth-child(4n + 1) { border-left: 0; }
 #view-insights .insights-ctx-tiles > div:nth-child(-n + 4) { border-top: 0; }
 #view-insights .insights-ctx-tiles dt { font-size: 12px; line-height: 1.5; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#view-insights .insights-ctx-tiles dd { margin: 4px 0 0; font: 600 15px/1.3 var(--sans); color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+#view-insights .insights-ctx-tiles dd { margin: 8px 0 0; font: 500 18px/1.3 var(--mono); color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
 #view-insights .insights-ctx-tiles dd.insights-sub { margin-top: 2px; font: 400 11.5px/1.5 var(--sans); color: var(--dim); white-space: normal; }
 #view-insights .insights-ctx-tiles > .is-total { background: var(--surface-2); }
 
@@ -191,7 +192,7 @@
   #view-insights .insights-ctx-wrap table { min-width: 300px; }
 }
 @media (max-width: 560px) {
-  #view-insights .insights-detail { padding: 12px; max-height: 70vh; }
+  #view-insights .insights-detail { width: 100%; padding: 16px; max-height: 70vh; }
   #view-insights .insights-detail-head { flex-wrap: wrap; }
   #view-insights .insights-ctx-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #view-insights .insights-ctx-tiles > div { padding: 8px 12px; border-top: 1px solid var(--border-soft); border-left: 1px solid var(--border-soft); }

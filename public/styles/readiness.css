@@ -16,16 +16,16 @@
 #readiness-entry-status { margin: 0; overflow-wrap: anywhere; }
 
 .panel.readiness-entry {
-  margin: 0; padding: 12px 18px;
+  margin: 0; padding: 12px 16px;
   background: var(--surface); border: 1px solid var(--border);
   border-bottom: 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  box-shadow: none;
+  box-shadow: var(--highlight);
 }
 #readiness-entry .readiness-entry-row { gap: 8px 12px; }
 .readiness-entry-icon {
   --readiness-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='currentColor' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 1.75v3M10 1.75v3M4 4.75h8v2.5a4 4 0 0 1-8 0zM8 11.25v3'/%3E%3C/svg%3E");
   display: grid; place-items: center; flex: 0 0 28px; width: 28px; height: 28px;
-  border-radius: var(--radius); background: var(--accent-soft); color: var(--accent-text);
+  border-radius: var(--radius); background: var(--surface-2); color: var(--dim);
 }
 .readiness-entry-icon::before {
   content: ""; width: 16px; height: 16px; background: currentColor;
@@ -38,11 +38,11 @@
 /* 已接入的客户端:图标转中性,主按钮降成普通按钮,入口整体再退一档。 */
 #readiness-entry[data-connected="true"] .readiness-entry-icon { background: var(--surface-2); color: var(--dim); }
 #readiness-entry[data-connected="true"] #readiness-open {
-  background: var(--surface-2); border-color: var(--border); color: var(--text);
+  background: transparent; border-color: transparent; color: var(--dim);
   font-weight: 500; box-shadow: none;
 }
 #readiness-entry[data-connected="true"] #readiness-open:hover:not(:disabled) {
-  background: var(--surface-3); border-color: var(--border-strong);
+  background: var(--nav-hover); border-color: transparent; color: var(--text);
 }
 /* 概览页的跳转卡沿用概览卡片(.panel)本身的样式,这里只排版:标题在上、说明在下。 */
 .readiness-overview-jump .readiness-entry-copy .hint { margin: 0; }
@@ -64,7 +64,7 @@
 }
 .readiness-dialog[open]::backdrop { animation: readiness-fade-in var(--dur-slow) var(--ease); }
 @keyframes readiness-dialog-in {
-  from { opacity: 0; transform: translateY(8px) scale(.98); }
+  from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: none; }
 }
 @keyframes readiness-fade-in { from { opacity: 0; } to { opacity: 1; } }
@@ -72,13 +72,13 @@
 /* 标题区吸顶:贴着弹窗边缘铺满,滚动时正文从它下面经过。 */
 .readiness-dialog-head {
   position: sticky; top: 0; z-index: 2;
-  display: flex; align-items: flex-start; justify-content: space-between; gap: 18px;
-  margin: 0 -24px 16px; padding: 22px 24px 14px;
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+  margin: 0 -24px 16px; padding: 24px 24px 16px;
   background: inherit; border-bottom: 1px solid var(--border-soft);
 }
 .readiness-dialog-head > div { min-width: 0; }
 .readiness-dialog-head > button { flex-shrink: 0; }
-.readiness-dialog-head h2 { margin: 0 0 4px; font-size: 18px; font-weight: 650; letter-spacing: 0; line-height: 1.3; }
+.readiness-dialog-head h2 { margin: 0 0 4px; font-size: 18px; font-weight: 600; letter-spacing: 0; line-height: 1.3; }
 .readiness-dialog-head .hint { margin: 0; max-width: 680px; font-size: 13px; line-height: 1.6; }
 
 /* 客户端切换:通用分段控件的轨道;滑块(激活项)沿用 .seg 本身的规则。 */
@@ -99,8 +99,8 @@
 }
 .readiness-step-no {
   display: inline-grid; place-items: center; flex-shrink: 0;
-  width: 22px; height: 22px; border-radius: 50%;
-  border: 1px solid var(--accent-line); background: var(--accent-soft); color: var(--accent-text);
+  width: 24px; height: 24px; border-radius: var(--radius-pill);
+  border: 1px solid var(--border); background: var(--surface-2); color: var(--dim);
   font: 600 12px/1 var(--sans); font-variant-numeric: tabular-nums;
 }
 /* 步骤内统一节奏:直接子元素之间 10px,标题下 12px。 */
@@ -141,8 +141,8 @@
 
 /* ---- 内嵌块:结果 / 导入 / 手动参数 / 槽位 -------------------------------- */
 .readiness-result, .readiness-import, .readiness-fallback, .readiness-slots {
-  padding: 12px 14px; background: var(--panel);
-  border: 1px solid var(--border-soft); border-radius: var(--radius);
+  padding: 12px 16px; background: var(--panel);
+  border: 1px solid var(--border-soft); border-radius: var(--radius-lg);
 }
 .readiness-result > *, .readiness-import > *, .readiness-slots > * { margin-top: 10px; margin-bottom: 0; }
 .readiness-result > :first-child, .readiness-import > :first-child, .readiness-slots > :first-child { margin-top: 0; }
@@ -210,7 +210,7 @@
 .readiness-fallback > summary + * { margin-top: 2px; }
 .readiness-copy {
   padding: 10px 12px; background: var(--input); color: var(--text);
-  border: 1px solid var(--border-soft); border-radius: var(--radius-sm);
+  border: 1px solid var(--border-soft); border-radius: var(--radius);
   font: 12.5px/1.65 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere;
 }
 .readiness-slots > .savebar { margin-top: 12px; }
@@ -218,23 +218,28 @@
 /* ---- 槽位后备池(P 的 #slots-panel 内,和槽位行同一套无框分隔行) ----------- */
 .readiness-slot-pools { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border-soft); }
 .readiness-slot-pools > h3 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: 0; }
-.readiness-slot-pools > .hint { margin: 4px 0 6px; font-size: 13px; line-height: 1.6; }
-.readiness-pool-row { padding: 12px 0; border-top: 1px solid var(--border-soft); }
+.readiness-slot-pools > .hint { margin: 4px 0 8px; font-size: 13px; line-height: 1.6; }
+.readiness-pool-row {
+  padding: 16px 0; border-top: 1px solid var(--border-soft); border-radius: var(--radius-sm);
+  transition: background-color var(--dur) var(--ease);
+}
+.readiness-pool-row:hover { background: var(--nav-hover); }
 .readiness-pool-row:first-of-type { border-top: 0; }
 .readiness-pool-row:last-child { padding-bottom: 0; }
 .readiness-pool-head { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; }
 /* 身份列固定 216px,和上面槽位行的 .slot-ident 对齐。 */
 .readiness-pool-ident { flex: 0 0 216px; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; }
 .readiness-pool-ident b { font-weight: 600; color: var(--text); }
-.readiness-pool-ident .mono { font-size: 12.5px; overflow-wrap: anywhere; }
+.readiness-pool-ident .mono { font-size: 12px; color: var(--faint); overflow-wrap: anywhere; }
 .readiness-pool-summary { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: 1 1 auto; min-width: 0; }
 .readiness-pool-head > button { margin-left: auto; }
 .readiness-pool-row > .msg { margin: 8px 0 0 226px; }
 
 /* 展开的编辑器:一个内嵌块,成员行是细分隔线行,主渠道那一行用淡强调底标出。 */
 .readiness-pool-editor {
-  margin-top: 12px; padding: 12px 14px; background: var(--panel);
-  border: 1px solid var(--border-soft); border-radius: var(--radius);
+  margin-top: 12px; padding: 12px 16px; background: var(--panel);
+  border: 1px solid var(--border-soft); border-radius: var(--radius-lg);
+  box-shadow: var(--highlight);
 }
 .readiness-pool-list { list-style: none; margin: 0; padding: 0; }
 .readiness-pool-member {
@@ -243,13 +248,14 @@
 }
 .readiness-pool-member:first-child { border-top: 0; }
 .readiness-pool-primary {
-  align-items: center; margin: 0 -8px; padding: 8px;
-  background: var(--accent-soft); border-radius: var(--radius-sm); border-top: 0;
+  align-items: center; margin: 0 -8px; padding: 8px 12px;
+  background: var(--surface-2); border-radius: var(--radius); border-top: 0;
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 .readiness-pool-primary + .readiness-pool-member { border-top: 0; }
 .readiness-pool-order {
   display: inline-grid; place-items: center; flex-shrink: 0; align-self: flex-end;
-  width: 22px; height: 22px; margin-bottom: 6px; border-radius: 50%;
+  width: 24px; height: 24px; margin-bottom: 4px; border-radius: var(--radius-pill);
   background: var(--surface-2); border: 1px solid var(--border); color: var(--dim);
   font: 600 12px/1 var(--sans); font-variant-numeric: tabular-nums;
 }
@@ -276,9 +282,9 @@
 /* ---- 诊断报告(诊断页) ------------------------------------------------------ */
 .readiness-report-panel .hint { margin-bottom: 10px; }
 .readiness-report-output {
-  margin: 12px 0 0; padding: 12px 14px; max-height: 420px; overflow: auto;
+  margin: 12px 0 0; padding: 12px 16px; max-height: 420px; overflow: auto;
   background: var(--panel); color: var(--text);
-  border: 1px solid var(--border-soft); border-radius: var(--radius);
+  border: 1px solid var(--border-soft); border-radius: var(--radius-lg);
   font: 12.5px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere;
 }
 
@@ -310,7 +316,7 @@
   .readiness-slot-name { flex-basis: auto; }
   .readiness-check-ms { margin-left: 0; }
   .readiness-pool-editor { padding: 12px; }
-  .readiness-pool-member { display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: end; gap: 8px 10px; }
+  .readiness-pool-member { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: end; gap: 8px 10px; }
   .readiness-pool-member > :not(.readiness-pool-order) { grid-column: 2; min-width: 0; }
   .readiness-pool-primary > .badge { justify-self: start; }
   .readiness-pool-buttons { justify-content: flex-end; }
@@ -328,6 +334,7 @@
 @media (prefers-reduced-motion: reduce) {
   .readiness-dialog { scroll-behavior: auto; }
   .readiness-dialog[open] { animation-name: readiness-fade-in; }
+  .readiness-pool-row { transition: none; }
 }
 @media (forced-colors: active) {
   .readiness-dialog, .readiness-pool-editor, .readiness-result, .readiness-fallback,

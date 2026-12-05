@@ -1,16 +1,19 @@
 /* Config pages: compact settings, settings and backups, plus the page frame shared by the four
    config views (压缩设置 / 设置与备份 / 模型与上下文 / 模型方案). Shared tokens come from base.css;
    do not redefine them here.
-   层次:页面说明 → 区块(24px 间距 + border-soft 分隔线)→ 区块头(h2 + 同行 dim 说明)→ 内容。
-   区块里只有一层带边框的容器(表格、事实网格或只读事实块),容器里不再套框。
+   层次:页面说明 → 哑光卡片(18px 间距)→ 区块头(h2 + 同行 dim 说明)→ 内容。
+   配置表单控制阅读宽度;表格、事实网格与只读事实块使用更轻的内层边线。
    胶囊只表达状态;来源、默认值、计数这类说明一律是 dim 小字。 */
 
 /* ---- 四个配置类页面的共用骨架 --------------------------------------------------- */
 body.shell-ready :is(#view-compact, #view-settings, #view-insights, #view-profiles) > .head { margin-bottom: 16px; }
+:is(#view-compact, #view-settings, #view-profiles) { width: 100%; max-width: 1040px; min-width: 0; }
 :is(#view-compact, #view-settings, #view-insights, #view-profiles) > :is(.panel, .image-slim-section) {
-  margin: 0; padding: 24px 0; border: 0; border-top: 1px solid var(--border-soft);
-  border-radius: 0; background: none; box-shadow: none;
+  min-width: 0; margin: 0 0 18px; padding: 20px 24px;
+  border: 1px solid var(--border); border-radius: var(--radius-lg);
+  background: var(--surface); box-shadow: var(--highlight);
 }
+:is(#view-compact, #view-settings, #view-insights, #view-profiles) > :is(.panel, .image-slim-section):last-child { margin-bottom: 0; }
 /* 区块头:标题与一句计数 / 状态同行,说明不再独占一整段;区块头下方 12px 放内容。 */
 .cfg-panel-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 12px; }
 .cfg-panel-head h2 { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.4; letter-spacing: 0; }
@@ -48,9 +51,9 @@ body.shell-ready :is(#view-compact, #view-settings, #view-insights, #view-profil
 @media (prefers-reduced-motion: reduce) { .cfg-more > summary::before { transition: none; } }
 /* 必须在展开说明前看见的区别；不是普通灰色说明，也不冒充故障。 */
 #view-compact .cfg-critical, #view-settings .cfg-critical {
-  margin: 12px 0 0; padding: 8px 12px; border: 1px solid var(--accent-line);
-  border-radius: var(--radius); background: var(--accent-soft);
-  color: var(--text); font-size: 13px; line-height: 1.6;
+  max-width: 88ch; margin: 16px 0 0; padding: 10px 16px;
+  border: 0; border-left: 3px solid var(--accent-line); border-radius: var(--radius-sm);
+  background: var(--accent-soft); color: var(--text); font-size: 13px; line-height: 1.6;
 }
 #view-compact .cfg-critical strong, #view-settings .cfg-critical strong { font-weight: 600; }
 
@@ -98,8 +101,8 @@ body.shell-ready :is(#view-compact, #view-settings, #view-insights, #view-profil
   border: 1px solid var(--border-soft); border-radius: var(--radius-lg);
   background: var(--surface-2); color: var(--dim); font-size: 12.5px; line-height: 1.45;
 }
-#view-compact .split-status .ss-item b { font-weight: 700; }
-#view-compact .split-status .ss-item.ok { background: var(--ok-soft); border-color: var(--ok-line); color: var(--ok-text); }
+#view-compact .split-status .ss-item b { font-weight: 500; }
+#view-compact .split-status .ss-item.ok { background: transparent; border-color: var(--border-soft); color: var(--ok-text); }
 #view-compact .split-status .ss-item.no { background: var(--err-soft); border-color: var(--err-line); color: var(--err-text); }
 #view-compact .split-status.is-pending { padding: 0; border: 0; background: none; }
 #view-compact .split-status .ss-details { margin-top: 0; }
@@ -158,7 +161,7 @@ body.shell-ready :is(#view-compact, #view-settings, #view-insights, #view-profil
 #view-settings .image-slim-stats dl { display: flex; flex-wrap: wrap; gap: 8px 32px; margin: 0; }
 #view-settings .image-slim-stats dl > div { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 #view-settings .image-slim-stats dt { font-size: 12.5px; line-height: 1.5; color: var(--dim); }
-#view-settings .image-slim-stats dd { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.4; color: var(--text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+#view-settings .image-slim-stats dd { margin: 0; font-family: var(--mono); font-size: 18px; font-weight: 500; line-height: 1.4; color: var(--text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 /* 备份池:池名 + 状态胶囊、份数靠右同一行;路径是下一行 mono dim 小字;
    「下一次备份会删」单独一行(只有要删时才出现);表格是池里唯一带框的容器。池与池之间只用留白分开。 */
 #view-settings .bk-dir {
@@ -180,15 +183,22 @@ body.shell-ready :is(#view-compact, #view-settings, #view-insights, #view-profil
 #view-settings .bk-next { color: var(--dim); }
 #view-settings .bk-next.has-next { color: var(--warn-text); }
 #view-settings .bk-legacy { margin-left: 8px; font-family: var(--sans); vertical-align: 1px; }
-/* 区块里的表:凹陷块,不加阴影;行高收紧到 8px 上下留白。 */
+/* 内层台账：表头低对比，备份列表独立滚动，避免清点结果淹没下方设置。 */
 #view-settings .table-wrap {
   margin: 12px 0 0; background: var(--panel); border: 1px solid var(--border-soft);
   border-radius: var(--radius); box-shadow: none;
 }
 #view-settings .table-wrap table { min-width: 520px; }
-#view-settings .table-wrap :is(th, td) { padding: 8px 12px; }
-#view-settings .bk-dir .table-wrap { margin-top: 8px; }
-#view-settings .bk-dir .table-wrap td { white-space: nowrap; }
+#view-settings .table-wrap :is(th, td) { padding: 10px 12px; }
+#view-settings .table-wrap th { font-size: 12px; font-weight: 500; color: var(--dim); background: var(--surface-2); }
+#view-settings .bk-dir .table-wrap { margin-top: 12px; max-height: 360px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+#view-settings .bk-dir .table-wrap thead th { position: sticky; top: 0; z-index: 1; }
+#view-settings .bk-dir .table-wrap td { white-space: nowrap; font-variant-numeric: tabular-nums; }
+#view-settings .bk-dir .table-wrap :is(.bk-name, .bk-size, .bk-time, .bk-sha) { font-family: var(--mono); }
+#view-settings .bk-dir .table-wrap .bk-name { font-size: 12px; }
+#view-settings .bk-dir .table-wrap :is(.bk-size, .bk-time) { font-size: 12px; color: var(--dim); }
+#view-settings .bk-dir .table-wrap .bk-sha { font-size: 11.5px; color: var(--faint); }
+#view-settings .bk-dir .table-wrap tbody tr:hover { background: var(--nav-hover); }
 /* 三个池的表上下对齐:列宽固定,文件名列吃掉剩下的宽度(窄屏横向滚动,极端情况省略号 + title)。 */
 #view-settings .bk-dir .table-wrap table { min-width: 680px; table-layout: fixed; }
 #view-settings .bk-dir .table-wrap th:nth-child(2) { width: 96px; }
@@ -228,8 +238,8 @@ body.shell-ready :is(#view-compact, #view-settings, #view-insights, #view-profil
 #view-settings #preview-body > .config-facts { margin-top: 12px; }
 #view-settings #preview-body > .hint { margin: 12px 0 0; font-size: 13px; }
 #view-settings .config-warnings {
-  margin: 12px 0 0; padding: 8px 12px 8px 28px; font-size: 13px; line-height: 1.6;
-  color: var(--warn-text); background: var(--warn-soft); border: 1px solid var(--warn-line); border-radius: var(--radius);
+  max-width: 88ch; margin: 16px 0 0; padding: 12px 16px 12px 32px; font-size: 13px; line-height: 1.6;
+  color: var(--warn-text); background: var(--warn-soft); border: 0; border-left: 3px solid var(--warn-line); border-radius: var(--radius-sm);
 }
 #view-settings .msg { font-size: 13px; color: var(--dim); }
 /* 导出区块只有一个动作:按钮紧跟区块头,不再隔出一整段空白。 */
@@ -237,6 +247,7 @@ body.shell-ready :is(#view-compact, #view-settings, #view-insights, #view-profil
 
 /* ---- 窄屏:表单行一律单列,控件不被挤成一半 -------------------------------- */
 @media (max-width: 860px) {
+  :is(#view-compact, #view-settings, #view-insights, #view-profiles) > :is(.panel, .image-slim-section) { padding: 20px; }
   #view-compact .rc-line, #view-settings .rc-line { grid-template-columns: minmax(0, 1fr); }
   #view-compact .split-status { flex-direction: column; align-items: flex-start; }
   #view-compact .split-status.is-pending { flex-direction: row; align-items: center; }
@@ -263,13 +274,15 @@ body.shell-ready :is(#view-compact, #view-settings, #view-insights, #view-profil
 }
 /* 手机：备份表一行一份。文件名可换行占满第一行；大小 · 时间并成第二行 dim 小字；摘要列收起（文件名的 title 里有）。 */
 @media (max-width: 560px) {
+  :is(#view-compact, #view-settings, #view-insights, #view-profiles) > :is(.panel, .image-slim-section) { padding: 16px; }
   #view-settings .image-slim-inputs { grid-template-columns: minmax(0, 1fr); }
   #view-settings .image-slim-stats { flex-direction: column; align-items: stretch; gap: 8px; }
   #view-settings .image-slim-stats dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 12px; }
   #view-settings .image-slim-stats dl > div { flex-direction: column; gap: 4px; }
   #view-settings #image-slim-status { flex-basis: 100%; }
   #view-settings .bk-dir > .bk-count { grid-column: 1 / -1; grid-row: auto; margin-top: 4px; text-align: left; white-space: normal; }
-  #view-settings .bk-dir .table-wrap { overflow: visible; }
+  #view-settings .bk-dir .table-wrap { overflow-x: hidden; overflow-y: auto; }
+  #view-settings .bk-dir .table-wrap thead th { position: static; }
   #view-settings .bk-dir .table-wrap table { display: block; width: 100%; min-width: 0; table-layout: auto; }
   #view-settings .bk-dir .table-wrap thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   #view-settings .bk-dir .table-wrap tbody { display: block; }
@@ -280,4 +293,8 @@ body.shell-ready :is(#view-compact, #view-settings, #view-insights, #view-profil
   #view-settings .bk-dir .table-wrap td.bk-size, #view-settings .bk-dir .table-wrap td.bk-time { font-size: 12px; color: var(--dim); text-align: left; }
   #view-settings .bk-dir .table-wrap td.bk-size::after { content: " ·"; }
   #view-settings .bk-dir .table-wrap td.bk-sha { display: none; }
+}
+@media print {
+  #view-settings .bk-dir .table-wrap { max-height: none; overflow: visible; }
+  #view-settings .bk-dir .table-wrap thead th { position: static; }
 }

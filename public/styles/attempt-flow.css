@@ -16,15 +16,15 @@
 .attempt-flow .attempt-flow-empty { margin: 0; font-size: 13px; color: var(--dim); }
 
 @media (prefers-reduced-motion: no-preference) {
-  .attempt-card.live .attempt-dot { animation: attempt-pulse 1.6s ease-in-out infinite; }
+  .attempt-card.live .attempt-dot { animation: attempt-pulse 2s ease-in-out infinite; }
 }
 
-/* 一条记录一行:模型名可以很长,超出的部分省略。进行中用 accent 淡底,已结束是内嵌块。 */
+/* 一条记录一行:模型名可以很长,超出的部分省略。导通色只留在左边线与实时节点。 */
 .attempt-card {
-  border: 1px solid var(--border-soft); border-radius: var(--radius);
-  background: var(--panel); padding: 8px 12px; min-width: 0;
+  border: 1px solid var(--border-soft); border-radius: var(--radius-lg);
+  background: var(--panel); padding: 12px 16px; min-width: 0; box-shadow: var(--highlight);
 }
-.attempt-card.live { border-color: var(--accent-line); background: var(--accent-soft); }
+.attempt-card.live { border-left: 3px solid var(--accent); background: var(--panel); }
 .attempt-card > header {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
   min-height: 24px; font-size: 13px; color: var(--text); min-width: 0;
@@ -48,15 +48,15 @@
 }
 
 .attempt-dot {
-  width: 7px; height: 7px; border-radius: 50%;
+  width: 8px; height: 8px; border-radius: var(--radius-pill);
   background: var(--accent); flex-shrink: 0;
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: none;
 }
 .attempt-card.done .attempt-dot { background: var(--border-strong); box-shadow: none; }
 
 @keyframes attempt-pulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: .35; transform: scale(.8); }
+  0%, 100% { opacity: 1; }
+  50% { opacity: .5; }
 }
 
 /* 已结束:折叠在 <details> 里,默认不展开。展开开关用同一个细箭头。 */
@@ -101,7 +101,7 @@ button.attempt-toggle:hover:not(:disabled) { color: var(--text); border-color: v
   border: 1px solid var(--border-soft); border-radius: var(--radius-xs); background: var(--surface-2);
   color: var(--dim); font: 600 12px/1 var(--mono); font-variant-numeric: tabular-nums;
 }
-.attempt-card.done > header > .attempt-code.ok { color: var(--ok-text); border-color: var(--ok-line); background: var(--ok-soft); }
+.attempt-card.done > header > .attempt-code.ok { color: var(--ok-text); border-color: transparent; background: transparent; }
 .attempt-card.done > header > .attempt-code.err { color: var(--err-text); border-color: var(--err-line); background: var(--err-soft); }
 
 .attempt-detail { margin-top: 8px; border-top: 1px solid var(--border-soft); padding-top: 8px; }
@@ -119,13 +119,13 @@ button.attempt-toggle:hover:not(:disabled) { color: var(--text); border-color: v
   gap: 8px; align-items: baseline; min-width: 0; line-height: 1.6;
 }
 .attempt-events li::before {
-  content: ''; position: absolute; left: -17px; top: 6px;
-  width: 9px; height: 9px; border-radius: 50%; box-sizing: border-box;
+  content: ''; position: absolute; left: -16px; top: 6px;
+  width: 8px; height: 8px; border-radius: var(--radius-pill); box-sizing: border-box;
   background: var(--border-strong); box-shadow: 0 0 0 2px var(--panel);
 }
 .attempt-events li::after {
-  content: ''; position: absolute; left: -13px; top: 17px; bottom: -10px;
-  width: 1px; background: var(--border-strong);
+  content: ''; position: absolute; left: -12.5px; top: 16px; bottom: -12px;
+  width: 1px; background: var(--border-soft);
 }
 .attempt-events li:last-child::after { content: none; }
 .attempt-events li.is-ok::before { background: var(--ok); }
@@ -164,6 +164,16 @@ button.attempt-toggle:hover:not(:disabled) { color: var(--text); border-color: v
   .attempt-events li > .mono { grid-column: 1 / -1; }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .attempt-card.live .attempt-dot { animation: none; }
+  .attempt-toggle::before, .attempt-flow-done > summary::before,
+  .attempt-flow-overflow > summary::before, .attempt-flow-info > summary::before { transition: none; }
+}
+@media (forced-colors: active) {
+  .attempt-card.live { border-left-color: Highlight; }
+  .attempt-dot, .attempt-events li::before { background: CanvasText; }
+  .attempt-events li::after { background: CanvasText; }
+}
 @media print {
   .attempt-flow-done { display: block; }
   .attempt-card { break-inside: avoid; }
