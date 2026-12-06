@@ -20,10 +20,17 @@ const router = require('../mixrouter');
 const mock = createMockUpstream();
 let proxy, ui, base, session = 0;
 
-const history = count => Array.from({ length: count }, (_, i) => [
+const textHistory = count => Array.from({ length: count }, (_, i) => [
   { role: 'user', content: `user-${i}` },
   { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: `answer-${i}` }] },
 ]).flat().concat({ role: 'user', content: 'continue' });
+// Text/tool histories now use lossless folding. Keep exercising the fallback
+// with native-only content that the folder cannot encode as plain text.
+const history = count => textHistory(count).map((item, i) => i === count * 2 ? item : {
+  ...item, content: item.role === 'user'
+    ? [{ type: 'input_file', file_id: `file-${i}` }]
+    : [{ type: 'refusal', refusal: `answer-${i}` }],
+});
 const summaryRequests = () => mock.requests.filter(request => request.body.model === 'summary-model');
 const mainRequests = () => mock.requests.filter(request => request.body.model === 'main-model');
 const send = async (input, kind = 'responses', extra = {}, headers = {}) => {
@@ -87,7 +94,7 @@ test('provider names and exact domain suffixes identify only the two limited ser
 });
 
 for (const name of ['Omniai', 'chatflow']) {
-  test(`${name}: round 98 passes; round 99 uses the configured summary route then resumes the same model`, async () => {
+  test(`${name}: native-only fallback passes round 98 and uses configured compaction on round 99`, async () => {
     router._state.store.codex[0].name = name;
     const before = await send(history(97));
     assert.equal(before.status, 200);
@@ -153,7 +160,7 @@ test('tool continuations count once per model response and keep the final call/r
 });
 
 test('Claude uses its own compact route and fixed key, preserving normal slot and account settings', async () => {
-  const input = history(98).map(item => ({ role: item.role, content: typeof item.content === 'string'
+  const input = textHistory(98).map(item => ({ role: item.role, content: typeof item.content === 'string'
     ? item.content : item.content.map(part => ({ type: 'text', text: part.text })) }));
   router._state.routes.rules[0].key_id = 'fixed';
   const slots = structuredClone(router._state.slotMap);
@@ -173,7 +180,7 @@ test('Claude uses its own compact route and fixed key, preserving normal slot an
 
 test('a Chat client still compacts via the Codex Responses route before resuming Chat', async () => {
   router._state.store.codex[0].wire_api = 'chat';
-  const input = history(98).map(item => ({ role: item.role, content: typeof item.content === 'string'
+  const input = textHistory(98).map(item => ({ role: item.role, content: typeof item.content === 'string'
     ? item.content : item.content[0].text }));
   const result = await send(input, 'chat/completions');
   assert.equal(result.status, 200, result.text);
@@ -185,7 +192,7 @@ test('a Chat client still compacts via the Codex Responses route before resuming
 
 test('Responses translated to Chat retain summarized-context accounting and original usage', async () => {
   router._state.store.codex[0].wire_api = 'chat';
-  const result = await send(history(98), 'responses', { stream: true });
+  const result = await send(textHistory(98), 'responses', { stream: true });
   assert.equal(result.status, 200, result.text);
   assert.equal(result.headers.get('x-reasoning-included'), 'true');
   assert.equal(mainRequests()[0].url, '/v1/chat/completions');
