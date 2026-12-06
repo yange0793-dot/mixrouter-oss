@@ -39,7 +39,6 @@ const PROXY_SOURCES = [
   'lib/application.js',
   'lib/proxy/runtime.js',
   'lib/http/proxy.js',
-  'lib/http/passthrough.js',
   'lib/proxy/prepare.js',
   'lib/proxy/context.js',
   'lib/proxy/attempts.js',
