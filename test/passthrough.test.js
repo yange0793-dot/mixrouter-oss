@@ -17,7 +17,7 @@ Object.assign(process.env, {
   MIXR_UPSTREAM_PROXY: '', MIXROUTER_PORT: '0', MIXUI_PORT: '0',
 });
 fs.writeFileSync(path.join(tmp, 'image-slim.json'), JSON.stringify({
-  enabled: true, compress: true, keep_last: 0, keep_last_turns: 0, min_bytes: 0, attachments: true,
+  enabled: true, compress: true, keep_last: 0, keep_last_turns: 1, min_bytes: 0, attachments: true,
 }));
 
 const calls = [];
@@ -86,7 +86,7 @@ test('actual runtime forwards without any configured routes and preserves raw te
   assert.equal(response.headers.get('x-mixrouter-images-recompressed'), '0');
 });
 
-test('all four protocols compress at the upstream boundary without resizing, pruning history or changing settings', {
+test('all four protocols compress protected images without resizing or changing model settings', {
   skip: !pillow && 'Pillow not installed',
 }, async () => {
   const image = spawnSync(python, ['-I', '-c',
@@ -121,7 +121,7 @@ test('all four protocols compress at the upstream boundary without resizing, pru
     assert.equal(response.headers.get('x-mixrouter-images-recompressed'), '1', wire);
     const received = JSON.parse(calls.at(-1).raw);
     const outgoing = scanImages(received, wire).images;
-    assert.equal(outgoing.length, 1, 'historical images are not pruned');
+    assert.equal(outgoing.length, 1, 'current and previous turn images are protected');
     const bytes = Buffer.from(outgoing[0].inline.data, 'base64');
     assert.ok(bytes.length < image.stdout.length / 4);
     const metadata = spawnSync(python, ['-I', '-c',
@@ -137,6 +137,43 @@ test('all four protocols compress at the upstream boundary without resizing, pru
   assert.ok(logs.includes('"images_recompressed":1'));
   assert.ok(!logs.includes('query-secret'));
   assert.ok(!logs.includes('client-owned'));
+});
+
+test('old images become placeholders while the last two user turns keep compressed images', {
+  skip: !pillow && 'Pillow not installed',
+}, async () => {
+  const source = spawnSync(python, ['-I', '-c',
+    'from PIL import Image; import sys; Image.new("RGB",(900,600),"steelblue").save(sys.stdout.buffer,"PNG",compress_level=0)'],
+  { maxBuffer: 4 * 1024 * 1024 }).stdout.toString('base64');
+  for (const [wire, endpoint] of [
+    ['responses', '/v1/responses'], ['chat', '/v1/chat/completions'], ['anthropic', '/v1/messages'],
+  ]) {
+    const image = () => wire === 'anthropic'
+      ? { type: 'image', source: { type: 'base64', media_type: 'image/png', data: source } }
+      : wire === 'chat' ? { type: 'image_url', image_url: { url: 'data:image/png;base64,' + source } }
+        : { type: 'input_image', image_url: 'data:image/png;base64,' + source };
+    const messages = Array.from({ length: 4 }, (_, index) => ({ role: 'user', content: [
+      { type: wire === 'responses' ? 'input_text' : 'text', text: `turn-${index}` }, image(),
+    ] }));
+    const body = { model: 'owned-model', reasoning: { effort: 'max' }, service_tier: 'priority',
+      [wire === 'responses' ? 'input' : 'messages']: messages };
+    const original = JSON.stringify(body);
+    const response = await send(target + endpoint, body);
+    assert.equal(response.status, 200);
+    await response.text();
+    assert.equal(response.headers.get('x-mixrouter-images-removed'), '2');
+    assert.equal(response.headers.get('x-mixrouter-images-recompressed'), '2');
+    const received = JSON.parse(calls.at(-1).raw);
+    const history = received.input || received.messages;
+    assert.equal(history.length, 4);
+    for (let index = 0; index < 4; index++) assert.equal(history[index].content[0].text, `turn-${index}`);
+    for (const item of history.slice(0, 2)) assert.match(item.content[1].text, /Historical image omitted/);
+    assert.equal(scanImages(received, wire).images.length, 2);
+    assert.equal(received.model, 'owned-model');
+    assert.equal(received.reasoning.effort, 'max');
+    assert.equal(received.service_tier, 'priority');
+    assert.equal(JSON.stringify(body), original, 'client history is untouched');
+  }
 });
 
 test('upstream errors keep their status and body and are never retried by the relay', async () => {
