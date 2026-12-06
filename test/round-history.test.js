@@ -148,33 +148,111 @@ test('pending, parallel, cross-boundary and multimodal calls are never separated
   assert.deepEqual(unfold(result.body.input, result.body.input.find(isHistoryArchive)), input);
 });
 
-test('server history references, broken pairs and unsupported native-only histories delegate to the old guard', () => {
+test('server history references, broken pairs and native-only histories remain unchanged without a summarizer', () => {
   for (const body of [{ previous_response_id: 'resp_old' }, { conversation: 'conv_old' }]) {
-    assert.equal(prepareRoundHistory(plan(history(105), body), provider), undefined);
+    assert.equal(prepareRoundHistory(plan(history(105), body), provider), null);
   }
   for (const extra of [{ type: 'item_reference', id: 'ref' }, null,
     { type: 'function_call_output', call_id: 'absent', output: 'unknown' }]) {
-    assert.equal(fold([...history(105), extra]), undefined);
+    assert.equal(fold([...history(105), extra]), null);
   }
   const duplicate = tools(105);
   duplicate.push({ type: 'function_call', call_id: 'call-0', name: 'read', arguments: '{}' });
-  assert.equal(fold(duplicate), undefined);
+  assert.equal(fold(duplicate), null);
   const opaque = Array.from({ length: 105 }, () => [
     { role: 'user', content: [{ type: 'input_file', file_id: 'file' }] },
     { type: 'reasoning', summary: [], encrypted_content: 'cipher' },
   ]).flat();
-  assert.equal(fold(opaque), undefined);
+  assert.equal(fold(opaque), null);
 });
 
-test('compaction, non-Responses endpoints, other providers and translated wires are excluded', () => {
+test('compaction, non-history endpoints and other providers are excluded', () => {
   for (const extra of [{ compactPin: true }, { resolved: { content: true } }, { resolved: { stage: 'compact' } }])
     assert.equal(prepareRoundHistory(plan(history(105), {}, extra), provider), null);
   assert.equal(fold([...history(105), { role: 'user', content: CODEX_COMPACT_PREFIX }]), null);
   for (const kind of ['responses/compact', 'count_tokens', 'messages', 'chat/completions'])
-    assert.equal(prepareRoundHistory(plan(history(105), {}, { kind }), provider), undefined);
-  assert.equal(prepareRoundHistory(plan(history(105)), { ...provider, name: 'Other' }), undefined);
-  assert.equal(prepareRoundHistory(plan(history(105)), { ...provider, wire_api: 'chat' }), undefined);
+    assert.equal(prepareRoundHistory(plan(history(105), {}, { kind }), provider), null);
+  assert.equal(prepareRoundHistory(plan(history(105)), { ...provider, name: 'Other' }), null);
+  const translated = prepareRoundHistory(plan(history(105)), { ...provider, wire_api: 'chat' });
+  assert.deepEqual(unfold(translated.body.input, translated.body.input.find(isHistoryArchive)), history(105));
 });
+
+test('nested cross-boundary calls retain all affected pairs', () => {
+  const input = tools(110);
+  input.splice(150, 0, { type: 'function_call', call_id: 'outer', name: 'read', arguments: '{}' });
+  input.splice(200, 0, { type: 'function_call', call_id: 'inner', name: 'read', arguments: '{}' });
+  input.splice(220, 0, { type: 'function_call_output', call_id: 'outer', output: 'outer-result' });
+  input.push({ type: 'function_call_output', call_id: 'inner', output: 'inner-result' });
+  const result = fold(input);
+  assert.ok(result);
+  for (const id of ['outer', 'inner']) assert.deepEqual(result.body.input.filter(item => item.call_id === id),
+    input.filter(item => item.call_id === id));
+  assert.deepEqual(unfold(result.body.input, result.body.input.find(isHistoryArchive)), input);
+});
+
+for (const kind of ['messages', 'chat/completions']) {
+  const request = messages => ({ kind, app: kind === 'messages' ? 'claude' : 'codex', resolved: {},
+    body: { model: 'same-model', messages, system: 'keep instructions', reasoning: { effort: 'max' }, service_tier: 'priority' } });
+  const messageHistory = count => Array.from({ length: count }, (_, n) => kind === 'messages' ? [
+    { role: 'assistant', content: [{ type: 'text', text: `step-${n}` },
+      { type: 'tool_use', id: `call-${n}`, name: 'read', input: { n } }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: `call-${n}`, content: `result-${n}` }] },
+  ] : [
+    { role: 'assistant', content: `step-${n}`, tool_calls: [{ id: `call-${n}`, type: 'function',
+      function: { name: 'read', arguments: JSON.stringify({ n }) } }] },
+    { role: 'tool', tool_call_id: `call-${n}`, content: `result-${n}` },
+  ]).flat();
+  const restored = projected => {
+    const archive = projected.find(isHistoryArchive);
+    const text = typeof archive.content === 'string' ? archive.content : archive.content[0].text;
+    const record = JSON.parse(text.slice(PREFIX.length));
+    const native = projected.filter(item => item !== archive);
+    const items = Array(record.original_items);
+    for (const entry of record.items) items[entry.index] = entry.item;
+    record.retained_indexes.forEach((index, i) => { items[index] = native[i]; });
+    return items.concat(native.slice(record.retained_indexes.length));
+  };
+  for (const round of [99, 101, 201]) test(`${kind}: round ${round} preserves every text/tool field and request setting`, () => {
+    const original = request(messageHistory(round - 1));
+    const snapshot = structuredClone(original);
+    const result = prepareRoundHistory(original, provider);
+    assert.ok(result);
+    assert.ok(result.historyFold.outboundRounds < 99);
+    assert.deepEqual(restored(result.body.messages), original.body.messages);
+    assert.deepEqual({ ...result.body, messages: original.body.messages }, original.body);
+    assert.deepEqual(original, snapshot);
+    assert.equal(prepareRoundHistory(request(result.body.messages), provider), null);
+  });
+  test(`${kind}: images and signed reasoning keep their entire parallel tool group native`, () => {
+    const input = messageHistory(110);
+    if (kind === 'messages') {
+      input[2].content.push({ type: 'thinking', thinking: 'signed', signature: 'keep-signature' });
+      input[2].content.push({ type: 'tool_use', id: 'parallel', name: 'read', input: {} });
+      input[3].content.push({ type: 'tool_result', tool_use_id: 'parallel', content: 'parallel-result' });
+      input[5].content[0].content = [{ type: 'image', source: { type: 'base64', data: 'AAAA', media_type: 'image/png' } }];
+    } else {
+      input[2].reasoning_content = 'keep-reasoning';
+      input[2].tool_calls.push({ id: 'parallel', type: 'function', function: { name: 'read', arguments: '{}' } });
+      input.splice(4, 0, { role: 'tool', tool_call_id: 'parallel', content: 'parallel-result' });
+      input[6].content = [{ type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } }];
+    }
+    const snapshot = structuredClone(input);
+    const result = prepareRoundHistory(request(input), provider);
+    assert.ok(result);
+    assert.deepEqual(restored(result.body.messages), input);
+    for (const item of input.slice(2, kind === 'messages' ? 6 : 7)) assert.ok(result.body.messages.includes(item));
+    assert.deepEqual(input, snapshot);
+  });
+  test(`${kind}: missing results and invalid tool pairs never create an archive`, () => {
+    const input = messageHistory(110);
+    if (kind === 'messages') input[1].content[0].tool_use_id = 'unknown';
+    else input[1].tool_call_id = 'unknown';
+    assert.equal(prepareRoundHistory(request(input), provider), null);
+    const pending = messageHistory(110);
+    pending.splice(1, 1);
+    assert.equal(prepareRoundHistory(request(pending), provider), null);
+  });
+}
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mixr-round-history-'));
 Object.assign(process.env, { MIXR_DATA_DIR: tmp, MIXR_CODEX_CONFIG: path.join(tmp, 'codex.toml'),
