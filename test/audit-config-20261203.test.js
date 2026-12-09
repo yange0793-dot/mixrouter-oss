@@ -244,12 +244,13 @@ for (const nextProvider of ['alpha', 'beta']) {
     const f = piFixture(t, {
       slots: [{ name: 'main', alias: 'mixr-main', provider: 'alpha', model: 'model-a' }],
       models: [{ ...old, id: 'mixr-main' }, old, definition(`${nextProvider}/model-b`)],
+      settings: { defaultProvider: 'mixrouter', defaultModel: 'alpha/model-a' },
     });
     assert.equal((await f.save({ sync: true })).status, 200);
     assert.equal(aliasModel(f).maxTokens, 64000);
     f.state.slots[0] = { ...f.state.slots[0], provider: nextProvider, model: 'model-b' };
-    assert.equal(f.client.inspect().catalog_changed, true);
-    const saved = await f.save({ sync: true });
+    assert.equal(f.client.inspect().selected, 'alpha/model-a', 'Claude slot changes cannot retarget Pi');
+    const saved = await f.save({ model: `${nextProvider}/model-b` });
     assert.equal(saved.status, 200);
     assert.equal(saved.json.catalog_changed, false);
     const updated = aliasModel(f);
@@ -258,7 +259,7 @@ for (const nextProvider of ['alpha', 'beta']) {
     assert.equal(updated.reasoning, false);
     assert.equal(updated.compat, undefined);
     assert.equal(updated.thinkingLevelMap, undefined);
-    assert.deepEqual(saved.json.models.find(model => model.id === 'mixr-main').thinking_levels, ['off']);
+    assert.deepEqual(saved.json.models.find(model => model.id === `${nextProvider}/model-b`).thinking_levels, ['off']);
     const archived = readJson(f.modelsFile).x_mixrouter.pi_catalog.find(row => row.slot === 'main');
     assert.equal(archived.provider, nextProvider);
     assert.equal(archived.model, 'model-b');
@@ -270,6 +271,7 @@ test('PB1: same-target edits and disable/reenable survive; an unknown target inh
   const f = piFixture(t, {
     slots: [{ name: 'main', alias: 'mixr-main', provider: 'alpha', model: 'model-a' }],
     models: [definition('mixr-main', { reasoning: true, maxTokens: 64000 })],
+    settings: { defaultProvider: 'mixrouter', defaultModel: 'mixr-main' },
   });
   assert.equal((await f.save({ sync: true })).status, 200);
   const models = readJson(f.modelsFile);
@@ -283,12 +285,12 @@ test('PB1: same-target edits and disable/reenable survive; an unknown target inh
   f.state.providers[0].enabled = true;
   assert.equal((await f.save({ sync: true })).status, 200);
   assert.equal(aliasModel(f).maxTokens, 1234);
-  f.state.slots[0].model = 'unknown';
-  const result = await f.save({ sync: true });
+  f.state.providers[0].models.push('unknown');
+  const result = await f.save({ model: 'alpha/unknown' });
   assert.equal(result.status, 200);
   assert.equal(aliasModel(f).maxTokens, undefined);
   assert.equal(aliasModel(f).reasoning, undefined);
-  assert.deepEqual(result.json.models.find(model => model.id === 'mixr-main').thinking_levels, ['off']);
+  assert.deepEqual(result.json.models.find(model => model.id === 'alpha/unknown').thinking_levels, ['off']);
 });
 
 function linkPiFiles(f) {
@@ -319,7 +321,8 @@ test('PB2: Pi save and catalog-only sync update symlink targets and preserve bot
     assert.equal(readJson(targets[key]).custom, true);
   }
   assert.notEqual(fs.readFileSync(targets.modelsFile, 'utf8'), originalModels);
-  assert.equal(readJson(targets.settingsFile).defaultModel, 'alpha/model-a');
+  assert.equal(readJson(targets.settingsFile).defaultModel, 'mixr-main');
+  assert.equal(readJson(targets.modelsFile).x_mixrouter.pi_slots.main, 'alpha/model-a');
   assert.ok(fs.readdirSync(path.dirname(targets.modelsFile)).some(name => name.startsWith('models.json.bak-mixui-')));
 });
 
