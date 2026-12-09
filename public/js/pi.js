@@ -14,21 +14,25 @@ function piConfigPayload(value) {
   return value;
 }
 function showPiPane(pane) {
-  piPane = pane === 'models' ? 'models' : 'library';
-  for (const name of ['library', 'models']) {
-    $(name === 'library' ? 'pi-library-host' : 'pi-models-pane').hidden = name !== piPane;
+  piPane = ['models', 'agent'].includes(pane) ? pane : 'library';
+  for (const name of ['library', 'models', 'agent']) {
+    $(name === 'library' ? 'pi-library-host' : `pi-${name}-pane`).hidden = name !== piPane;
     $('pi-show-' + name).setAttribute('aria-pressed', String(name === piPane));
   }
 }
 function piNewDraft(snapshot) {
-  return { model: snapshot.selected, thinking_level: snapshot.thinking_level || '',
+  return { model: snapshot.selected, subagent: snapshot.subagent || '', thinking_level: snapshot.thinking_level || '',
+    subagent_thinking_level: snapshot.subagent_thinking_level || '', subagentThinkingDirty: false, agentChanges: {},
     revision: snapshot.revision, dirty: false, thinkingDirty: false,
-    baseModel: snapshot.selected, baseThinking: snapshot.thinking_level || '' };
+    baseSelection: piSelectionSignature(snapshot) };
+}
+function piSelectionSignature(snapshot) {
+  return JSON.stringify([snapshot.selected, snapshot.subagent, snapshot.thinking_level,
+    snapshot.subagent_thinking_level, snapshot.agent_settings]);
 }
 function piRebaseDraft(snapshot) {
   piDraft.revision = snapshot.revision;
-  piDraft.baseModel = snapshot.selected;
-  piDraft.baseThinking = snapshot.thinking_level || '';
+  piDraft.baseSelection = piSelectionSignature(snapshot);
 }
 function piConnectionKnown() {
   return online && !piReadError && piSnapshot?.status === 'ready' && piSnapshot.connected;
@@ -57,13 +61,18 @@ function piThinkingValid(model = piDraft?.model) {
   return !piDraft?.thinkingDirty || !piDraft.thinking_level
     || !!piSnapshot?.models.find(item => item.id === model)?.thinking_levels?.includes(piDraft.thinking_level);
 }
+function piSubagentThinkingValid() {
+  return !piDraft?.subagentThinkingDirty || !piDraft.subagent_thinking_level
+    || !!piSnapshot?.models.find(item => item.id === piDraft.subagent)?.thinking_levels?.includes(piDraft.subagent_thinking_level);
+}
 function piHasConflict() {
   return piConflict || !!(piDraft && piSnapshot && piDraft.revision !== piSnapshot.revision);
 }
 function piCanSave() {
-  return piCanWrite() && piDraft && piThinkingValid()
+  return piCanWrite() && piDraft && piThinkingValid() && piSubagentThinkingValid()
     && piSnapshot.models.some(m => m.id === piDraft.model)
-    && (piDraft.dirty || !piSnapshot.connected);
+    && piSnapshot.models.some(m => m.id === piDraft.subagent)
+    && (piDraft.dirty || !piSnapshot.connected || !piSnapshot.subagent_configured);
 }
 function piModelGroup(model) {
   const slash = model.id.indexOf('/'), separator = model.name.indexOf(' · ');
@@ -130,6 +139,29 @@ function renderPiConfig() {
   }
   providerSelect.disabled = !online || piSaving || snapshot?.status !== 'ready' || !models.length;
   select.disabled = providerSelect.disabled || !chosenGroup;
+  const subagent = $('pi-subagent'), subProvider = $('pi-subagent-provider');
+  const subChosen = piDraft?.subagent || '';
+  const subGroup = subChosen ? piModelGroup(models.find(m => m.id === subChosen) || { id: subChosen, name: subChosen }) : null;
+  const subGroups = new Map(groups);
+  if (subGroup && !subGroups.has(subGroup.provider)) subGroups.set(subGroup.provider, subGroup.name);
+  if (document.activeElement !== subProvider) {
+    const html = '<option value="">选择 Provider</option>' + [...subGroups].map(([id, name]) =>
+      `<option value="${esc(id)}">${esc(name)}</option>`).join('');
+    if (subProvider.innerHTML !== html) subProvider.innerHTML = html;
+    subProvider.value = subGroup?.provider || '';
+  }
+  if (document.activeElement !== subagent) {
+    const options = models.filter(model => piModelGroup(model).provider === subGroup?.provider)
+      .map(model => ({ id: model.id, name: piModelGroup(model).label }));
+    if (subChosen && !models.some(model => model.id === subChosen))
+      options.push({ id: subChosen, name: `${subChosen}（不可用）` });
+    const html = '<option value="">选择子代理模型</option>' + options.map(model =>
+      `<option value="${esc(model.id)}">${esc(model.name)}</option>`).join('');
+    if (subagent.innerHTML !== html) subagent.innerHTML = html;
+    subagent.value = subChosen;
+  }
+  subProvider.disabled = providerSelect.disabled;
+  subagent.disabled = providerSelect.disabled || !subGroup;
   const thinking = $('pi-thinking');
   const levels = models.find(model => model.id === chosen)?.thinking_levels || [];
   if (document.activeElement !== thinking) {
@@ -142,6 +174,17 @@ function renderPiConfig() {
     thinking.value = value;
   }
   thinking.disabled = select.disabled || !levels.length;
+  const subThinking = $('pi-subagent-thinking');
+  const subLevels = models.find(model => model.id === subChosen)?.thinking_levels || [];
+  if (document.activeElement !== subThinking) {
+    const value = piDraft?.subagent_thinking_level || '', options = ['', ...subLevels];
+    if (value && !options.includes(value)) options.push(value);
+    const html = options.map(level => `<option value="${esc(level)}">${esc(level
+      ? level + (!subLevels.includes(level) ? '（当前值，保持不变）' : '') : '保持当前')}</option>`).join('');
+    if (subThinking.innerHTML !== html) subThinking.innerHTML = html;
+    subThinking.value = value;
+  }
+  subThinking.disabled = subagent.disabled || !subLevels.length;
   $('pi-reload').disabled = !online || piLoading || piSaving;
   $('pi-save').disabled = !piCanSave();
   $('pi-save').textContent = piSaving ? '正在保存…' : '保存';
@@ -153,15 +196,16 @@ function renderPiConfig() {
     message = snapshot.error || (snapshot.status === 'missing' ? '未找到 Pi 模型配置。' : 'Pi 配置不可用。'); kind = 'warn';
   } else if (piHasConflict()) {
     message = `${piMessageKind === 'error' ? piMessage + ' ' : ''}配置已变化，模型选择已保留；请重新读取最新配置，核对后再保存。`; kind = 'warn';
-  } else if (!piThinkingValid()) {
+  } else if (!piThinkingValid() || !piSubagentThinkingValid()) {
     message = '所选模型不支持草稿中的推理强度，请重新选择。'; kind = 'warn';
   } else if (!message) {
     message = !snapshot ? '正在读取 Pi 配置…' : !models.length ? '暂无可用模型，请新建或启用渠道并登记模型。'
-      : piDraft?.dirty ? '模型选择尚未保存。'
+      : piDraft?.dirty || piAgentDirty() ? '有尚未保存的 Pi 设置。'
       : !snapshot.connected ? '保存后将写入 Pi 独立地址和默认模型，重新打开 Pi 后生效。' : '已读取 Pi 配置。';
   }
   $('pi-status').textContent = message;
   $('pi-status').dataset.kind = kind;
+  renderPiAgent();
   if (view === 'pi' && typeof renderProviders === 'function') renderProviders();
 }
 function loadPiConfig(manual = true) {
@@ -172,9 +216,10 @@ function loadPiConfig(manual = true) {
   renderPiConfig();
   piLoadTask = (async () => { try {
     const next = piConfigPayload(await api('/api/pi/config'));
-    const preserve = piDraft && (piDraft.dirty || edit !== piEditRevision
-      || document.activeElement === $('pi-model') || document.activeElement === $('pi-provider')
-      || document.activeElement === $('pi-thinking'));
+    const preserve = piDraft && (piDraft.dirty || piAgentDirty() || edit !== piEditRevision
+      || !!document.activeElement?.dataset?.piSetting
+      || ['pi-model', 'pi-provider', 'pi-thinking', 'pi-subagent', 'pi-subagent-provider', 'pi-subagent-thinking']
+        .some(id => document.activeElement === $(id)));
     if (piSnapshot?.revision !== next.revision && piMessageKind === 'ok') { piMessage = ''; piMessageKind = ''; }
     piSnapshot = next; piReadError = '';
     if (!preserve) piDraft = piNewDraft(next);
@@ -201,6 +246,22 @@ function setPiModel(model) {
   piMessage = ''; piMessageKind = '';
   renderPiConfig();
 }
+function setPiSubagent(model) {
+  if (!online || !piDraft || piSaving || piSnapshot?.status !== 'ready') return;
+  piDraft.subagent = model; piDraft.dirty = true; piEditRevision++;
+  piMessage = ''; piMessageKind = ''; renderPiConfig();
+}
+function setPiSubagentProvider(provider) {
+  const models = (piSnapshot?.models || []).filter(model => piModelGroup(model).provider === provider);
+  setPiSubagent(models.find(model => model.id === piDraft?.subagent)?.id || models[0]?.id || '');
+}
+function setPiSubagentThinking(level) {
+  if (!online || !piDraft || piSaving || piSnapshot?.status !== 'ready') return;
+  piDraft.subagent_thinking_level = level;
+  piDraft.subagentThinkingDirty = !!level;
+  piDraft.dirty = true; piEditRevision++;
+  piMessage = ''; piMessageKind = ''; renderPiConfig();
+}
 function setPiThinking(level) {
   if (!online || piSaving || piSnapshot?.status !== 'ready' || !piDraft) return;
   piDraft.thinking_level = level;
@@ -223,17 +284,22 @@ function applyPiProvider(id) {
 function writePiSelection(model, preserve = false) {
   const revision = piDraft?.revision || piSnapshot.revision;
   const thinking = !preserve && piDraft?.thinkingDirty ? piDraft.thinking_level : '';
-  const body = { model, revision, ...(thinking ? { thinking_level: thinking } : {}) };
+  const subagent = (preserve ? piSnapshot.subagent : piDraft?.subagent || piSnapshot.subagent) || model;
+  const subThinking = !preserve && piDraft?.subagentThinkingDirty ? piDraft.subagent_thinking_level : '';
+  const body = { model, revision, subagent,
+    ...(thinking ? { thinking_level: thinking } : {}),
+    ...(subThinking ? { subagent_thinking_level: subThinking } : {}) };
   piSaving = true; piMessage = ''; piMessageKind = '';
   renderPiConfig();
   piWriteTask = (async () => { try {
     const next = piConfigPayload(await api('/api/pi/config', { method: 'POST', body: JSON.stringify(body) }));
-    if (next.status !== 'ready' || !next.connected || next.selected !== model || (thinking && next.thinking_level !== thinking)) {
+    if (next.status !== 'ready' || !next.connected || next.selected !== model || next.subagent !== subagent
+      || (thinking && next.thinking_level !== thinking) || (subThinking && next.subagent_thinking_level !== subThinking)) {
       throw new Error(next.error || '返回的接入状态或默认模型与保存内容不一致，请重新读取核对');
     }
     piSnapshot = next;
     if (preserve) piRebaseDraft(next);
-    else piDraft = piNewDraft(next);
+    else piDraft = { ...piNewDraft(next), agentChanges: piDraft?.agentChanges || {} };
     piConflict = false; piReadError = '';
     piMessage = '已写入 Pi 配置：独立接入地址和默认模型已保存，重新打开 Pi 后生效。'
       + (preserve ? '未保存的模型与推理草稿已保留。' : '');
@@ -261,12 +327,12 @@ async function syncPiCatalog(afterMutation = false) {
     const fresh = piConfigPayload(await api('/api/pi/config'));
     piSnapshot = fresh; piReadError = '';
     if (!piCatalogSyncable(fresh)) throw new Error(fresh.error || 'Pi 配置不可用');
-    const rebase = !piConflict && (!piDraft
-      || (piDraft.baseModel === fresh.selected && piDraft.baseThinking === (fresh.thinking_level || '')));
+    const rebase = !piConflict && (!piDraft || piDraft.baseSelection === piSelectionSignature(fresh));
     const next = piConfigPayload(await api('/api/pi/config', {
       method: 'POST', body: JSON.stringify({ revision: fresh.revision, sync: true }),
     }));
     if (!piCatalogSyncable(next) || next.selected !== fresh.selected
+      || next.subagent !== fresh.subagent || next.subagent_thinking_level !== fresh.subagent_thinking_level
       || (next.thinking_level || '') !== (fresh.thinking_level || '') || next.catalog_changed) {
       throw new Error('同步结果与目录或原默认设置不一致，请重新读取核对');
     }
@@ -283,6 +349,76 @@ async function syncPiCatalog(afterMutation = false) {
     piMessageKind = 'error';
     if (afterMutation) toast(piMessage, 'err');
   } finally { piSaving = false; piSyncing = false; piWriteTask = null; renderPiConfig(); }
+  })();
+  return piWriteTask;
+}
+
+function piAgentDirty() { return !!piDraft && Object.keys(piDraft.agentChanges).length > 0; }
+function piCanSaveAgent() {
+  return online && !piLoading && !piSaving && !piReadError && !piHasConflict()
+    && typeof piSnapshot?.revision === 'string' && piAgentDirty();
+}
+function piSettingId(key) { return 'pi-agent-' + key.replaceAll('.', '-'); }
+function renderPiAgent() {
+  const fields = piSnapshot?.agent_settings || [], host = $('pi-agent-fields');
+  const groups = new Map();
+  for (const field of fields) {
+    if (!groups.has(field.group)) groups.set(field.group, []);
+    const id = piSettingId(field.key);
+    let control;
+    if (field.type === 'boolean') control = `<input id="${esc(id)}" type="checkbox" data-pi-setting="${esc(field.key)}">`;
+    else if (field.type === 'select') control = `<select id="${esc(id)}" data-pi-setting="${esc(field.key)}">`
+      + field.options.map(([value, label]) => `<option value="${esc(value)}">${esc(label)}</option>`).join('') + '</select>';
+    else control = `<input id="${esc(id)}" type="number" min="0" max="${Number.MAX_SAFE_INTEGER}" step="1" required data-pi-setting="${esc(field.key)}">`;
+    groups.get(field.group).push(`<label class="${field.type === 'boolean' ? 'pi-toggle' : 'field'}" for="${esc(id)}" title="${esc(field.key)}"><span>${esc(field.label)}</span>${control}</label>`);
+  }
+  const html = [...groups].map(([group, controls]) =>
+    `<fieldset class="pi-settings-group"><legend>${esc(group)}</legend><div class="pi-settings-grid">${controls.join('')}</div></fieldset>`).join('');
+  if (host.innerHTML !== html) host.innerHTML = html;
+  for (const field of fields) {
+    const el = $(piSettingId(field.key));
+    const value = Object.hasOwn(piDraft?.agentChanges || {}, field.key) ? piDraft.agentChanges[field.key] : field.value;
+    if (document.activeElement !== el) {
+      if (field.type === 'boolean') el.checked = value;
+      else el.value = field.type === 'timeout' && value === 'disabled' ? '0' : String(value ?? '');
+    }
+    el.disabled = !online || piSaving || !!piReadError || !piDraft;
+  }
+  $('pi-agent-save').disabled = !piCanSaveAgent();
+  $('pi-agent-save').textContent = piSaving ? '正在保存…' : '保存 Agent 设置';
+  const resources = piSnapshot?.resources;
+  const labels = { tools: '默认工具', skills: '技能目录', extensions: '扩展路径', packages: '扩展包' };
+  $('pi-resources').innerHTML = resources ? Object.entries(labels).map(([key, label]) =>
+    `<div><dt>${label}</dt><dd>${resources[key]?.length ? resources[key].map(item => `<code>${esc(item)}</code>`).join(' ') : '未单独配置'}</dd></div>`).join('') : '';
+}
+function setPiAgentSetting(el) {
+  if (!online || !piDraft || piSaving) return;
+  const field = piSnapshot.agent_settings.find(item => item.key === el.dataset.piSetting);
+  if (!field) return;
+  const value = field.type === 'boolean' ? el.checked : field.type === 'select' ? el.value
+    : el.value === '' ? '' : Number(el.value);
+  const saved = field.type === 'timeout' && field.value === 'disabled' ? 0 : field.value;
+  if (value === saved) delete piDraft.agentChanges[field.key];
+  else piDraft.agentChanges[field.key] = value;
+  piEditRevision++; piMessage = ''; piMessageKind = ''; renderPiConfig();
+}
+function savePiAgent() {
+  if (!piCanSaveAgent() || !$('pi-agent-form').reportValidity()) return;
+  const changes = { ...piDraft.agentChanges }, revision = piDraft.revision;
+  piSaving = true; piMessage = ''; piMessageKind = ''; renderPiConfig();
+  piWriteTask = (async () => { try {
+    const next = piConfigPayload(await api('/api/pi/config', {
+      method: 'POST', body: JSON.stringify({ revision, agent_settings: changes }),
+    }));
+    if (Object.entries(changes).some(([key, value]) => next.agent_settings?.find(field => field.key === key)?.value !== value))
+      throw new Error('返回的 Agent 设置与保存内容不一致');
+    piSnapshot = next; piDraft.agentChanges = {}; piRebaseDraft(next);
+    piReadError = ''; piConflict = false;
+    piMessage = 'Agent 设置已保存，重新打开 Pi 后生效。'; piMessageKind = 'ok';
+  } catch (error) {
+    if (error.status === 409) piConflict = true;
+    piMessage = `保存失败：${error.message}。设置草稿已保留。`; piMessageKind = 'error';
+  } finally { piSaving = false; piWriteTask = null; renderPiConfig(); }
   })();
   return piWriteTask;
 }

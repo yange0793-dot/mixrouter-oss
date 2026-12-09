@@ -422,6 +422,7 @@
           <div class="provider-sections" role="group" aria-label="Pi 渠道页面内容">
             <button type="button" id="pi-show-library" aria-controls="pi-library-host" aria-pressed="true" onclick="showPiPane('library')">渠道库</button>
             <button type="button" id="pi-show-models" aria-controls="pi-models-pane" aria-pressed="false" onclick="showPiPane('models')">模型设置</button>
+            <button type="button" id="pi-show-agent" aria-controls="pi-agent-pane" aria-pressed="false" onclick="showPiPane('agent')">Agent 设置</button>
           </div>
         </div>
         <section class="pi-connection" aria-labelledby="pi-connection-title">
@@ -447,23 +448,42 @@
         </div>
         <div id="pi-library-host" role="region" aria-labelledby="pi-show-library"></div>
         <section id="pi-models-pane" class="pi-model-section" aria-labelledby="pi-show-models" hidden>
-          <h2 id="pi-model-title">默认模型</h2>
           <form id="pi-form" onsubmit="event.preventDefault();savePiConfig()">
+            <h2 id="pi-model-title">主模型</h2>
             <div class="pi-model-fields">
-              <label class="field" for="pi-provider">Provider
+              <label class="field" for="pi-provider">主模型渠道
                 <select id="pi-provider" onchange="setPiProvider(this.value)" disabled><option value="">尚未读取渠道</option></select>
               </label>
               <label class="field" for="pi-model"><span>模型 <span class="hint" id="pi-model-count"></span></span>
                 <select id="pi-model" onchange="setPiModel(this.value)" aria-describedby="pi-status" disabled><option value="">尚未读取模型</option></select>
               </label>
-            </div>
-            <div class="pi-actions">
               <label class="field" for="pi-thinking">推理强度
                 <select id="pi-thinking" onchange="setPiThinking(this.value)" disabled><option value="">客户端默认</option></select>
               </label>
+            </div>
+            <h2 class="pi-subagent-title">子代理默认模型</h2>
+            <div class="pi-model-fields">
+              <label class="field" for="pi-subagent-provider">子代理渠道
+                <select id="pi-subagent-provider" onchange="setPiSubagentProvider(this.value)" disabled><option value="">尚未读取渠道</option></select>
+              </label>
+              <label class="field" for="pi-subagent">模型
+                <select id="pi-subagent" onchange="setPiSubagent(this.value)" disabled><option value="">尚未读取模型</option></select>
+              </label>
+              <label class="field" for="pi-subagent-thinking">推理强度
+                <select id="pi-subagent-thinking" onchange="setPiSubagentThinking(this.value)" disabled><option value="">保持当前</option></select>
+              </label>
+            </div>
+            <div class="pi-actions">
               <button class="primary" type="submit" id="pi-save" disabled>保存</button>
             </div>
           </form>
+        </section>
+        <section id="pi-agent-pane" class="pi-model-section" aria-labelledby="pi-show-agent" hidden>
+          <form id="pi-agent-form" onsubmit="event.preventDefault();savePiAgent()" onchange="setPiAgentSetting(event.target)">
+            <div id="pi-agent-fields"></div>
+            <div class="pi-actions"><button class="primary" type="submit" id="pi-agent-save" disabled>保存 Agent 设置</button></div>
+          </form>
+          <details class="pi-resource-details"><summary>已配置的工具与扩展</summary><dl id="pi-resources" class="pi-facts"></dl></details>
         </section>
       </section>
 
