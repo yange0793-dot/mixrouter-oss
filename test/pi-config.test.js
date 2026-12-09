@@ -106,7 +106,7 @@ test('Pi sync tolerates removed targets without silently changing defaults', t =
   assert.equal(state.selected, 'channel/model-a');
   assert.equal(state.connected, false);
   assert.equal(state.catalog_changed, false);
-  assert.deepEqual(f.read(f.modelsFile).providers.mixrouter.models.map(model => model.id), ['mixr-subagent']);
+  assert.deepEqual(f.read(f.modelsFile).providers.mixrouter.models.map(model => model.id), ['mixr-subagent', 'other/model-a']);
   assert.equal(fs.readFileSync(f.settingsFile, 'utf8'), settings);
   f.providers[1].enabled = false;
   state = f.save({ sync: true });
@@ -156,4 +156,68 @@ test('Pi migration resolves an older shared alias and does not impose a model al
   settings.defaultProvider = 'unrelated';
   fs.writeFileSync(f.settingsFile, JSON.stringify(settings));
   assert.equal(f.client.inspect().connected, false);
+});
+
+test('Pi imports every enabled route and upgrades the old two-alias cycling scope', t => {
+  const f = fixture(t);
+  fs.writeFileSync(f.settingsFile, JSON.stringify({ ...f.settings,
+    enabledModels: ['mixrouter/mixr-main', 'mixrouter/mixr-subagent'] }));
+  f.save({ model: 'channel/model-a', subagent: 'other/model-a' });
+  assert.deepEqual(f.read(f.modelsFile).providers.mixrouter.models.map(model => model.id),
+    ['mixr-main', 'mixr-subagent', 'channel/model-a', 'channel/model-b', 'other/model-a']);
+  assert.deepEqual(f.read(f.settingsFile).enabledModels, ['mixrouter/**']);
+  f.save({ sync: true });
+  assert.equal(f.client.inspect().catalog_changed, false);
+});
+
+test('Pi native model and thinking selection survives catalog sync and is shown as connected', t => {
+  const f = fixture(t);
+  f.save({ model: 'channel/model-a', subagent: 'other/model-a' });
+  const settings = f.read(f.settingsFile);
+  settings.defaultModel = 'channel/model-b';
+  settings.modelThinkingLevels = { 'mixrouter/channel/model-b': 'high', 'mixrouter/mixr-main': 'xhigh' };
+  fs.writeFileSync(f.settingsFile, JSON.stringify(settings));
+  const before = fs.readFileSync(f.settingsFile, 'utf8');
+  const state = f.save({ sync: true });
+  assert.equal(state.connected, true);
+  assert.equal(state.selected, 'channel/model-b');
+  assert.equal(state.thinking_level, 'high');
+  assert.equal(state.slot_main, 'channel/model-a');
+  assert.equal(state.client_model, 'channel/model-b');
+  assert.equal(state.subagent, 'other/model-a');
+  assert.equal(fs.readFileSync(f.settingsFile, 'utf8'), before);
+  assert.equal(f.client.resolveModel('mixr-main'), 'channel/model-a');
+  assert.equal(f.client.resolveModel('channel/model-b'), 'channel/model-b');
+});
+
+test('Pi recognizes a native subagent alias selection without moving the main slot', t => {
+  const f = fixture(t);
+  f.save({ model: 'channel/model-a', subagent: 'other/model-a' });
+  const settings = f.read(f.settingsFile);
+  settings.defaultModel = 'mixr-subagent';
+  settings.modelThinkingLevels = { 'mixrouter/mixr-subagent': 'high' };
+  fs.writeFileSync(f.settingsFile, JSON.stringify(settings));
+  const state = f.save({ sync: true });
+  assert.equal(state.connected, true);
+  assert.equal(state.selected, 'other/model-a');
+  assert.equal(state.client_model, 'mixr-subagent');
+  assert.equal(state.thinking_level, 'high');
+  assert.equal(state.slot_main, 'channel/model-a');
+});
+
+test('Pi keeps a removed native selection visible while reporting it unavailable', t => {
+  const f = fixture(t);
+  f.save({ model: 'channel/model-a', subagent: 'channel/model-b' });
+  const settings = f.read(f.settingsFile);
+  settings.defaultModel = 'other/model-a';
+  fs.writeFileSync(f.settingsFile, JSON.stringify(settings));
+  f.providers[1].enabled = false;
+  const state = f.save({ sync: true });
+  assert.equal(state.connected, false);
+  assert.equal(state.selected, 'other/model-a');
+  assert.equal(state.client_model, 'other/model-a');
+  assert.equal(state.slot_main, 'channel/model-a');
+  assert.equal(f.read(f.settingsFile).defaultModel, 'other/model-a');
+  f.providers[1].enabled = true;
+  assert.equal(f.save({ sync: true }).connected, true);
 });
