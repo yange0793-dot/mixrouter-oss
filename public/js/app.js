@@ -32,7 +32,12 @@ let codexCompactError = '', codexCompactMessage = '', codexCompactStateRevision 
 // /api/health 的最近一次只读快照(渠道页的可用性徽标与设置页共用)。它是**独立**的一次
 // fetch:读失败只让徽标与设置页那一块显示"未读取",绝不阻断 /api/state 的整页刷新。
 let liveHealth = null, healthError = '', healthTask = null;
-const providerGroup = () => view === 'pi' ? 'claude' : curApp;
+const isSharedProviderView = (name = view) => name === 'pi' || name === 'agy';
+const isProviderLibraryView = () => view === 'providers' || isSharedProviderView();
+const providerGroup = () => {
+  if (view === 'agy') return typeof agyGroup !== 'undefined' && agyGroup === 'codex' ? 'codex' : 'claude';
+  return view === 'pi' ? 'claude' : curApp;
+};
 const providers = (group = providerGroup()) => state?.providers?.[group] || [];
 const allProviders = () => [...providers('claude'), ...providers('codex')];
 const handlerArg = value => esc(JSON.stringify(String(value))); // Escape both the JS string and its HTML attribute.
@@ -336,7 +341,7 @@ function refresh() {
       // 早一步渲染就会把一次成功的刷新说成"待确认"。
       renderOverviewPage();
       loadOverviewUsage();
-      if (view === 'providers' || view === 'pi') renderProviders();
+      if (isProviderLibraryView()) renderProviders();
       // 保留会话搜索框和行内按钮的键盘焦点。
       const editingSession = $('sess-body').contains(document.activeElement) || document.activeElement === $('sess-search');
       if (view === 'sessions' && !activeDialog && !editingSession) renderSessions();
@@ -346,7 +351,7 @@ function refresh() {
       // 离线时概览与渠道页都要重画:它们显示的"客户端接入状态"按 online 判断,
       // 不重画就会留着上一份快照说"已写入配置",而连接横幅同时在说离线。
       renderOverviewPage(); renderSlots();
-      if (view === 'providers' || view === 'pi') renderProviders();
+      if (isProviderLibraryView()) renderProviders();
       // 会话表的「配置 Key / 槽位」「解绑」和绑定下拉按 online 禁用,离线时同样要重画一次;编辑守卫与上面相同。
       const editingSession = $('sess-body').contains(document.activeElement) || document.activeElement === $('sess-search');
       if (view === 'sessions' && !activeDialog && !editingSession) renderSessions();
@@ -389,7 +394,7 @@ function showView(name) {
   if (typeof insightsSetVisible === 'function') insightsSetVisible(view === 'insights');
   if (typeof profilesSetVisible === 'function') profilesSetVisible(view === 'profiles');
   if (view === 'pi' && typeof renderPiConfig === 'function') renderPiConfig();
-  if (view === 'providers' || view === 'pi') {
+  if (isProviderLibraryView()) {
     renderProviders(); ensureHealth();
     if (view === 'providers' && typeof loadBotsModels === 'function') loadBotsModels(false);
   }

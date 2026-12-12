@@ -24,6 +24,8 @@ bots.json.*
 # 模型诊断声明与路由方案(本机配置)
 model-specs.json
 model-specs.json.*
+agy-catalog.json
+agy-catalog.json.*
 profiles.json
 profiles.json.*
 image-slim.json

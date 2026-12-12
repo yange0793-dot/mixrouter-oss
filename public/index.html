@@ -184,7 +184,7 @@
                 <div class="route-path" id="ov-agy-path-mode"><b id="ov-agy-mode">待确认</b></div>
                 <div class="route-target"><strong id="ov-agy-provider">—</strong><code id="ov-agy-model">—</code></div>
                 <span class="route-status" id="ov-agy-status">读取中…</span>
-                <div class="route-actions"><button type="button" onclick="showView('agy')">模型设置</button></div>
+                <div class="route-actions"><button type="button" onclick="showView('agy'); showAgyPane('models')">模型设置</button></div>
               </article>
             </section>
             <section class="overview-issues" id="overview-todo-panel" aria-labelledby="overview-todo-title">
@@ -531,42 +531,81 @@
       <section id="view-agy" style="display:none" aria-labelledby="agy-title">
         <div class="head">
           <div><h1 id="agy-title">agy · Antigravity CLI</h1></div>
-          <div class="actions"><button type="button" onclick="overviewOpenClient('claude')">共享渠道库</button>
-            <button id="agy-reload" type="button" onclick="loadAgyConfig(true)">重新读取</button></div>
+          <div class="actions">
+            <button class="small" id="agy-reload" type="button" onclick="loadAgyConfig(true)" disabled>重新读取</button>
+            <button class="primary" id="agy-new-provider" type="button" onclick="openProvider()" disabled>＋ 新建渠道</button>
+          </div>
+        </div>
+        <div class="provider-navigation">
+          <div class="provider-sections" role="group" aria-label="agy 页面内容">
+            <button type="button" id="agy-show-library" aria-controls="agy-library-host" aria-pressed="true" onclick="showAgyPane('library')">渠道库</button>
+            <button type="button" id="agy-show-models" aria-controls="agy-models-pane" aria-pressed="false" onclick="showAgyPane('models')">模型设置</button>
+            <button type="button" id="agy-show-agent" aria-controls="agy-agent-pane" aria-pressed="false" onclick="showAgyPane('agent')">Agent 设置</button>
+          </div>
         </div>
         <section class="pi-connection" aria-label="agy 当前配置">
           <dl class="pi-current-config">
-            <div><dt>接入方式</dt><dd>Gemini API</dd><small id="agy-connection" role="status">读取中…</small></div>
+            <div><dt>接入方式</dt><dd>Gemini API</dd><small id="agy-connection" role="status" aria-live="polite">读取中…</small></div>
             <div><dt>当前渠道</dt><dd id="agy-current-provider">—</dd></div>
-            <div><dt>默认模型</dt><dd class="mono" id="agy-current-model">—</dd></div>
+            <div><dt>默认模型</dt><dd class="mono" id="agy-current-model">—</dd><small id="agy-current-wire">出站协议 · —</small></div>
             <div><dt>推理强度</dt><dd id="agy-current-thinking">—</dd></div>
           </dl>
-          <details class="connection-details"><summary>Antigravity CLI 连接配置</summary>
+          <details class="connection-details"><summary>连接配置</summary>
             <dl class="pi-facts"><div><dt>独立接入地址</dt><dd><code id="agy-base">—</code></dd></div>
               <div><dt>模型配置</dt><dd><code id="agy-path">—</code></dd></div></dl>
-            <p class="hint">用 agy 启动脚本接入本机网关，无需登录 Google 账号。渠道地址和 Key 与 Claude Code 共用，模型列表和默认选择单独保存。</p>
+            <p class="hint">用 agy 启动脚本接入本机网关，无需登录 Google 账号。</p>
           </details>
         </section>
-        <form id="agy-form" class="panel" onsubmit="event.preventDefault();saveAgyConfig()">
-          <h2>默认模型</h2>
-          <div class="pi-model-fields">
-            <label class="field">渠道<select id="agy-provider" onchange="chooseAgyProvider(this.value)" disabled></select></label>
-            <label class="field">模型<select id="agy-model" onchange="editAgyDraft()" disabled></select></label>
-            <label class="field">推理强度<select id="agy-thinking" onchange="editAgyDraft()" disabled></select></label>
+        <div class="pi-catalog-bar">
+          <p class="pi-status-line"><span id="agy-catalog-status" class="hint" role="status"></span><span id="agy-status" class="hint" role="status" aria-live="polite">尚未读取 agy 配置。</span></p>
+          <button class="small" id="agy-sync" type="button" onclick="syncAgyCatalog()" disabled>同步模型目录</button>
+        </div>
+        <div id="agy-library-host" role="region" aria-labelledby="agy-show-library">
+          <div class="agy-library-controls">
+            <div class="apptabs" role="group" aria-label="共享渠道来源">
+              <button class="active" type="button" id="agy-group-claude" aria-pressed="true" onclick="setAgyGroup('claude')">Claude / Pi<span class="count" id="agy-count-claude">—</span></button>
+              <button type="button" id="agy-group-codex" aria-pressed="false" onclick="setAgyGroup('codex')">Codex<span class="count" id="agy-count-codex">—</span></button>
+            </div>
+            <p class="hint">在此编辑会更新对应的共享渠道库，影响复用该渠道的客户端。应用渠道只设置 agy 的默认模型。</p>
           </div>
-          <div class="pi-actions"><button type="submit" class="primary" id="agy-save" disabled>保存默认设置</button>
-            <span id="agy-status" role="status" class="hint">保存后重新启动 agy 生效。</span></div>
-        </form>
-        <section class="panel" aria-labelledby="agy-catalog-title">
-          <div class="agy-heading"><h2 id="agy-catalog-title">已接入模型 <span class="hint" id="agy-count"></span></h2>
-            <button type="button" id="agy-toggle" aria-expanded="false" aria-controls="agy-add" onclick="toggleAgyAdd()">＋ 添加模型</button></div>
+        </div>
+        <section id="agy-models-pane" class="pi-model-section" aria-labelledby="agy-show-models" hidden>
+          <form id="agy-form" onsubmit="event.preventDefault();saveAgyConfig()">
+            <h2>主模型</h2>
+            <div class="pi-model-fields">
+              <label class="field">主模型渠道<select id="agy-provider" onchange="chooseAgyProvider(this.value)" disabled></select></label>
+              <label class="field">模型<select id="agy-model" onchange="editAgyDraft(this.value)" disabled></select></label>
+              <label class="field">出站协议<select id="agy-wire" onchange="setAgyWire(this.value)" aria-describedby="agy-wire-effective" disabled></select>
+                <span class="hint" id="agy-wire-effective"></span></label>
+            </div>
+            <div class="pi-actions"><button type="submit" class="primary" id="agy-save" disabled>保存主模型</button></div>
+          </form>
+          <div class="agy-heading">
+            <h2 id="agy-catalog-title">模型目录 <span class="hint" id="agy-count"></span></h2>
+            <div class="actions">
+              <button class="small" type="button" id="agy-restore" onclick="restoreAgyModels()" disabled>恢复已隐藏模型</button>
+              <button class="small" type="button" id="agy-toggle" aria-expanded="false" aria-controls="agy-add" onclick="toggleAgyAdd()" disabled>＋ 添加模型</button>
+            </div>
+          </div>
           <form id="agy-add" onsubmit="event.preventDefault();addAgyModel()" hidden>
             <label class="field">共享渠道<select id="agy-source" required></select></label>
-            <label class="field">Gemini 模型 ID<input id="agy-id" required maxlength="128" autocomplete="off" spellcheck="false" placeholder="输入上游原生模型名"></label>
-            <button type="submit" class="primary" id="agy-add-save">添加</button>
+            <label class="field">上游模型 ID<input id="agy-id" required maxlength="256" autocomplete="off" spellcheck="false" placeholder="输入上游模型名"></label>
+            <label class="field">出站协议<select id="agy-add-wire"></select></label>
+            <button type="submit" class="primary" id="agy-add-save" disabled>添加</button>
           </form>
           <div id="agy-catalog"></div>
-          <p class="hint">临时切换时，在 agy 的 /model 菜单里选择带渠道前缀的模型。测试会向所选渠道发起一次生成请求。</p>
+          <p class="hint">在 agy 的 /model 菜单选择带渠道前缀的模型可临时切换。测试会按该模型的生效协议发起一次生成请求。</p>
+        </section>
+        <section id="agy-agent-pane" class="pi-model-section" aria-labelledby="agy-show-agent" hidden>
+          <form id="agy-agent-form" onsubmit="event.preventDefault();saveAgyAgent()">
+            <h2>Agent 设置</h2>
+            <div class="pi-model-fields agy-agent-fields">
+              <label class="field">辅助模型<select id="agy-auxiliary" onchange="setAgyAgent('auxiliary', this.value)" aria-describedby="agy-auxiliary-help" disabled></select>
+                <span class="hint" id="agy-auxiliary-help">为标题生成等 Flash Lite 请求指定模型，也可跟随主模型。</span></label>
+              <label class="field">推理强度<select id="agy-thinking" onchange="setAgyAgent('thinking_level', this.value)" disabled><option value="xhigh">xhigh（默认）</option></select></label>
+            </div>
+            <div class="pi-actions"><button type="submit" class="primary" id="agy-agent-save" disabled>保存 Agent 设置</button></div>
+          </form>
         </section>
       </section>
 

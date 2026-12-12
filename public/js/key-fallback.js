@@ -117,10 +117,12 @@
   function providersVisible() {
     const library = document.getElementById('provider-library-pane');
     if (library?.hidden) return false;
-    const pi = document.getElementById('view-pi');
-    if (pi && pi.style.display !== 'none' && !pi.hidden) {
-      const host = document.getElementById('pi-library-host');
-      return !!host && !host.hidden && host.style.display !== 'none';
+    for (const client of ['pi', 'agy']) {
+      const section = document.getElementById(`view-${client}`);
+      if (section && !section.hidden && section.style.display !== 'none') {
+        const host = document.getElementById(`${client}-library-host`);
+        return !!host && !host.hidden && host.style.display !== 'none';
+      }
     }
     const providers = document.getElementById('view-providers');
     return !!providers && providers.style.display !== 'none' && !providers.hidden;
@@ -243,7 +245,7 @@
 
   async function onToggle() {
     const p = cache.get(selectedId);
-    if (!p || !els || els.toggle.disabled) return;
+    if (!p || p.group !== currentGroup() || !els || els.toggle.disabled) return;
     if (!isOnline()) { notify('控制台离线，未保存切换', 'err'); return; }
     const next = !(p.key_fallback === true);
     const previous = els.toggle.textContent;
@@ -411,8 +413,9 @@
     refreshFromState().then(() => sync());
     sync();
     // 渠道网格由 app.js 每 5 秒重建;这里只跟着同步自己的下拉/健康视图,不修改卡片。
-    new MutationObserver(() => { if (providersVisible()) scheduleSync(); }).observe(grid, { childList: true });
-    for (const id of ['view-providers', 'view-pi', 'pi-library-host', 'provider-library-pane']) {
+    new MutationObserver(() => { if (providersVisible()) scheduleSync(); })
+      .observe(grid, { childList: true, attributes: true, attributeFilter: ['data-provider-group'] });
+    for (const id of ['view-providers', 'view-pi', 'pi-library-host', 'view-agy', 'agy-library-host', 'provider-library-pane']) {
       const view = document.getElementById(id);
       if (view) new MutationObserver(() => { if (providersVisible()) scheduleSync(); })
         .observe(view, { attributes: true, attributeFilter: ['style', 'hidden'] });

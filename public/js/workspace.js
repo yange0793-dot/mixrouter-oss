@@ -566,7 +566,7 @@
     { view: 'settings', label: '设置与备份', hint: '备份清点、健康与导出', keywords: 'settings backup' },
     { view: 'providers', app: 'claude', label: 'Claude Code 渠道', hint: '渠道与 Key', keywords: 'claude anthropic' },
     { view: 'providers', app: 'codex', label: 'Codex 渠道', hint: '渠道与 Key', keywords: 'codex openai' },
-    { view: 'agy', label: 'agy', hint: 'Antigravity CLI 的渠道和模型', keywords: 'agy gemini 客户端' },
+    { view: 'agy', label: 'agy', hint: '共享渠道库、Key 与模型设置', keywords: 'antigravity gemini 客户端 provider key' },
     { view: 'pi', label: 'Pi', hint: '渠道库、Key 与模型设置', keywords: 'pi 客户端 provider key' },
   ];
 

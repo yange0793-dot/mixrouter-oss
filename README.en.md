@@ -19,7 +19,7 @@ The detailed documentation under `docs/` is written in Chinese. This file keeps 
 substance so English readers can evaluate and start the project; follow the linked Chinese
 pages for exact field and command reference.
 
-Antigravity CLI (`agy`) has its own provider and model selector, reasoning setting and usage filter.
+Antigravity CLI (`agy`) shares the Claude / Pi and Codex provider libraries. Select a main model, an auxiliary model and a reasoning level. Each model can inherit its provider protocol or use Gemini, Anthropic, Responses or Chat.
 The [agy launcher](docs/cli.md#agy) uses the local Gemini API gateway without a personal Google login.
 
 ## Who it is for

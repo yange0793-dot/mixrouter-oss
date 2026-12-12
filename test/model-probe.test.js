@@ -586,3 +586,15 @@ test('modelsOf:Claude 组保序去重,Codex 组补默认模型,坏值跳过', ()
   modelsOf(provider);
   assert.deepEqual(provider, { models: ['a', 'a'], model: 'b' });
 });
+
+test('Gemini probe rejects HTTP 200 with only a heartbeat, thought and empty STOP', async t => {
+  await withUpstream(t, (_, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.end(': heartbeat\n\ndata: {"candidates":[{"content":{"parts":[{"thought":true,"text":"thinking"}]}}]}\n\ndata: {"candidates":[{"finishReason":"STOP"}]}\n\n');
+  }, async up => {
+    const result = await probeModel({ provider: { base_url: urlOf(up), wire_api: 'gemini' }, model: 'neon', key: KEY });
+    assert.equal(result.status, 200);
+    assert.equal(result.ok, false);
+    assert.match(result.error, /完整生成结果/);
+  });
+});

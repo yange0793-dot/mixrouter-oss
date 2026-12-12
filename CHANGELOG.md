@@ -5,7 +5,7 @@
 
 ## [未发布]
 
-- 新增 Antigravity CLI（agy）客户端，按渠道分别登记原生 Gemini 模型，支持切换默认模型、调整推理强度、测试模型和单独筛选日志与用量。
+- 新增 Antigravity CLI（agy）客户端，复用两组渠道库与多 Key 管理。主模型、辅助模型、推理强度和模型协议单独保存。支持 Gemini、Anthropic Messages、Responses 和 Chat Completions，日志和用量可按 agy 筛选。
 
 #### 改进
 

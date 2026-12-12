@@ -76,6 +76,7 @@ const EXCLUDE = [
   { path: 'slots.json', why: '本机子代理槽位,运行数据' },
   { path: 'bots.json', why: '本机独立 Bot 的模型绑定,运行数据' },
   { path: 'profiles.json', why: '本机路由方案及渠道引用,运行数据' },
+  { path: 'agy-catalog.json', why: 'agy 模型与上游协议映射，运行数据' },
   { path: 'model-specs.json', why: '本机模型能力声明,运行数据' },
   { path: 'image-slim.json', why: '本机历史图片精简设置,运行数据' },
   { path: 'harness.json', why: '已移除接入模块的遗留运行数据(Harness 集成不再由本产品管理),仍禁止进入制品' },
@@ -95,7 +96,7 @@ const EXCLUDE = [
 
 // 运行数据基线:全仓唯一一处定义"什么算绝不发布的运行数据"。
 // 制品检查(CI)与单测都从这里取,不各自再抄一份。
-const RUNTIME_DATA_FILES = ['providers.json', 'routes.json', 'sessions.json', 'slots.json', 'bots.json', 'profiles.json', 'model-specs.json', 'image-slim.json', 'harness.json', 'dsh.json', 'client-managed.json'];
+const RUNTIME_DATA_FILES = ['providers.json', 'routes.json', 'sessions.json', 'slots.json', 'bots.json', 'profiles.json', 'model-specs.json', 'agy-catalog.json', 'image-slim.json', 'harness.json', 'dsh.json', 'client-managed.json'];
 const RUNTIME_DATA_DIRS = ['logs', 'backups', '.run'];
 
 // 控制台的每个脚本都必须随运行包交付,避免页面能打开但主题、导航或用量页失效。

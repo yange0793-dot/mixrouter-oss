@@ -32,8 +32,8 @@
 
 - **多种协议,一个端口**:Claude Code 的 `/v1/messages` 与 Codex 的 `/v1/responses`、
   `/v1/chat/completions` 都走 `127.0.0.1:8787`,按模型名精确匹配分发。
-- **Antigravity CLI（agy）** 在控制台有独立的模型列表、默认渠道、推理强度和用量筛选。
-  选择支持 Gemini 原生接口的渠道即可使用，无需登录个人 Google 账号。见 [agy 接入步骤](docs/cli.md#agy)。
+- **Antigravity CLI（agy）** 复用 Claude / Pi 和 Codex 的渠道与 Key，可独立选择主模型、辅助模型和推理强度。
+  出站协议可跟随渠道，也可按模型选择 Gemini、Anthropic、Responses 或 Chat。见 [agy 接入步骤](docs/cli.md#agy)。
 - **固定的选择顺序**:已知压缩请求 → 槽位别名(`mixr-<槽名>`)→ 恰好一个启用且有效的渠道
   登记过这个模型名 → `provider/model` 前缀命名空间(回退)。没有子串匹配、没有可配置的默认路由,
   也不在多个候选里替你挑一个:没有精确登记、前缀解析不到唯一渠道,或多个渠道都登记同一模型时

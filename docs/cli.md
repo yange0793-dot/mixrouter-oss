@@ -44,7 +44,7 @@
 | `POST /v1/responses` | OpenAI responses(Codex 母语) | Codex |
 | `POST /v1/responses/compact` | OpenAI responses | Codex(`responses` 渠道原样透传) |
 | `POST /v1/chat/completions` | OpenAI chat | Codex(`wire_api=chat` 的渠道) |
-| `POST /agy/v1beta/models/<渠道ID>/<模型>:streamGenerateContent`、`:generateContent`、`:countTokens` | Gemini 原生 | agy 独立模型列表，复用 Claude 组渠道 |
+| `POST /agy/v1beta/models/<渠道ID>/<模型>:streamGenerateContent`、`:generateContent`、`:countTokens` | Gemini 入口 | agy 独立目录，按模型选择两组渠道和出站协议 |
 | `GET /v1/models` | 只读模型清单 | Codex 组 + 路由目标 |
 | `HEAD <上面的生成端点>` | 探活 | — |
 
@@ -266,8 +266,11 @@ npm run doctor -- --data-dir /absolute/path --port 8787 --ui-port 8788
 
 ## agy
 
-在控制台的「agy」页面添加 Gemini 原生模型。选择已有的共享渠道并填入其上游模型 ID，
-保存默认渠道、模型和推理强度。这里的列表独立于 Claude 和 Pi。添加模型不会切换其他客户端的默认渠道。
+1. 在「agy → 渠道库」选择 Claude / Pi 或 Codex。这里复用共享渠道管理，编辑地址、Key、登记模型或启停会影响使用该渠道的客户端。
+2. 在「模型设置」选渠道和模型。默认跟随渠道协议，也可以只给该渠道下的该模型指定 Gemini、Anthropic Messages、Responses 或 Chat Completions。选择上游实际支持的模型 ID，切换协议不会改写名称，也不会修改共享渠道协议。保存后重启 agy，可在 `/model` 选择带渠道前缀的模型。
+3. 在「Agent 设置」调整推理强度和辅助模型。辅助模型用于 CLI 发出的 `gemini-3.1-flash-lite` 标题请求，留空时跟随主模型。
+
+网关接收 Gemini 请求，再按所选协议转发，响应转回 Gemini 格式。原生 Gemini 会转发 `countTokens`，其他协议使用本地字节数估算。
 
 使用 `scripts/agy-mixr.sh` 启动 Antigravity CLI。原生可执行文件默认位于
 `~/.local/libexec/antigravity/agy`，也可以用 `MIXR_AGY_BIN` 指定。原生文件已经在 `PATH` 时，
@@ -284,7 +287,8 @@ MIXR_AGY_BIN="$(command -v agy)" ./scripts/agy-mixr.sh -p '/model'
 `/model` 中带渠道前缀的条目对应控制台的自定义模型，内置的裸模型名只在所选渠道的 agy 列表中查找。
 
 `GET /api/agy/config` 读取目录与当前设置，`POST` 以 JSON 提交 `revision` 和要修改的字段
-`models`（渠道 ID/模型名数组）、`selected`、`thinking_level`。旧版本写入返回 409。
+`selected`、`thinking_level`、`auxiliary` 或 `wire_mode`。`wire_mode` 支持 `auto`、`gemini`、`anthropic`、`responses`、`chat`，可用 `wire_target` 指定独立的目标条目。使用 GET 返回的 `models[].id` 选择条目。`sync: true` 同步目录，`add` 和 `remove` 管理单个条目，`restore: true` 恢复隐藏模型。版本过期返回 409。
+协议覆盖和目录记录保存在运行数据目录的 `agy-catalog.json`，其中不存 Key。
 保存时备份 `~/.gemini/antigravity-cli/settings.json`，更新 `modelProvider`、`model` 与
 `customModelsConfig.customModels` 下的 `mixr-agy-` 条目，其他设置保留。重新启动 agy 使用新设置。
 网关用渠道自身的 Key 请求上游，日志与用量按 `app=agy` 筛选。
