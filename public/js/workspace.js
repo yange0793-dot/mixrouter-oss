@@ -204,7 +204,8 @@
 
   function focusMain() {
     const main = el('main');
-    if (main && typeof main.focus === 'function') main.focus();
+    // WebKit 默认会把正文居中，顶栏随之遮住第一行。让切页或跳转链接负责滚动。
+    if (main && typeof main.focus === 'function') main.focus({ preventScroll: true });
   }
   function hasClass(node, name) {
     if (!node) return false;
