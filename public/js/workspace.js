@@ -10,13 +10,14 @@
  *   workspaceAppChanged(app)。没有这个文件时那两个 typeof 检查直接跳过,页面照常工作。
  */
 (function () {
-  const VIEWS = ['overview', 'usage', 'providers', 'pi', 'compact', 'sessions', 'diagnostics', 'settings', 'insights', 'profiles'];
+  const VIEWS = ['overview', 'usage', 'providers', 'pi', 'agy', 'compact', 'sessions', 'diagnostics', 'settings', 'insights', 'profiles'];
   const APPS = ['claude', 'codex'];
   const LABELS = {
     overview: '概览',
     usage: '用量统计',
     providers: '渠道与 Key',
     pi: 'Pi',
+    agy: 'agy · Antigravity CLI',
     compact: '压缩设置',
     sessions: '会话',
     diagnostics: '诊断',
@@ -298,6 +299,7 @@
     profiles: '<path d="M5 2.8h8v12.4L9 12.3l-4 2.9z"/><path d="M7.2 6h3.6"/>',
     claude: '<rect x="2.5" y="3" width="13" height="5" rx="1.5"/><rect x="2.5" y="10" width="13" height="5" rx="1.5"/><path d="M5.5 5.5h.01M5.5 12.5h.01"/>',
     codex: '<path d="M3 5.5 9 3l6 2.5v7L9 15l-6-2.5z"/><path d="M3 5.5 9 8l6-2.5M9 8v7"/>',
+    agy: '<path d="m2 15 6-12h2l6 12M5 10q4-3 8 0M9 12v4m-2-2h4"/>',
     pi: '<path d="M3 5.5h12"/><path d="M7 5.5v9"/><path d="M11.5 5.5v7.25c0 1.2.6 1.75 1.75 1.75"/>',
     // 只给快速跳转里那条不分客户端的「渠道与 Key」用;顶栏的渠道页按客户端取 claude/codex。
     providers: '<circle cx="6.5" cy="11.5" r="3"/><path d="m8.6 9.4 5.9-5.9M12.5 5.5l1.8 1.8M10.8 7.2l1.3 1.3"/>',
@@ -328,7 +330,7 @@
   // 排在本页动作的最后,两种情况下主刷新都落在同一个位置(见 index.html 顶栏注释)。
   function syncRefresh(viewName) {
     const button = el('refresh-btn');
-    if (button) button.hidden = viewName === 'usage' || viewName === 'insights' || viewName === 'profiles' || viewName === 'pi';
+    if (button) button.hidden = viewName === 'usage' || viewName === 'insights' || viewName === 'profiles' || viewName === 'pi' || viewName === 'agy';
   }
   function eachH1(node, fn) {
     for (const child of childNodes(node)) {
@@ -564,6 +566,7 @@
     { view: 'settings', label: '设置与备份', hint: '备份清点、健康与导出', keywords: 'settings backup' },
     { view: 'providers', app: 'claude', label: 'Claude Code 渠道', hint: '渠道与 Key', keywords: 'claude anthropic' },
     { view: 'providers', app: 'codex', label: 'Codex 渠道', hint: '渠道与 Key', keywords: 'codex openai' },
+    { view: 'agy', label: 'agy', hint: 'Antigravity CLI 的渠道和模型', keywords: 'agy gemini 客户端' },
     { view: 'pi', label: 'Pi', hint: '渠道库、Key 与模型设置', keywords: 'pi 客户端 provider key' },
   ];
 

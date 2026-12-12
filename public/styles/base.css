@@ -386,6 +386,7 @@ nav a .ic, .client-symbol { width: 18px; height: 18px; flex-shrink: 0; stroke-li
 .client-symbol { stroke: currentColor; stroke-width: 2.1; fill: none; }
 .client-symbol use[href="#client-claude"] { color: var(--client-claude); stroke: currentColor; }
 .client-symbol use[href="#client-codex"] { color: var(--client-codex); stroke: currentColor; }
+.client-symbol use[href="#client-agy"] { color: var(--ok-text); stroke: currentColor; }
 .client-symbol use[href="#client-pi"] { color: var(--client-pi); stroke: currentColor; }
 /* Connection and selection are independent. Only confirmed configuration fills the dot. */
 nav a .appdot {

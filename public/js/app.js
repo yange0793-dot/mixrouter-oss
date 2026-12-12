@@ -276,6 +276,8 @@ function setConnection(connected, error = '') {
   if (changed && typeof profilesRender === 'function') profilesRender();
   if (connected && view === 'insights' && typeof insightsSetVisible === 'function') insightsSetVisible(true);
   if (connected && view === 'profiles' && typeof profilesSetVisible === 'function') profilesSetVisible(true);
+  if (typeof renderAgyConfig === 'function') renderAgyConfig();
+  if (connected && (view === 'agy' || view === 'overview') && typeof loadAgyConfig === 'function') loadAgyConfig();
   if (typeof renderPiConfig === 'function') renderPiConfig();
   if (connected && (view === 'pi' || view === 'overview') && typeof loadPiConfig === 'function') loadPiConfig(false);
   if (changed && state) renderSlots(true);
@@ -357,8 +359,8 @@ function refresh() {
   })();
   return refreshTask;
 }
-const VIEWS = ['overview', 'usage', 'providers', 'pi', 'compact', 'sessions', 'diagnostics', 'settings', 'insights', 'profiles'];
-const VIEW_LABELS = { overview: '概览', usage: '用量统计', providers: '渠道与 Key', pi: 'Pi', compact: '压缩设置', sessions: '会话', diagnostics: '诊断', settings: '设置与备份', insights: '模型与上下文', profiles: '模型方案' };
+const VIEWS = ['overview', 'usage', 'providers', 'pi', 'agy', 'compact', 'sessions', 'diagnostics', 'settings', 'insights', 'profiles'];
+const VIEW_LABELS = { overview: '概览', usage: '用量统计', providers: '渠道与 Key', pi: 'Pi', agy: 'agy', compact: '压缩设置', sessions: '会话', diagnostics: '诊断', settings: '设置与备份', insights: '模型与上下文', profiles: '模型方案' };
 // 切视图只有这一条路径。原先 nav 的 onclick 里写着全部逻辑,gotoLogs() 只能去"点"那个 <a>
 // ——视图一改名,选择器返回 null,.click() 就当场抛 TypeError(会话页的「日志」按钮变成死按钮,
 // 而且没有任何提示)。抽成函数后,程序化切换不再依赖导航项是否存在。

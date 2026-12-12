@@ -159,6 +159,7 @@ function renderOverviewPage() {
   paint('overview-endpoints', [
     ['Claude Code / Anthropic', r.claude_base || r.url || ''],
     ['Codex / OpenAI', r.codex_base || r.url || ''],
+    ...(r.agy_base ? [['agy / Gemini', r.agy_base]] : []),
   ].map(([label, value]) => `<div class="ov-row"><div class="ov-row-name">${esc(label)}</div>${value ? `<div class="mono">${esc(value)}</div>` : '<div class="ov-state" title="服务端没有返回这个地址">—</div>'}</div>`).join('')
     + (endpoints.length ? `<details class="ov-endpoints-more"><summary>全部端点（${endpoints.length}）</summary><div class="ov-endpoint-list">${endpoints.map(esc).join('<br>')}</div></details>` : ''));
 

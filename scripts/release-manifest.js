@@ -122,6 +122,7 @@ const REQUIRED_ENTRIES = [
   'lib/route-profiles.js', 'lib/http/profiles-api.js',
   'public/js/insights.js', 'public/styles/insights.css', 'public/js/profiles.js', 'public/styles/profiles.css',
   'public/js/pi.js', 'public/styles/pi.css',
+  'public/js/agy.js', 'lib/clients/agy.js', 'scripts/agy-mixr.sh',
 ];
 
 // 运行包的维护条目:解压后能验、能读、能报告问题。**不含 test/** —— 整套开发测试只在

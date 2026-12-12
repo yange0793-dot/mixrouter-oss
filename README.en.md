@@ -5,8 +5,8 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%E2%89%A518-brightgreen)](package.json)
 
-A single-user model router for your own machine: one zero-dependency Node process serves both
-the Anthropic and OpenAI protocols, routes requests to the providers you configure by exact model
+A single-user model router for your own machine: one zero-dependency Node process serves
+the Anthropic, OpenAI and Gemini protocols, routes requests to the providers you configure by exact model
 name, and exposes a loopback-only browser console.
 
 [中文](README.md)
@@ -18,6 +18,9 @@ name, and exposes a loopback-only browser console.
 The detailed documentation under `docs/` is written in Chinese. This file keeps the same
 substance so English readers can evaluate and start the project; follow the linked Chinese
 pages for exact field and command reference.
+
+Antigravity CLI (`agy`) has its own provider and model selector, reasoning setting and usage filter.
+The [agy launcher](docs/cli.md#agy) uses the local Gemini API gateway without a personal Google login.
 
 ## Who it is for
 

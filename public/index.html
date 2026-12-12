@@ -27,6 +27,7 @@
       <symbol id="client-claude" viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M3.4 7l17.2 10M7 3.4l10 17.2M3.4 17 20.6 7M7 20.6 17 3.4"/></symbol>
       <symbol id="client-codex" viewBox="0 0 24 24"><path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5zM8.5 9.5l2.8 2.5-2.8 2.5M13 14.5h2.5"/></symbol>
       <symbol id="client-pi" viewBox="0 0 24 24"><path d="M3 8c.5-1.5 1.5-2.5 3.5-2.5H21M9 6c0 6-.5 10-3 13M16 6l-.5 10a2.8 2.8 0 0 0 5.5.7"/></symbol>
+      <symbol id="client-agy" viewBox="0 0 24 24"><path d="m3 19 7.2-14a2 2 0 0 1 3.6 0L21 19M6 14q6-5 12 0M12 16v5m-2.5-2.5h5"/></symbol>
     </defs>
   </svg>
   <a class="skip-link" href="#main">跳至主要内容</a>
@@ -52,6 +53,7 @@
       <a href="#providers" data-view="providers" data-app="claude" aria-label="Claude Code 渠道"><svg class="client-symbol" aria-hidden="true" focusable="false"><use href="#client-claude"/></svg><span>Claude Code</span><span class="appdot" aria-hidden="true"></span></a>
       <a href="#providers?app=codex" data-view="providers" data-app="codex" aria-label="Codex 渠道"><svg class="client-symbol" aria-hidden="true" focusable="false"><use href="#client-codex"/></svg><span>Codex</span><span class="appdot" aria-hidden="true"></span></a>
       <a href="#pi" data-view="pi" id="nav-pi" aria-label="Pi 客户端"><svg class="client-symbol" aria-hidden="true" focusable="false"><use href="#client-pi"/></svg><span>Pi</span><span class="appdot" aria-hidden="true"></span></a>
+      <a href="#agy" data-view="agy" id="nav-agy" aria-label="agy · Antigravity CLI"><svg class="client-symbol" aria-hidden="true" focusable="false"><use href="#client-agy"/></svg><span>agy</span><span class="appdot" aria-hidden="true"></span></a>
     </nav>
     <div class="nav-label">路由配置</div>
     <nav class="nav-group" aria-label="路由配置">
@@ -177,6 +179,13 @@
                 <span class="route-status" id="ov-pi-status">读取中…</span>
                 <div class="route-actions"><button type="button" onclick="showView('pi'); showPiPane('library')">渠道库</button><button type="button" onclick="showView('pi'); showPiPane('models')">模型设置</button></div>
               </article>
+              <article class="route-line" data-app="agy" id="overview-agy" aria-label="agy 接入路线" hidden>
+                <div class="route-client"><svg class="client-symbol" aria-hidden="true" focusable="false"><use href="#client-agy"/></svg><div><h3>agy</h3><small id="ov-agy-path" class="mono"></small></div></div>
+                <div class="route-path" id="ov-agy-path-mode"><b id="ov-agy-mode">待确认</b></div>
+                <div class="route-target"><strong id="ov-agy-provider">—</strong><code id="ov-agy-model">—</code></div>
+                <span class="route-status" id="ov-agy-status">读取中…</span>
+                <div class="route-actions"><button type="button" onclick="showView('agy')">模型设置</button></div>
+              </article>
             </section>
             <section class="overview-issues" id="overview-todo-panel" aria-labelledby="overview-todo-title">
               <h2 id="overview-todo-title">需要关注</h2>
@@ -228,6 +237,7 @@
               <button class="seg" type="button" data-usage-app="claude" onclick="setUsageFilter('app', 'claude')" aria-pressed="false" aria-label="Anthropic Messages 协议">Anthropic</button>
               <button class="seg" type="button" data-usage-app="codex" onclick="setUsageFilter('app', 'codex')" aria-pressed="false" aria-label="OpenAI Responses 与 Chat Completions 协议">OpenAI</button>
               <button class="seg" type="button" data-usage-app="pi" onclick="setUsageFilter('app', 'pi')" aria-pressed="false" aria-label="Pi 客户端">Pi</button>
+              <button class="seg" type="button" data-usage-app="agy" onclick="setUsageFilter('app', 'agy')" aria-pressed="false" aria-label="agy 客户端">agy</button>
             </div>
             <div class="usage-filters">
               <label class="usage-filter" for="usage-provider"><span class="sr-only">供应商</span>
@@ -236,7 +246,7 @@
                 <select id="usage-model" onchange="setUsageFilter('model', this.value)"><option value="">全部模型</option></select></label>
               <button class="small" type="button" id="usage-clear-filters" onclick="clearUsageFilters()">清除筛选</button>
             </div>
-            <select id="usage-app" aria-label="协议或客户端" hidden onchange="setUsageFilter('app', this.value)"><option value="">全部</option><option value="claude">Claude / Anthropic</option><option value="codex">Codex / OpenAI</option><option value="pi">Pi 客户端</option></select>
+            <select id="usage-app" aria-label="协议或客户端" hidden onchange="setUsageFilter('app', this.value)"><option value="">全部</option><option value="claude">Claude / Anthropic</option><option value="codex">Codex / OpenAI</option><option value="pi">Pi 客户端</option><option value="agy">agy 客户端</option></select>
           </div>
           <form id="usage-custom-range" class="usage-custom-range" hidden onsubmit="applyUsageDates(event)">
             <label for="usage-from">开始日期<input type="date" id="usage-from" required></label>
@@ -518,6 +528,48 @@
         </section>
       </section>
 
+      <section id="view-agy" style="display:none" aria-labelledby="agy-title">
+        <div class="head">
+          <div><h1 id="agy-title">agy · Antigravity CLI</h1></div>
+          <div class="actions"><button type="button" onclick="overviewOpenClient('claude')">共享渠道库</button>
+            <button id="agy-reload" type="button" onclick="loadAgyConfig(true)">重新读取</button></div>
+        </div>
+        <section class="pi-connection" aria-label="agy 当前配置">
+          <dl class="pi-current-config">
+            <div><dt>接入方式</dt><dd>Gemini API</dd><small id="agy-connection" role="status">读取中…</small></div>
+            <div><dt>当前渠道</dt><dd id="agy-current-provider">—</dd></div>
+            <div><dt>默认模型</dt><dd class="mono" id="agy-current-model">—</dd></div>
+            <div><dt>推理强度</dt><dd id="agy-current-thinking">—</dd></div>
+          </dl>
+          <details class="connection-details"><summary>Antigravity CLI 连接配置</summary>
+            <dl class="pi-facts"><div><dt>独立接入地址</dt><dd><code id="agy-base">—</code></dd></div>
+              <div><dt>模型配置</dt><dd><code id="agy-path">—</code></dd></div></dl>
+            <p class="hint">用 agy 启动脚本接入本机网关，无需登录 Google 账号。渠道地址和 Key 与 Claude Code 共用，模型列表和默认选择单独保存。</p>
+          </details>
+        </section>
+        <form id="agy-form" class="panel" onsubmit="event.preventDefault();saveAgyConfig()">
+          <h2>默认模型</h2>
+          <div class="pi-model-fields">
+            <label class="field">渠道<select id="agy-provider" onchange="chooseAgyProvider(this.value)" disabled></select></label>
+            <label class="field">模型<select id="agy-model" onchange="editAgyDraft()" disabled></select></label>
+            <label class="field">推理强度<select id="agy-thinking" onchange="editAgyDraft()" disabled></select></label>
+          </div>
+          <div class="pi-actions"><button type="submit" class="primary" id="agy-save" disabled>保存默认设置</button>
+            <span id="agy-status" role="status" class="hint">保存后重新启动 agy 生效。</span></div>
+        </form>
+        <section class="panel" aria-labelledby="agy-catalog-title">
+          <div class="agy-heading"><h2 id="agy-catalog-title">已接入模型 <span class="hint" id="agy-count"></span></h2>
+            <button type="button" id="agy-toggle" aria-expanded="false" aria-controls="agy-add" onclick="toggleAgyAdd()">＋ 添加模型</button></div>
+          <form id="agy-add" onsubmit="event.preventDefault();addAgyModel()" hidden>
+            <label class="field">共享渠道<select id="agy-source" required></select></label>
+            <label class="field">Gemini 模型 ID<input id="agy-id" required maxlength="128" autocomplete="off" spellcheck="false" placeholder="输入上游原生模型名"></label>
+            <button type="submit" class="primary" id="agy-add-save">添加</button>
+          </form>
+          <div id="agy-catalog"></div>
+          <p class="hint">临时切换时，在 agy 的 /model 菜单里选择带渠道前缀的模型。测试会向所选渠道发起一次生成请求。</p>
+        </section>
+      </section>
+
       <!-- 压缩设置是独立视图:两组压缩模型、压缩 Key 与 Claude 三层窗口只在服务端路由/客户端磁盘上生效,
            与渠道、槽位分开管。控件默认全展开,不再藏在折叠组里。
            compact-* / window-* 的 DOM id 与保存动作保持不变。 -->
@@ -592,7 +644,7 @@
             <label for="f-since"><span class="logbar-range-label">开始时间</span><input type="datetime-local" id="f-since" step="1"></label>
             <label for="f-until"><span class="logbar-range-label">结束时间</span><input type="datetime-local" id="f-until" step="1"></label>
           </div>
-          <label class="logbar-field logbar-select"><span class="sr-only">协议或客户端</span><select id="f-app"><option value="">全部协议或客户端</option><option value="claude">Claude / Anthropic</option><option value="codex">Codex / OpenAI</option><option value="pi">Pi 客户端</option></select></label>
+          <label class="logbar-field logbar-select"><span class="sr-only">协议或客户端</span><select id="f-app"><option value="">全部协议或客户端</option><option value="claude">Claude / Anthropic</option><option value="codex">Codex / OpenAI</option><option value="pi">Pi 客户端</option><option value="agy">agy 客户端</option></select></label>
           <label class="logbar-field logbar-text"><span class="sr-only">渠道</span><input type="text" id="f-provider" placeholder="渠道名子串"></label><label class="logbar-field logbar-text"><span class="sr-only">模型</span><input type="text" id="f-model" placeholder="模型名子串"></label><label class="logbar-field logbar-text"><span class="sr-only">会话</span><input type="text" id="f-session" placeholder="会话短 id"></label>
           <label class="logbar-field logbar-select"><span class="sr-only">状态</span><select id="f-status"><option value="">全部状态</option><option value="ok">仅成功（2xx/3xx）</option><option value="err">仅失败（4xx/5xx/断连）</option></select></label><label class="logbar-field logbar-select"><span class="sr-only">失败分类</span><select id="f-errclass"><option value="">全部失败分类</option><option value="stream_aborted">断流（status 记 200）</option><option value="cancelled">客户端取消</option><option value="econnreset">连接被重置</option><option value="upstream_server">上游故障</option><option value="upstream_request">上游拒绝</option><option value="budget_exhausted">额度耗尽</option><option value="rate_limit">限流</option><option value="authentication">认证失败</option><option value="network_error">网络错误</option></select></label><span class="logbar-actions"><button class="small" onclick="loadLogs()">应用</button><button class="small quiet" onclick="clearFilters()">清空</button></span>
         </div>
@@ -875,6 +927,7 @@
 <script src="/js/logs.js" data-console-core></script>
 <script src="/js/bots.js"></script>
 <script src="/js/pi.js"></script>
+<script src="/js/agy.js"></script>
 <script src="/js/usage.js"></script>
 <script src="/js/readiness.js"></script>
 <script src="/js/attempt-flow.js"></script>

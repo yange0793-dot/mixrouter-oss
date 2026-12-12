@@ -44,6 +44,7 @@
 | `POST /v1/responses` | OpenAI responses(Codex 母语) | Codex |
 | `POST /v1/responses/compact` | OpenAI responses | Codex(`responses` 渠道原样透传) |
 | `POST /v1/chat/completions` | OpenAI chat | Codex(`wire_api=chat` 的渠道) |
+| `POST /agy/v1beta/models/<渠道ID>/<模型>:streamGenerateContent`、`:generateContent`、`:countTokens` | Gemini 原生 | agy 独立模型列表，复用 Claude 组渠道 |
 | `GET /v1/models` | 只读模型清单 | Codex 组 + 路由目标 |
 | `HEAD <上面的生成端点>` | 探活 | — |
 
@@ -262,3 +263,28 @@ npm run doctor -- --data-dir /absolute/path --port 8787 --ui-port 8788
 它**不发上游请求、不修改配置、不打印 Key、渠道 URL 或会话内容**,也不证明 Key 或模型可用;
 配置只校验顶层结构。服务未启动属于 **WARN**,不是失败。退出码:`0` 无阻断问题(可以有警告),
 `1` 发现阻断问题,`2` 参数写错。JSON 输出包含数据目录路径,分享前检查其中的用户名与本机路径。
+
+## agy
+
+在控制台的「agy」页面添加 Gemini 原生模型。选择已有的共享渠道并填入其上游模型 ID，
+保存默认渠道、模型和推理强度。这里的列表独立于 Claude 和 Pi。添加模型不会切换其他客户端的默认渠道。
+
+使用 `scripts/agy-mixr.sh` 启动 Antigravity CLI。原生可执行文件默认位于
+`~/.local/libexec/antigravity/agy`，也可以用 `MIXR_AGY_BIN` 指定。原生文件已经在 `PATH` 时，
+可以在项目根目录执行以下命令，`MIXR_AGY_BIN` 应指向原生文件本身。
+
+```sh
+MIXR_AGY_BIN="$(command -v agy)" ./scripts/agy-mixr.sh models
+MIXR_AGY_BIN="$(command -v agy)" ./scripts/agy-mixr.sh -p '/model'
+```
+
+启动器只为当前进程设置 `GOOGLE_GEMINI_BASE_URL` 和本地占位 `GEMINI_API_KEY`。
+默认网关地址是 `http://127.0.0.1:8787/agy`，自定义代理端口通过 `MIXROUTER_PORT` 传入。
+`--model mixr-agy-main` 按保存的默认项启动，在参数中另传 `--model 渠道前缀/模型名` 可以临时切换。
+`/model` 中带渠道前缀的条目对应控制台的自定义模型，内置的裸模型名只在所选渠道的 agy 列表中查找。
+
+`GET /api/agy/config` 读取目录与当前设置，`POST` 以 JSON 提交 `revision` 和要修改的字段
+`models`（渠道 ID/模型名数组）、`selected`、`thinking_level`。旧版本写入返回 409。
+保存时备份 `~/.gemini/antigravity-cli/settings.json`，更新 `modelProvider`、`model` 与
+`customModelsConfig.customModels` 下的 `mixr-agy-` 条目，其他设置保留。重新启动 agy 使用新设置。
+网关用渠道自身的 Key 请求上游，日志与用量按 `app=agy` 筛选。

@@ -278,6 +278,7 @@
 #view-usage .usage-app-label::before { content: ""; width: 6px; height: 6px; flex-shrink: 0; border-radius: 2px; background: var(--faint); }
 #view-usage .usage-app-label[data-app="claude"]::before { background: var(--client-claude); }
 #view-usage .usage-app-label[data-app="codex"]::before { background: var(--client-codex); }
+#view-usage .usage-app-label[data-app="agy"]::before { background: var(--ok); }
 #view-usage .usage-app-label[data-app="pi"]::before { background: var(--client-pi); }
 #view-usage .usage-drilldown { min-height: 0; max-width: 100%; padding: 0; border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--text); font: inherit; text-align: left; }
 #view-usage .usage-drilldown:hover { color: var(--accent-text); text-decoration: underline; text-underline-offset: 3px; }
