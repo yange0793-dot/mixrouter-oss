@@ -1,19 +1,10 @@
-#nav-pi { padding-left: 34px; }
-#nav-pi .appdot {
-  position: absolute; left: 13px; top: 50%; transform: translateY(-50%);
-  width: 8px; height: 8px; background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--faint);
-}
-#nav-pi[data-conn="on"] .appdot { background: var(--ok); box-shadow: none; }
-#nav-pi.active .appdot { box-shadow: inset 0 0 0 1.5px var(--accent); }
-#nav-pi[data-conn="on"].active .appdot { background: var(--accent); box-shadow: none; }
 #view-pi { min-width: 0; }
 #view-pi h2 { margin: 0 0 10px; font-size: 14px; letter-spacing: 0; }
 /* 外壳把标题和按钮搬进顶栏后,本页 .head 只剩读屏标题;收掉它的下边距,页签贴着页面顶部开始。 */
 body.shell-ready #view-pi > .head { margin-bottom: 0; }
 /* 接入状态卡片:与 Claude/Codex 的 #liveinfo 对齐为整洁台账卡片。 */
 .pi-connection {
-  margin: 0 0 20px; padding: 16px;
+  margin: 0; padding: 16px 18px 10px;
   border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface);
   box-shadow: var(--highlight);
 }
@@ -39,7 +30,7 @@ body.shell-ready #view-pi > .head { margin-bottom: 0; }
 .pi-facts code { font-size: 12.5px; }
 .pi-catalog-bar {
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px;
-  margin: 8px 0 0; padding: 10px 0 0; border-top: 1px solid var(--border-soft); border-bottom: 0;
+  margin: 10px 0 18px; padding: 0 2px;
 }
 .pi-status-line {
   display: flex; flex: 1 1 320px; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; margin: 0;
@@ -84,9 +75,6 @@ body.shell-ready #view-pi > .head { margin-bottom: 0; }
 }
 @media (max-width: 560px) {
   .pi-model-section { padding: 16px 0; }
-  .pi-current-config { grid-template-columns: minmax(0, 1fr); }
-  .pi-current-config > div { padding: 0; }
-  .pi-current-config > div + div { padding: 8px 0 0; border-left: 0; border-top: 1px solid var(--border-soft); }
   .pi-model-fields, .pi-settings-grid { grid-template-columns: minmax(0, 1fr); }
   .pi-model-fields > .field:last-child { max-width: none; }
   .pi-facts > div { grid-template-columns: minmax(0, 1fr); gap: 5px; }

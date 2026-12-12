@@ -102,6 +102,42 @@ test('timezone-less civil hours remain distinct across browser daylight-saving t
   }
 });
 
+test('overview switches hourly series without fetching or changing the hourly detail', () => {
+  const { get, run } = setup();
+  run(`online = true; overviewUsageSync = new Date();
+    overviewUsage = { totals: {reqs: 6, ok_rate: 50, tokens_in: 6, tokens_out: 2, cache_read: 2},
+      series: [{t: '2026-11-06T09:00', reqs: 6, tokens_in: 6, tokens_out: 2, cache_read: 2}],
+      dashboard: { outcomes: {succeeded: 3, failed: 3} } };
+    renderOverviewUsage();`);
+  assert.match(get('ov-peak').textContent, /09:00 · 6 次/);
+  assert.equal(get('ov-success-note').textContent, '成功 3 · 失败 3');
+  const table = get('ov-hourly-rows').innerHTML;
+  get('ov-show-token').emit('click');
+  assert.equal(get('ov-req-trend').hidden, true);
+  assert.equal(get('ov-token-trend').hidden, false);
+  assert.match(get('ov-token-trend').getAttribute('aria-label'), /10 Tokens/);
+  assert.equal(get('ov-show-token').getAttribute('aria-pressed'), 'true');
+  get('ov-show-req').emit('click');
+  assert.equal(get('ov-req-trend').hidden, false);
+  assert.equal(get('ov-show-token').getAttribute('aria-pressed'), 'false');
+  assert.equal(get('ov-hourly-rows').innerHTML, table);
+});
+
+test('overview ranks channels against the full total and disambiguates equal names', () => {
+  const { get, run } = setup();
+  run(fs.readFileSync(path.join(publicDir, 'js', 'usage.js'), 'utf8'));
+  run(`renderOverviewChannels({ totals: {reqs: 20}, dashboard: {by_channel: [
+    {channel:'id:1', name:'Example', app:'claude', reqs:2}, {channel:'id:2', name:'Example', app:'codex', reqs:7},
+    {channel:'id:3', name:'<A>', reqs:5}, {name:'four', reqs:3}, {name:'five', reqs:2}, {name:'six', reqs:1}
+  ]} });`);
+  const rows = get('ov-channels').innerHTML;
+  assert.equal([...rows.matchAll(/class="ov-channel"/g)].length, 5);
+  assert.match(rows, /Example · OpenAI.*35.0%.*&lt;A&gt;.*Example · Anthropic/);
+  assert.doesNotMatch(rows, /six|<A>/);
+  run(`renderOverviewChannels({totals:{reqs:0},dashboard:{by_channel:[]}})`);
+  assert.equal(get('ov-channels').textContent, '今天还没有请求');
+});
+
 test('browser offline event immediately repaints overview status without clearing its snapshot', () => {
   const { get, run } = setup();
   run(`online = true;

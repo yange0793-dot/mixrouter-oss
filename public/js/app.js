@@ -277,7 +277,7 @@ function setConnection(connected, error = '') {
   if (connected && view === 'insights' && typeof insightsSetVisible === 'function') insightsSetVisible(true);
   if (connected && view === 'profiles' && typeof profilesSetVisible === 'function') profilesSetVisible(true);
   if (typeof renderPiConfig === 'function') renderPiConfig();
-  if (connected && view === 'pi' && typeof loadPiConfig === 'function') loadPiConfig(false);
+  if (connected && (view === 'pi' || view === 'overview') && typeof loadPiConfig === 'function') loadPiConfig(false);
   if (changed && state) renderSlots(true);
 }
 function renderOverview() {
@@ -310,8 +310,8 @@ function syncClientDots() {
 function refresh() {
   if (refreshTask) return refreshTask;
   // 本机一次读取通常几十毫秒:立刻禁用会让顶栏按钮每 5 秒闪一下。超过 300ms 才进入「刷新中…」。
-  const btn = $('refresh-btn'); let idleLabel = null;
-  const busy = setTimeout(() => { idleLabel = btn.textContent; btn.disabled = true; btn.textContent = '刷新中…'; }, 300);
+  const btn = $('refresh-btn');
+  const busy = setTimeout(() => { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); }, 300);
   const codexRevision = codexSlotRevision;
   refreshTask = (async () => {
     try {
@@ -352,7 +352,7 @@ function refresh() {
     }
     finally {
       clearTimeout(busy); refreshTask = null;
-      btn.disabled = false; if (idleLabel !== null) btn.textContent = idleLabel;
+      btn.disabled = false; btn.removeAttribute('aria-busy');
     }
   })();
   return refreshTask;
@@ -371,6 +371,7 @@ function syncViewNav() {
 }
 function showView(name) {
   if (!VIEWS.includes(name)) return;
+  const changingPage = name !== view;
   view = name;
   if (typeof mountProviderLibrary === 'function') mountProviderLibrary();
   syncViewNav();
@@ -408,6 +409,8 @@ function showView(name) {
   if (typeof workspaceViewChanged === 'function') {
     try { workspaceViewChanged(view); } catch (e) { console.error(e); }
   }
+  // 页面共用一个滚动容器。切页时从新页顶部开始，轮询与同页重绘仍保留位置。
+  if (changingPage && document.scrollingElement) document.scrollingElement.scrollTop = 0;
   refresh();
 }
 // 健康快照按需读取一次。渠道卡片与设置页都要它,两处共用同一个入口 —— 每次切视图都再打一遍

@@ -108,6 +108,23 @@ function renderPiConfig() {
   $('pi-current-model').title = snapshot?.selected || '';
   const currentProvider = typeof providers === 'function' ? providers('claude').find(p => p.id === current?.provider_id) : null;
   $('pi-current-provider').textContent = currentProvider?.name || (current ? piModelGroup(current).name : '未选择');
+  // 概览只显示已读配置，不使用未保存的 piDraft，也不把「接入」解释为上游测活成功。
+  const row = $('overview-pi');
+  if (row) {
+    row.hidden = !online && !snapshot;
+    const status = $('ov-pi-status');
+    status.dataset.state = !online ? 'stale' : piReadError || snapshot?.status === 'unavailable' ? 'error'
+      : !snapshot ? 'unknown' : known && snapshot.connected ? 'configured' : 'missing';
+    status.textContent = !online ? '离线 · 最后快照' : piReadError ? '配置读取失败'
+      : snapshot?.status === 'unavailable' ? '配置不可用' : !snapshot ? '读取中…'
+      : known && snapshot.connected ? '已写入配置' : '尚未配置';
+    status.title = connection;
+    $('ov-pi-path').textContent = snapshot?.config_path.replace(/^\/(?:Users|home)\/[^/]+\//, '~/') || '';
+    $('ov-pi-path-mode').dataset.connected = String(known && snapshot.connected);
+    $('ov-pi-mode').textContent = !known ? '待确认' : snapshot.connected ? 'Pi 独立路由' : '未接入';
+    $('ov-pi-provider').textContent = known || !online ? $('pi-current-provider').textContent : '待确认';
+    $('ov-pi-model').textContent = known || !online ? $('pi-current-model').textContent : '—';
+  }
   $('pi-current-thinking').textContent = snapshot?.thinking_level || '客户端默认';
   $('pi-new-provider').disabled = !online;
   $('pi-catalog-status').textContent = !snapshot ? '模型目录读取中…'
@@ -209,7 +226,7 @@ function renderPiConfig() {
   if (view === 'pi' && typeof renderProviders === 'function') renderProviders();
 }
 function loadPiConfig(manual = true) {
-  if (!online || piSaving || (!manual && view !== 'pi')) return;
+  if (!online || piSaving || (!manual && view !== 'pi' && (view !== 'overview' || document.hidden))) return;
   if (piLoadTask) return piLoadTask;
   piLoading = true;
   const edit = piEditRevision;

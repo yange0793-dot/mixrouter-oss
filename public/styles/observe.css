@@ -28,7 +28,7 @@
 #view-sessions .chip:first-child, #view-diagnostics .chip:first-child { border-left: 0; }
 #view-sessions .chip b, #view-diagnostics .chip b {
   display: block; margin-top: 8px; color: var(--text);
-  font: 500 26px/1.2 var(--mono); font-variant-numeric: tabular-nums;
+  font: 600 26px/1.2 var(--sans); font-variant-numeric: tabular-nums;
 }
 
 /* 宽表：整洁台账边框，只在自己的容器里横滚。 */
@@ -101,7 +101,7 @@
    标签文字只留给读屏，放大镜画在输入框里。 */
 #view-sessions .sessbar {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
-  margin: 0 0 16px; padding: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--highlight);
+  margin: 0 0 14px; padding: 0; background: transparent; border: 0; box-shadow: none;
 }
 #view-sessions .sessbar .sess-search-field { position: relative; display: block; flex: 0 1 420px; min-width: 200px; max-width: 420px; margin: 0; }
 #view-sessions .sessbar .sess-search-field::before {
@@ -264,8 +264,7 @@ body[data-connection="offline"] #view-diagnostics #logs-error.show { display: no
    由占位符或当前值说明字段；应用 / 清空在行尾。宽度不够时整组换到下一行。 */
 #view-diagnostics .logbar {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
-  margin: 18px 0 0; padding: 12px;
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--highlight);
+  margin: 18px 0 0; padding: 0; background: transparent; border: 0; box-shadow: none;
 }
 #view-diagnostics .logbar > label { display: block; flex: 1 1 112px; min-width: 96px; margin: 0; font-size: 13px; }
 #view-diagnostics .logbar > .logbar-select { flex: 0 1 auto; max-width: 200px; }

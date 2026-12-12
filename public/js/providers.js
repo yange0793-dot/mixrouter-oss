@@ -387,7 +387,7 @@ function renderProviders() {
         <div class="provider-info"><h3 class="name" title="${esc(p.name)}">${esc(p.name)}</h3><div class="provider-status">${statusBadges}</div></div>
       </header>
       <div class="provider-content">
-        <div class="provider-models tags">${isCodexGroup ? `<span class="tag codex-mode-tag">${codexMode === 'router' ? 'Mixrouter 路由' : 'Codex 直连'}</span>` : ''}<span class="tag wire-tag">${esc(wire)}</span>${models.map(m => `<span class="tag model-tag" title="${esc(m)}">${esc(m)}</span>`).join('')}${p.drop_images ? '<span class="tag">纯文本</span>' : ''}${p.direct ? '<span class="tag">绕过出站代理</span>' : ''}${p.proxy_url ? '<span class="tag">经代理</span>' : ''}</div>
+        <div class="provider-models tags">${isCodexGroup ? `<span class="tag codex-mode-tag">${codexDirectOff ? '仅路由' : codexMode === 'router' ? '默认路由' : '默认直连'}</span>` : ''}<span class="tag wire-tag">${esc(wire)}</span>${models.map(m => `<span class="tag model-tag" title="${esc(m)}">${esc(m)}</span>`).join('')}${p.drop_images ? '<span class="tag">纯文本</span>' : ''}${p.direct ? '<span class="tag">绕过出站代理</span>' : ''}${p.proxy_url ? '<span class="tag">经代理</span>' : ''}</div>
         <div class="mono endpoint" title="${esc(p.base_url)}">${esc(p.base_url)}</div>
         ${deadKeys.length ? `<p class="note dead-keys">已停用的 Key：${deadKeys.map(k => `${esc(k.label || k.id)}（${esc(k.id)}）`).join('、')}。停用只影响固定选它的会话与压缩规则，不会自动改选其他 Key。</p>` : ''}${p.note ? `<p class="note dev-note" title="${esc(p.note)}">${esc(p.note)}</p>` : ''}
 

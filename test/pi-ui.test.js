@@ -51,6 +51,27 @@ test('Pi child provider and effort edits save independently of main effort', asy
   assert.equal(f.$('pi-subagent-thinking').value, 'high');
 });
 
+test('Pi overview reflects disk state, preserves drafts and distinguishes offline and unavailable', async () => {
+  const f = setup();
+  f.run("view='overview'");
+  await f.run('loadPiConfig(false)');
+  assert.equal(f.$('ov-pi-status').dataset.state, 'configured');
+  assert.equal(f.$('ov-pi-provider').textContent, 'Channel');
+  f.run("setPiModel('other/b')");
+  await f.run('loadPiConfig(false)');
+  assert.equal(f.run('piDraft.model'), 'other/b');
+  assert.equal(f.$('ov-pi-model').textContent, 'Channel · a');
+  f.run('online=false; renderPiConfig()');
+  assert.equal(f.$('ov-pi-status').dataset.state, 'stale');
+  assert.equal(f.$('ov-pi-model').textContent, 'Channel · a');
+  f.change({status:'unavailable',connected:false});
+  f.run('online=true');
+  await f.run('loadPiConfig(false)');
+  assert.equal(f.$('ov-pi-status').textContent, '配置不可用');
+  assert.equal(f.$('ov-pi-path-mode').dataset.connected, 'false');
+  assert.equal(f.requests.length, 0);
+});
+
 test('Pi settings and model drafts survive separate saves and polling', async () => {
   const f = setup();
   await f.run('loadPiConfig()');

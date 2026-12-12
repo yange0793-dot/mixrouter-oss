@@ -22,18 +22,22 @@
 <link rel="stylesheet" href="/styles/profiles.css">
 </head>
 <body data-connection="connecting">
+  <svg class="client-symbols" width="0" height="0" aria-hidden="true" focusable="false">
+    <defs>
+      <symbol id="client-claude" viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M3.4 7l17.2 10M7 3.4l10 17.2M3.4 17 20.6 7M7 20.6 17 3.4"/></symbol>
+      <symbol id="client-codex" viewBox="0 0 24 24"><path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5zM8.5 9.5l2.8 2.5-2.8 2.5M13 14.5h2.5"/></symbol>
+      <symbol id="client-pi" viewBox="0 0 24 24"><path d="M3 8c.5-1.5 1.5-2.5 3.5-2.5H21M9 6c0 6-.5 10-3 13M16 6l-.5 10a2.8 2.8 0 0 0 5.5.7"/></symbol>
+    </defs>
+  </svg>
   <a class="skip-link" href="#main">跳至主要内容</a>
   <aside class="sidebar" id="sidebar" aria-label="控制台侧栏">
     <div class="logo">
       <span class="brand-mark" aria-hidden="true">
         <svg class="logo-mark" viewBox="0 0 32 32" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="7" cy="8" r="2.2"/><circle cx="7" cy="16" r="2.2"/><circle cx="7" cy="24" r="2.2"/>
-          <path d="M9.2 8h4.3c3 0 4 2.5 5.4 5.6l.6 1.2c1.2 2.6 2.4 3.2 4.5 3.2H27"/>
-          <path d="M9.2 24h4.3c3 0 4-2.5 5.4-5.6l.6-1.2c1.2-2.6 2.4-3.2 4.5-3.2H27"/>
-          <circle cx="27" cy="16" r="2.2"/>
+          <path d="M4 24V8l8 8m16 8V8L12 24" stroke-width="4"/>
         </svg>
       </span>
-      <div class="logo-text"><span class="logo-name">Mixrouter</span><small>本机 AI 网关</small></div>
+      <div class="logo-text"><span class="logo-name">MixRouter</span><small>本机 AI 网关</small></div>
       <!-- 桌面端收起侧栏:收起后顶栏出现同一个开关(#sidebar-toggle)把它叫回来。
            手机上不出现,那里它是抽屉开关。 -->
       <button class="icon-button sidebar-collapse" id="sidebar-collapse" type="button" aria-label="收起侧栏" aria-expanded="true" aria-controls="sidebar" title="收起侧栏">
@@ -45,9 +49,9 @@
     </nav>
     <div class="nav-label">客户端</div>
     <nav class="nav-group nav-clients" aria-label="客户端">
-      <a href="#providers" data-view="providers" data-app="claude" aria-label="Claude Code 渠道"><span class="appdot" aria-hidden="true"></span><span>Claude Code</span></a>
-      <a href="#providers?app=codex" data-view="providers" data-app="codex" aria-label="Codex 渠道"><span class="appdot" aria-hidden="true"></span><span>Codex</span></a>
-      <a href="#pi" data-view="pi" id="nav-pi" aria-label="Pi 客户端"><span class="appdot" aria-hidden="true"></span><span>Pi</span></a>
+      <a href="#providers" data-view="providers" data-app="claude" aria-label="Claude Code 渠道"><svg class="client-symbol" aria-hidden="true" focusable="false"><use href="#client-claude"/></svg><span>Claude Code</span><span class="appdot" aria-hidden="true"></span></a>
+      <a href="#providers?app=codex" data-view="providers" data-app="codex" aria-label="Codex 渠道"><svg class="client-symbol" aria-hidden="true" focusable="false"><use href="#client-codex"/></svg><span>Codex</span><span class="appdot" aria-hidden="true"></span></a>
+      <a href="#pi" data-view="pi" id="nav-pi" aria-label="Pi 客户端"><svg class="client-symbol" aria-hidden="true" focusable="false"><use href="#client-pi"/></svg><span>Pi</span><span class="appdot" aria-hidden="true"></span></a>
     </nav>
     <div class="nav-label">路由配置</div>
     <nav class="nav-group" aria-label="路由配置">
@@ -114,43 +118,70 @@
       <div class="banner offline" id="connection-banner" role="status"><span id="connection-message"></span><button class="small" onclick="refresh()">重新连接</button></div>
       <div class="banner ui-update" id="ui-update-banner" role="status"><span>界面已更新</span><button class="small" id="ui-update-refresh" type="button" onclick="location.reload()">刷新</button></div>
       <!-- 概览只读:不放任何输入/选择/保存控件,每项配置只在管它的那一页编辑。
-           本页的按钮只有刷新与跳转,不发写请求。 -->
+           只切换展示指标、刷新与跳转，不发写请求。 -->
       <section id="view-overview" aria-labelledby="overview-title" class="overview-view">
         <div class="head overview-heading"><div><h1 id="overview-title">概览</h1></div></div>
         <div class="overview-grid">
-          <section class="panel overview-routing" aria-label="客户端接入与待处理事项">
-            <section class="route-board" aria-labelledby="overview-client-title">
-              <header class="route-board-head"><div class="route-board-title"><h2 id="overview-client-title">客户端接入路线</h2><span>当前连接</span></div><div class="overview-gateway" role="status" aria-live="polite"><span id="ov-gateway-state">正在连接本机服务</span><span class="overview-gateway-host"><code>127.0.0.1:<span id="ov-proxy-port">—</span></code></span></div></header>
-              <div id="overview-clients"><p class="route-pending">正在确认当前渠道…</p></div>
-            </section>
-            <section class="overview-issues" id="overview-todo-panel" aria-labelledby="overview-todo-title">
-              <h2 id="overview-todo-title">需要关注 <span class="overview-issues-scope">配置与近期请求</span></h2>
-              <div id="overview-todo" role="status"><p class="hint">正在检查本机状态…</p></div>
-            </section>
-          </section>
           <section class="overview-activity panel" aria-labelledby="overview-activity-title">
-            <div class="ov-section-head"><div><h2 id="overview-activity-title">今日用量</h2><span id="ov-usage-status" class="ov-data-status" role="status">正在读取今日用量…</span></div><button type="button" class="small overview-usage-link" onclick="showView('usage')">用量详情 <span aria-hidden="true">→</span></button></div>
+            <div class="ov-section-head">
+              <div><h2 id="overview-activity-title">今日用量</h2><span id="ov-usage-status" class="ov-data-status" role="status">正在读取今日用量…</span></div>
+              <button type="button" class="small overview-usage-link" onclick="showView('usage')">用量详情<svg class="icon" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 9h12M10 4l5 5-5 5"/></svg></button>
+            </div>
             <div class="metrics overview-metrics" aria-label="今日运行指标">
               <div class="metric" id="ov-metric-reqs">
                 <div class="ov-metric-head"><span class="metric-label">今日请求</span><span class="ov-metric-icon" aria-hidden="true"><svg viewBox="0 0 18 18" focusable="false"><path d="M2.75 12.5 7 8.25l2.75 2.75 5.5-5.5"/><path d="M11.5 5.5h3.75v3.75"/></svg></span></div>
-                <b id="ov-reqs" title="今天（本地日历日）的请求数">—</b><span class="metric-scope" id="ov-reqs-scope"></span>
-                <div class="ov-trend" id="ov-req-trend" tabindex="0" role="group" aria-label="今日每小时请求；左右方向键查看，详细数据在下方小时表格。"><span class="ov-data-status">等待读取小时数据</span></div>
+                <b id="ov-reqs" title="今天（本地日历日）的请求数">—</b><span class="metric-scope" id="ov-reqs-scope"></span><small id="ov-peak"></small>
               </div>
               <div class="metric" id="ov-metric-tokens">
                 <div class="ov-metric-head"><span class="metric-label">今日 Tokens</span><span class="ov-metric-icon" aria-hidden="true"><svg viewBox="0 0 18 18" focusable="false"><path d="M6 4 2.5 9 6 14M12 4l3.5 5-3.5 5M10 3.5l-2 11"/></svg></span></div>
                 <b id="ov-token-total" title="新增输入、输出与缓存读取的合计">—</b><small class="ov-token-breakdown" id="ov-tokens">新增输入 / 输出读取中…</small>
-                <div class="ov-trend" id="ov-token-trend" tabindex="0" role="group" aria-label="今日每小时 Tokens，含新增输入、输出与缓存读取；左右方向键查看，详细数据在下方小时表格。"><span class="ov-data-status">等待读取小时数据</span></div>
               </div>
               <div class="metric" id="ov-metric-success">
                 <div class="ov-metric-head"><span class="metric-label">成功率</span><span class="ov-metric-icon" aria-hidden="true"><svg viewBox="0 0 18 18" focusable="false"><circle cx="9" cy="9" r="6.25"/><path d="m5.75 9 2.2 2.2 4.3-4.4"/></svg></span></div>
-                <b id="ov-success">—</b><div class="ov-metric-summary"><span id="ov-success-note">等待读取请求结果</span><small title="按请求最终状态计算；HTTP 200 的断流与客户端取消仍计为失败。">含断流与客户端取消</small></div>
+                <b id="ov-success">—</b><div class="ov-metric-summary"><span id="ov-success-note">等待读取请求结果</span></div>
               </div>
               <div class="metric" id="ov-metric-sessions">
                 <div class="ov-metric-head"><span class="metric-label">活跃会话</span><span class="ov-metric-icon" aria-hidden="true"><svg viewBox="0 0 18 18" focusable="false"><path d="M3 4h12v7.5H8L4.5 14v-2.5H3z"/><path d="M6 7h6"/></svg></span></div>
-                <b id="ov-sessions">—</b><div class="ov-metric-summary"><small id="ov-cooldowns">按协议组归组</small><span class="ov-metric-note" title="当前进程内存里保留的会话，不是正在进行中的请求数。">当前内存会话</span></div>
+                <b id="ov-sessions">—</b><div class="ov-metric-summary"><small id="ov-cooldowns">按协议组归组</small></div>
               </div>
             </div>
-            <details class="ov-hourly-details" id="overview-hourly"><summary id="ov-hourly-title">查看今日每小时数据</summary><div class="table-wrap"><table><caption class="sr-only">今日每小时请求和 Tokens</caption><thead><tr><th scope="col">时间</th><th scope="col" class="num">请求</th><th scope="col" class="num">新增输入</th><th scope="col" class="num">输出</th><th scope="col" class="num">缓存读取</th><th scope="col" class="num">Tokens 合计</th></tr></thead><tbody id="ov-hourly-rows"><tr><td colspan="6">尚未读取小时数据</td></tr></tbody></table></div></details>
+            <div class="ov-analysis" id="ov-analysis">
+              <section class="ov-history" aria-label="每小时用量">
+                <div class="ov-plot-head"><h3>小时趋势</h3>
+                  <div class="ov-switch" role="group" aria-label="趋势指标">
+                    <button id="ov-show-req" type="button" aria-controls="ov-req-trend" aria-pressed="true">请求</button>
+                    <button id="ov-show-token" type="button" aria-controls="ov-token-trend" aria-pressed="false">Tokens</button>
+                  </div>
+                </div>
+                <div class="ov-plot">
+                  <div class="ov-trend" id="ov-req-trend" tabindex="0" role="group" aria-label="今日每小时请求；左右方向键查看，详细数据在下方小时表格。"><span class="ov-data-status">等待读取小时数据</span></div>
+                  <div class="ov-trend" id="ov-token-trend" hidden tabindex="0" role="group" aria-label="今日每小时 Tokens，含新增输入、输出与缓存读取；左右方向键查看，详细数据在下方小时表格。"><span class="ov-data-status">等待读取小时数据</span></div>
+                </div>
+              </section>
+              <section class="ov-distribution" aria-label="按今日请求数排名的前五个渠道">
+                <div class="ov-plot-head"><h3>渠道分布</h3><span>请求数 · 占比</span></div>
+                <div id="ov-channels"><span class="ov-data-status">正在读取渠道用量…</span></div>
+              </section>
+            </div>
+            <details class="ov-hourly-details" id="overview-hourly"><summary id="ov-hourly-title">每小时明细</summary><div class="table-wrap"><table><caption class="sr-only">今日每小时请求和 Tokens</caption><thead><tr><th scope="col">时间</th><th scope="col" class="num">请求</th><th scope="col" class="num">新增输入</th><th scope="col" class="num">输出</th><th scope="col" class="num">缓存读取</th><th scope="col" class="num">Tokens 合计</th></tr></thead><tbody id="ov-hourly-rows"><tr><td colspan="6">尚未读取小时数据</td></tr></tbody></table></div></details>
+          </section>
+          <section class="panel overview-routing" aria-label="客户端接入与待处理事项">
+            <section class="route-board" aria-labelledby="overview-client-title">
+              <header class="route-board-head"><div class="route-board-title"><h2 id="overview-client-title">客户端路由</h2></div><div class="overview-gateway" role="status" aria-live="polite"><span id="ov-gateway-state">正在连接本机服务</span><span class="overview-gateway-host"><code>127.0.0.1:<span id="ov-proxy-port">—</span></code></span></div></header>
+              <div class="route-columns" aria-hidden="true"><span>客户端</span><span>接入方式</span><span>渠道与默认模型</span><span>配置状态</span><span>管理</span></div>
+              <div id="overview-clients"><p class="route-pending">正在确认当前渠道…</p></div>
+              <article class="route-line" data-app="pi" id="overview-pi" aria-label="Pi 接入路线" hidden>
+                <div class="route-client"><svg class="client-symbol" aria-hidden="true" focusable="false"><use href="#client-pi"/></svg><div><h3>Pi</h3><small id="ov-pi-path" class="mono"></small></div></div>
+                <div class="route-path" id="ov-pi-path-mode"><b id="ov-pi-mode">待确认</b></div>
+                <div class="route-target"><strong id="ov-pi-provider">—</strong><code id="ov-pi-model">—</code></div>
+                <span class="route-status" id="ov-pi-status">读取中…</span>
+                <div class="route-actions"><button type="button" onclick="showView('pi'); showPiPane('library')">渠道库</button><button type="button" onclick="showView('pi'); showPiPane('models')">模型设置</button></div>
+              </article>
+            </section>
+            <section class="overview-issues" id="overview-todo-panel" aria-labelledby="overview-todo-title">
+              <h2 id="overview-todo-title">需要关注</h2>
+              <div id="overview-todo" role="status"><p class="hint">正在检查本机状态…</p></div>
+            </section>
           </section>
         </div>
         <details class="overview-service panel" aria-labelledby="overview-endpoint-title"><summary><span id="overview-endpoint-title">本机服务与接入地址</span><span class="overview-service-hint">版本 · 运行状态 · 路由端点</span></summary><div class="overview-service-body"><div class="ov-runtime" aria-label="服务运行信息"><span>版本 <b id="ov-version">—</b></span><span>运行 <b id="ov-uptime">—</b></span><span class="mono" id="ov-revision">修订读取中…</span><span class="mono" id="ov-pid">PID 读取中…</span></div><div class="ov-section-head"><h3>客户端接入地址</h3><p class="hint">走本机路由时填写；直连不需要</p></div><div id="overview-endpoints"><p class="hint">读取中…</p></div></div></details>
@@ -161,14 +192,13 @@
           <div><h1 id="usage-title">用量统计</h1></div>
           <div class="actions usage-head-actions">
             <button class="small quiet" type="button" id="usage-source-toggle" onclick="toggleUsageSource()" aria-expanded="false" aria-controls="usage-source">数据来源</button>
-            <!-- 同步节奏与最近同步合成一个控件:顶栏在 1440 已经放不下五个独立控件。排在最后:页内主刷新占顶栏最右端。 -->
+            <!-- 同步操作留在顶栏，时间与结果放在用量数据旁。 -->
             <div class="usage-sync-group" role="group" aria-label="同步">
               <button class="small" id="usage-sync" onclick="loadUsage({timingRefresh:'force'})">立即同步</button>
               <label class="rc-mini" for="usage-interval" title="后台自动同步间隔">
                 <span class="sr-only">自动同步间隔</span>
                 <select id="usage-interval" aria-label="自动同步间隔" onchange="setUsageInterval(this.value)"><option value="30">每 30 秒</option><option value="60" selected>每 60 秒</option><option value="300">每 5 分钟</option><option value="0">关闭</option></select>
               </label>
-              <span class="usage-last-sync" id="usage-last-sync" role="status">尚未读取</span>
             </div>
           </div>
         </div>
@@ -177,6 +207,7 @@
           <span class="usage-today-label">今日 Tokens</span>
           <b id="usage-today-tokens">—</b>
           <small id="usage-today-split">等待读取</small>
+          <span class="usage-last-sync" id="usage-last-sync" role="status">尚未读取</span>
         </div>
         <section class="usage-filter-panel" aria-labelledby="usage-filter-title">
           <div class="usage-panel-head">

@@ -54,11 +54,9 @@
 }
 #view-usage .usage-sync-group .rc-mini select:hover,
 #topbar-page-actions .usage-sync-group .rc-mini select:hover { background-color: var(--surface-3); }
-#view-usage .usage-sync-group .usage-last-sync,
-#topbar-page-actions .usage-sync-group .usage-last-sync {
-  display: grid; grid-template-columns: max-content; align-content: center;
-  min-width: 0; padding: 0 12px; border-left: 1px solid var(--border-soft);
-  color: var(--dim); font-size: var(--fs-xs); line-height: 14px; white-space: pre; font-variant-numeric: tabular-nums;
+#view-usage .usage-today .usage-last-sync {
+  display: block; min-width: 0; margin-left: auto; align-self: center;
+  color: var(--faint); font-size: var(--fs-xs); line-height: 1.5; white-space: normal; font-variant-numeric: tabular-nums;
 }
 #view-usage .usage-head-actions > #usage-source-toggle,
 #topbar-page-actions .usage-head-actions > #usage-source-toggle {
@@ -73,21 +71,19 @@
 /* ---- Today: a lightweight information band --------------------------------- */
 #view-usage .usage-today {
   display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px;
-  margin: 0 0 12px; padding: 10px 16px;
-  background: var(--surface); border: 1px solid var(--border-soft); border-radius: var(--radius-lg);
-  box-shadow: var(--highlight);
+  margin: 0; padding: 12px 18px;
+  background: var(--surface); border: 1px solid var(--border); border-bottom: 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0;
 }
 #view-usage .usage-today-label { font-size: var(--fs-xs); color: var(--dim); white-space: nowrap; }
-#view-usage .usage-today > b { font: 500 22px/1.2 var(--sans); color: var(--text); white-space: nowrap; }
+#view-usage .usage-today > b { font: 600 22px/1.2 var(--sans); color: var(--accent-text); white-space: nowrap; }
 #view-usage .usage-today > small { display: flex; flex-wrap: wrap; gap: 0 12px; font-size: var(--fs-xs); color: var(--dim); }
 #view-usage .usage-split { white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* ---- Filters: one compact deck, wrapping only when it needs to -------------- */
 #view-usage .usage-filter-panel {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
-  min-width: 0; margin: 0 0 12px; padding: 12px 16px;
-  background: var(--panel); border: 1px solid var(--border-soft); border-radius: var(--radius-lg);
-  box-shadow: var(--highlight);
+  min-width: 0; margin: 0 0 16px; padding: 12px 18px;
+  background: var(--surface); border: 1px solid var(--border); border-top-color: var(--border-soft); border-radius: 0 0 var(--radius-lg) var(--radius-lg);
 }
 #view-usage .usage-panel-head { display: flex; align-items: baseline; gap: 12px; flex: 1 1 100%; min-width: 0; margin: 0; }
 #view-usage .usage-panel-head h2 { flex: 0 0 auto; margin: 0; font-size: var(--fs-xs); line-height: 18px; font-weight: 500; color: var(--text); }
@@ -114,14 +110,14 @@
 }
 #view-usage .usage-apps .seg:hover:not(:disabled) { color: var(--text); }
 #view-usage .usage-apps .seg.active,
-#view-usage .usage-apps .seg[aria-pressed="true"] { background: var(--thumb); color: var(--text); box-shadow: var(--shadow-xs); }
+#view-usage .usage-apps .seg[aria-pressed="true"] { background: var(--thumb); color: var(--accent-text); box-shadow: var(--shadow-xs); font-weight: 600; }
 #view-usage .usage-apps .seg:focus-visible,
 #view-usage .usage-detail-tabs button:focus-visible { outline-offset: -2px; }
 #view-usage .usage-filters { display: flex; flex: 1 1 340px; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; margin: 0; }
 #view-usage .usage-filter {
   display: inline-flex; flex-direction: row; align-items: center; flex: 0 1 auto; gap: 0;
   min-width: 0; max-width: 100%; height: var(--control-h); padding: 0 0 0 8px; overflow: hidden;
-  background: var(--input); border: 1px solid var(--border-soft); border-radius: var(--radius);
+  background: var(--input); border: 1px solid var(--border); border-radius: var(--radius);
   color: var(--dim); font-size: var(--fs-xs); cursor: pointer;
   transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
 }
@@ -161,7 +157,7 @@
 #view-usage .usage-query-bar { display: flex; flex: 1 1 420px; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; margin: 0; }
 #view-usage .usage-search {
   display: flex; flex: 1 1 180px; align-items: center; gap: 8px; min-width: 0; height: var(--control-h); margin: 0; padding: 0 10px;
-  background: var(--input); border: 1px solid var(--border-soft); border-radius: var(--radius);
+  background: var(--input); border: 1px solid var(--border); border-radius: var(--radius);
   transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
 }
 #view-usage .usage-search:focus-within { border-color: var(--accent); box-shadow: var(--focus-ring); }
@@ -184,15 +180,15 @@
 /* ---- Summary strip --------------------------------------------------------- */
 #view-usage .usage-grid {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) repeat(2, minmax(0, 1fr)); gap: 0;
-  margin: 0 0 12px; padding: 12px 0;
-  background: var(--surface); border: 1px solid var(--border-soft); border-radius: var(--radius-lg); box-shadow: var(--highlight);
+  margin: 0 0 18px; padding: 16px 0;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
 }
 #view-usage .usage-grid .metric { min-width: 0; padding: 0 16px; background: transparent; border: 0; border-right: 1px solid var(--border-soft); border-radius: 0; box-shadow: none; }
 #view-usage .usage-grid .metric:last-child { border-right: 0; }
 #view-usage .usage-grid .metric::before,
 #view-usage .usage-grid .metric::after { display: none; }
 #view-usage .usage-grid .metric-label { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; min-height: 18px; padding: 0; font-size: var(--fs-xs); color: var(--dim); }
-#view-usage .usage-grid .metric > b { display: block; margin-top: 2px; font: 500 28px/1.25 var(--sans); color: var(--text); white-space: nowrap; }
+#view-usage .usage-grid .metric > b { display: block; margin-top: 2px; font: 600 27px/1.25 var(--sans); color: var(--text); white-space: nowrap; }
 #view-usage .usage-grid .metric small { display: block; margin-top: 4px; font-size: var(--fs-xs); line-height: 1.4; color: var(--faint); overflow-wrap: anywhere; }
 #view-usage .usage-grid .metric > b.is-low { color: var(--warn-text); }
 #view-usage .usage-grid .metric > b.is-bad { color: var(--err-text); }
@@ -206,7 +202,7 @@
 #view-usage .usage-detail-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; margin: 0; padding: 0; border-bottom: 1px solid var(--border-soft); }
 #view-usage .usage-detail-tabs { display: inline-flex; flex: 0 1 auto; flex-wrap: wrap; align-items: stretch; gap: 0 20px; min-width: 0; min-height: 36px; height: auto; padding: 0; border: 0; border-radius: 0; background: transparent; }
 #view-usage .usage-detail-tabs button { display: inline-flex; align-items: center; gap: 6px; height: auto; min-height: 36px; margin: 0; padding: 0 2px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--dim); font-size: var(--fs-sm); box-shadow: none; white-space: nowrap; }
-#view-usage .usage-detail-tabs button[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--text); font-weight: 500; }
+#view-usage .usage-detail-tabs button[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--accent-text); font-weight: 600; }
 #view-usage .usage-detail-tabs button:hover { color: var(--text); }
 #view-usage .usage-tab-count { padding: 0; background: transparent; color: var(--faint); font-size: var(--fs-xs); font-weight: 400; font-variant-numeric: tabular-nums; }
 #view-usage .usage-table-tools { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0; }
@@ -279,7 +275,10 @@
 #view-usage th[aria-sort="ascending"] .usage-sort-down,
 #view-usage th[aria-sort="descending"] .usage-sort-up { opacity: .25; }
 #view-usage .usage-app-label { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font-size: var(--fs-xs); }
-#view-usage .usage-app-label::before { content: ""; width: 4px; height: 4px; flex-shrink: 0; border-radius: 50%; background: var(--faint); }
+#view-usage .usage-app-label::before { content: ""; width: 6px; height: 6px; flex-shrink: 0; border-radius: 2px; background: var(--faint); }
+#view-usage .usage-app-label[data-app="claude"]::before { background: var(--client-claude); }
+#view-usage .usage-app-label[data-app="codex"]::before { background: var(--client-codex); }
+#view-usage .usage-app-label[data-app="pi"]::before { background: var(--client-pi); }
 #view-usage .usage-drilldown { min-height: 0; max-width: 100%; padding: 0; border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--text); font: inherit; text-align: left; }
 #view-usage .usage-drilldown:hover { color: var(--accent-text); text-decoration: underline; text-underline-offset: 3px; }
 #view-usage .usage-table td .usage-prov-app { display: inline-block; margin-left: 8px; padding: 0 6px; border: 1px solid var(--border-soft); border-radius: var(--radius-xs); background: var(--surface-2); color: var(--dim); font: 12px/18px var(--sans); white-space: nowrap; cursor: help; }
@@ -466,10 +465,9 @@
   #view-usage .usage-table[aria-labelledby="usage-tab-requests"] :is(th, td)[data-column="speed_tps"] { display: none; }
 }
 @media (max-width: 860px) {
-  #view-usage .usage-sync-group .usage-last-sync { display: none; }
-  #topbar-page-actions .usage-head-actions { flex-wrap: wrap; }
-  #topbar-page-actions .usage-sync-group { flex: 1 1 100%; flex-wrap: wrap; height: auto; min-width: 0; overflow: visible; }
-  #topbar-page-actions .usage-sync-group .usage-last-sync { display: flex; flex: 1 1 100%; min-width: 0; min-height: 28px; padding: 4px 10px; border-top: 1px solid var(--border-soft); border-left: 0; white-space: pre-wrap; }
+  #topbar-page-actions .usage-head-actions { flex-wrap: nowrap; }
+  #topbar-page-actions .usage-sync-group { min-height: 36px; }
+  #topbar-page-actions .usage-head-actions > #usage-source-toggle { padding-inline: 4px; }
   #view-usage .usage-filter-panel { padding: 12px; }
   #view-usage .usage-bar { flex-basis: 100%; }
   #view-usage .usage-apps { flex: 1 1 220px; }
@@ -499,7 +497,7 @@
 /* Phones: same data-column contract, four-column request cards. */
 @media (max-width: 560px) {
   #view-usage .usage-today { gap: 4px 12px; padding: 10px 12px; }
-  #view-usage .usage-today > small { flex-basis: 100%; }
+  #view-usage .usage-today > small, #view-usage .usage-today .usage-last-sync { flex-basis: 100%; }
   #view-usage .usage-panel-head { flex-wrap: wrap; gap: 4px; }
   #view-usage .usage-panel-head .usage-intro { flex-basis: 100%; white-space: normal; }
   #view-usage .usage-date-filter { flex: 1 1 100%; }

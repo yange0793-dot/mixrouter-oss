@@ -5,7 +5,7 @@ let overviewUsage = null, overviewUsageTask = null, overviewUsageAttempt = 0, ov
 // ---------------- 概览(只读) ----------------
 // 这一页刻意**不放任何可写控件**:规划要求"每项配置只有一个主要编辑入口",概览只负责
 // 把"现在什么样"和"你要动手做什么"摆出来,每条事项给一个跳到对应页的按钮。
-// 客户端与会话来自 /api/state；今日用量与两条小时趋势来自 /api/usage，概览可见时最多每分钟读取。
+// Claude/Codex 与会话来自 /api/state，Pi 复用 pi.js 的配置快照。今日用量可见时最多每分钟读取。
 function overviewJump(view, text) {
   // 跳转按钮只调视图切换,绝不发写请求(它连 api() 都不碰)。
   return `<button class="small" data-jump="${esc(view)}" onclick="showView(${handlerArg(view)})">${esc(text)}</button>`;
@@ -17,7 +17,7 @@ const OVERVIEW_ERR_CLASS_LABEL = {
   no_route_error: '未登记模型', model_ambiguous_error: '模型指向不唯一', provider_disabled_error: '渠道已停用',
   provider_key_unavailable_error: 'Key 不可用', wire_api_mismatch_error: '协议不匹配',
   unsupported_compaction: '压缩落点不支持', bad_credential: '凭据含控制字符',
-  secret_source: '密钥源不可用', protocol_error: '协议错误',
+  secret_source: '密钥源不可用', protocol_error: '协议错误', too_many_attempts: '重试次数超限',
 };
 function overviewErrClassLabel(name) {
   if (!name) return '未分类失败';
@@ -144,9 +144,10 @@ function renderOverviewPage() {
     const modelTitle = f.slot ? `${f.slot.alias} 对应的模型` : '客户端默认模型';
     const routeState = !online ? 'stale' : f.lv?.error ? 'error' : !f.lv ? 'unknown' : connected ? 'configured' : 'missing';
     return `<article class="route-line" data-app="${app}" aria-label="${esc(APPS[app].label)} 接入路线">
-      <div class="route-client"><span class="route-field-label">客户端</span><h3>${esc(APPS[app].label)}</h3><small class="mono">${esc(APPS[app].cfg)}</small><span class="route-status" data-state="${routeState}">${esc(f.stateLabel)}</span></div>
+      <div class="route-client"><svg class="client-symbol" aria-hidden="true" focusable="false"><use href="#client-${app}"/></svg><div><h3>${esc(APPS[app].label)}</h3><small class="mono">${esc(APPS[app].cfg)}</small></div></div>
       <div class="route-path" data-connected="${!!connected}"><span class="route-field-label">接入方式</span><b>${esc(mode)}</b>${wire ? `<small class="route-protocol">${esc(wire)}</small>` : ''}</div>
       <div class="route-target"><span class="route-field-label">配置目标</span><strong>${esc(target)}</strong><code title="${esc(modelTitle + ' · ' + model)}">${esc(model)}</code>${f.direct && f.lv.base_url ? `<small class="route-address mono">${esc(f.lv.base_url)}</small>` : ''}</div>
+      <span class="route-status" data-state="${routeState}">${esc(f.stateLabel)}</span>
       <div class="route-actions"><button type="button" onclick="overviewOpenClient(${handlerArg(app)})">渠道库</button>${!connected && online ? `<button type="button" onclick="overviewGoConnect(${handlerArg(app)})">去接入</button>` : `<button type="button" onclick="overviewOpenClient(${handlerArg(app)},'models')">模型设置</button>`}</div>
     </article>`;
   }).join(''));
@@ -219,7 +220,7 @@ function renderOverviewUsage() {
   const status = $('ov-usage-status');
   const stale = !!overviewUsage && (!online || !!overviewUsageError || Date.now() - overviewUsageSync.getTime() > 75000
     || overviewUsageDay !== fmtFullTime(new Date()).slice(0, 10));
-  for (const id of ['ov-metric-reqs', 'ov-metric-tokens', 'ov-metric-success']) $(id).dataset.stale = String(stale);
+  for (const id of ['ov-metric-reqs', 'ov-metric-tokens', 'ov-metric-success', 'ov-analysis']) $(id).dataset.stale = String(stale);
   status.classList.toggle('stale', stale || !!overviewUsageError || !online);
   status.setAttribute('title', [overviewUsageSync && '用量同步于 ' + fmtFullTime(overviewUsageSync), overviewUsageError].filter(Boolean).join('；'));
   if (!overviewUsage) {
@@ -228,6 +229,9 @@ function renderOverviewUsage() {
     const scope = state ? todayView(state.stats || {}).scope : '';
     const pending = !online ? '本机服务离线，连接恢复后读取今日用量' : overviewUsageError ? '今日用量读取失败；每分钟自动重试' : '正在读取今日用量…';
     status.textContent = pending + (scope ? `；请求${scope}，不是全天` : '');
+    for (const id of ['ov-req-trend', 'ov-token-trend', 'ov-channels']) {
+      $(id).textContent = !online ? '连接恢复后自动读取' : overviewUsageError ? '用量暂不可用' : '正在读取…';
+    }
     return;
   }
   const t = overviewUsage.totals, source = overviewUsage.scope?.source === 'memory' ? '内存窗口'
@@ -238,21 +242,54 @@ function renderOverviewUsage() {
   $('ov-reqs-scope').textContent = source === '内存窗口' ? source : '';
   $('ov-token-total').textContent = fmtTok(tokenTotal);
   $('ov-token-total').setAttribute('title', `新增输入 ${fmtCount(t.tokens_in)} / 输出 ${fmtCount(t.tokens_out)} / 缓存读取 ${fmtCount(t.cache_read)}；合计 ${fmtCount(tokenTotal)} Tokens`);
-  $('ov-tokens').textContent = `新增输入 ${fmtTok(t.tokens_in)} / 输出 ${fmtTok(t.tokens_out)} / 缓存读取 ${fmtTok(t.cache_read)}`;
+  $('ov-tokens').textContent = `输入 ${fmtTok(t.tokens_in)} · 输出 ${fmtTok(t.tokens_out)} · 缓存 ${fmtTok(t.cache_read)}`;
   $('ov-tokens').setAttribute('title', $('ov-token-total').getAttribute('title'));
   $('ov-success').textContent = fmtPct(t.ok_rate);
   $('ov-success').setAttribute('title', '按今日已记录的请求最终状态计算；断流与取消计为失败，本地未记录状态的用量不参与成功率。');
-  const unknown = Number(overviewUsage.dashboard?.outcomes?.unknown) || 0;
-  $('ov-success-note').textContent = unknown ? `${fmtCount(overviewUsage.scope.status_samples)} 次状态样本 · ${fmtCount(unknown)} 次状态未知`
+  const outcomes = overviewUsage.dashboard?.outcomes;
+  $('ov-success-note').textContent = Number(outcomes?.unknown) ? `${fmtCount(overviewUsage.scope.status_samples)} 次状态样本 · ${fmtCount(outcomes.unknown)} 次状态未知`
+    : outcomes?.succeeded != null && outcomes.failed != null ? `成功 ${fmtCount(outcomes.succeeded)} · 失败 ${fmtCount(outcomes.failed)}`
     : Number(t.reqs) ? `今日 ${fmtCount(t.reqs)} 次请求` : '今日暂无请求';
   status.textContent = stale ? `用量数据过期，保留 ${fmtWhen(overviewUsageSync)} 快照；每分钟自动重试`
     : overviewUsageTask ? '今日用量更新中…' : `${source} · 用量同步 ${fmtWhen(overviewUsageSync)}`;
   renderOverviewTrend('ov-req-trend', overviewUsage.series, 'reqs');
   renderOverviewTrend('ov-token-trend', overviewUsage.series, 'tokens');
+  const peak = overviewUsage.series.reduce((best, row) => !best || Number(row.reqs) > Number(best.reqs) ? row : best, null);
+  $('ov-peak').textContent = peak && Number(peak.reqs) ? `峰值 ${peak.t.slice(11, 16)} · ${fmtCount(peak.reqs)} 次` : '';
+  renderOverviewChannels(overviewUsage);
   const rows = overviewUsage.series.map(row => `<tr><th scope="row">${esc(row.t.slice(11, 16))}</th><td class="num">${fmtCount(row.reqs)}</td><td class="num">${fmtCount(row.tokens_in)}</td><td class="num">${fmtCount(row.tokens_out)}</td><td class="num">${fmtCount(row.cache_read)}</td><td class="num">${fmtCount(Number(row.tokens_in) + Number(row.tokens_out) + Number(row.cache_read))}</td></tr>`).join('')
     || '<tr><td colspan="6">今日暂无小时数据</td></tr>';
   const table = $('ov-hourly-rows');
   if (table._html !== rows) { table.innerHTML = rows; table._html = rows; }
+}
+
+// 与用量页共用同名渠道消歧规则。占比按所有请求计算，不把前五名重新归一化。
+function renderOverviewChannels(data) {
+  const host = $('ov-channels');
+  if (host._snapshot === data) return;
+  const total = Number(data.totals.reqs);
+  const rows = typeof usageChannelRows === 'function' ? usageChannelRows(data) : [];
+  const top = rows.filter(row => Number.isFinite(Number(row.reqs)) && row.reqs > 0).sort((a, b) => b.reqs - a.reqs).slice(0, 5);
+  if (!total || !top.length) {
+    host.textContent = total ? '暂无渠道明细' : '今天还没有请求';
+  } else {
+    const name = usageChannelNamer(rows);
+    host.innerHTML = top.map(row => {
+      const label = name(row), text = [label.name, label.tag].filter(Boolean).join(' · ');
+      const share = Number(row.reqs) / total * 100;
+      return `<div class="ov-channel"><span title="${esc(text)}">${esc(text)}</span><span class="ov-bar" aria-hidden="true"><i style="width:${Math.min(share, 100)}%"></i></span><b>${fmtCount(row.reqs)}</b><span>${esc(fmtPct(share))}</span></div>`;
+    }).join('');
+  }
+  host._snapshot = data;
+}
+
+for (const name of ['req', 'token']) {
+  $('ov-show-' + name).addEventListener('click', () => {
+    for (const key of ['req', 'token']) {
+      $('ov-show-' + key).setAttribute('aria-pressed', String(name === key));
+      $('ov-' + key + '-trend').hidden = name !== key;
+    }
+  });
 }
 
 // YYYY-MM-DDTHH:00 是路由器本地墙钟标签,不是带时区的时刻；按 UTC 字面字段建民用小时轴,
@@ -261,7 +298,7 @@ function overviewHourIndex(label) {
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):00$/.exec(label);
   return match ? Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), Number(match[4])) : Date.parse(label);
 }
-// 两个小图各画自己的量级，零基线不变；成功率和会话没有小时历史，不生成曲线。
+// 两个指标各用自己的量级，刻度与指针共享同一条民用小时轴。
 function renderOverviewTrend(id, series, metric) {
   const el = $(id);
   const points = series.map(row => ({ t: row.t, time: overviewHourIndex(row.t), value: metric === 'reqs' ? Number(row.reqs)
@@ -283,14 +320,26 @@ function renderOverviewTrend(id, series, metric) {
   const pathFor = segment => segment.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ');
   const linePaths = segments.map(segment => `<path class="ov-trend-line" d="${pathFor(segment)}"/>`).join('');
   const isolatedPoints = segments.filter(segment => segment.length === 1).flat()
-    .map(point => `<circle class="ov-trend-break-dot" cx="${point.x}" cy="${point.y}" r="4"/>`).join('');
+    .map(point => `<circle class="ov-trend-break-dot" cx="${point.x}" cy="${point.y}" r=".1"/>`).join('');
   const areaPaths = segments.filter(segment => segment.length > 1).map(segment => {
     const path = pathFor(segment), start = segment[0], end = segment.at(-1);
     return `<path class="ov-trend-area" d="${path} L${end.x.toFixed(2)},29 L${start.x.toFixed(2)},29 Z"/>`;
   }).join('');
   const last = points[points.length - 1], unit = metric === 'reqs' ? '请求' : 'Tokens';
-  el.innerHTML = `<svg viewBox="0 0 220 34" preserveAspectRatio="none" role="img" aria-label="今日每小时${unit}，从零开始"><line class="ov-trend-baseline" x1="0" y1="29" x2="220" y2="29"/>${areaPaths}${linePaths}${isolatedPoints}<line class="ov-trend-crosshair" x1="${last.x}" y1="2" x2="${last.x}" y2="31"/><circle class="ov-trend-dot" cx="${last.x}" cy="${last.y}" r="4"/></svg>
-    <div class="ov-trend-axis"><span>${esc(points[0].t.slice(11, 16))}</span><span>${esc(last.t.slice(11, 16))}</span></div><span class="ov-trend-tip" role="tooltip"></span>`;
+  const ticks = [];
+  let tickX = -100;
+  for (const point of points) {
+    if (point !== last && point !== points[0] && (point.x - tickX < 32 || last.x - point.x < 32)) continue;
+    ticks.push(`<span style="--tick:${point.x / 220 * 100}%">${esc(point.t.slice(11, 16))}</span>`);
+    tickX = point.x;
+  }
+  const scale = value => value < 10000 ? fmtCount(value) : fmtTok(value);
+  el.innerHTML = `<svg viewBox="0 0 220 34" preserveAspectRatio="none" role="img" aria-label="今日每小时${unit}，从零开始">
+    <defs><linearGradient id="${id}-fill" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".32"/><stop offset="1" stop-color="currentColor" stop-opacity=".04"/></linearGradient></defs>
+    <path class="ov-trend-grid" d="M5 6H215M5 17.5H215"/><line class="ov-trend-baseline" x1="5" y1="29" x2="215" y2="29"/>
+    <g fill="url(#${id}-fill)">${areaPaths}</g>${linePaths}${isolatedPoints}<line class="ov-trend-crosshair" x1="${last.x}" y1="6" x2="${last.x}" y2="29"/><circle class="ov-trend-dot" cx="${last.x}" cy="${last.y}" r=".1"/></svg>
+    <div class="ov-trend-scale" aria-hidden="true"><span>${scale(max)}</span><span>${max % 2 && max < 100 ? '' : scale(max / 2)}</span><span>0</span></div>
+    <div class="ov-trend-axis" aria-hidden="true">${ticks.join('')}</div><span class="ov-trend-tip" role="tooltip"></span>`;
   el._pointIndex = points.length - 1;
   el.setAttribute('aria-label', `今日每小时${unit}，零基线；最近 ${last.t.slice(11, 16)}：${fmtCount(last.value)} ${unit}。左右方向键查看；下方有小时数据表。`);
 }
