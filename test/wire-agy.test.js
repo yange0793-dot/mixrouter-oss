@@ -373,3 +373,42 @@ test('preserves pre-output retry, cancel, timeout and HTTP/stream error shape', 
   await tick();
   assert.deepEqual(JSON.parse(streamError.text()).error, { code: 502, status: 'UNAVAILABLE', message: 'try again' });
 });
+
+test('cc-format signature-only thinking survives the agy tool continuation for SSE and JSON', async () => {
+  const signed = { type: 'thinking', thinking: '', signature: 'signed-empty-block' };
+  const call = { type: 'tool_use', id: 'call_12', name: 'read_file', input: { Path: 'demo' } };
+  for (const sse of [true, false]) {
+    const f = setup('anthropic', { sse });
+    if (sse) f.upstream.end([anthropicStart,
+      { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: signed.signature } },
+      { type: 'content_block_stop', index: 0 },
+      { type: 'content_block_start', index: 1, content_block: call },
+      { type: 'content_block_stop', index: 1 },
+      { type: 'message_delta', delta: { stop_reason: 'tool_use' } }, msgStop].map(frame).join(''));
+    else f.upstream.end(JSON.stringify({ ...anthropicStart.message, content: [signed, call], stop_reason: 'tool_use' }));
+    await tick();
+    const parts = partsOf(f.events());
+    assert.equal(parts.length, 1);
+    assert.ok(parts[0].thoughtSignature);
+    const input = { contents: [{ role: 'model', parts }, { role: 'model', parts: [
+      { functionResponse: { id: call.id, name: call.name, response: { output: 'ok' } } }] }] };
+    const { messages } = toMessages(input, { wire: 'anthropic' });
+    assert.deepEqual(messages[0].content, [signed, call]);
+    assert.equal(messages[1].content[0].tool_use_id, call.id);
+    assert.deepEqual(toMessages(input, { wire: 'chat' }).messages[0].content, [call]);
+    // The CLI also moves signatures off non-empty thoughts onto the next call.
+    input.contents[0].parts.unshift({ text: 'first\nsecond ', thought: true });
+    assert.deepEqual(toMessages(input, { wire: 'anthropic' }).messages[0].content,
+      [{ ...signed, thinking: 'first\nsecond ' }, call]);
+  }
+});
+
+test('agy distinguishes embedded upstream throttling from a truncated stream', async () => {
+  const f = setup('anthropic');
+  f.upstream.end(frame({ type: 'error', error: { type: 'api_error', message: 'Upstream HTTP 429: resource exhausted' } }));
+  await tick();
+  assert.equal(f.res.status, 429);
+  assert.equal(f.entry.err_class, 'rate_limit');
+  assert.equal(JSON.parse(f.text()).error.status, 'RESOURCE_EXHAUSTED');
+});

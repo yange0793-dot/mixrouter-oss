@@ -46,6 +46,7 @@ const PROXY_SOURCES = [
   'lib/proxy/response.js',
   'lib/observability/upstream-model.js',
   'lib/wire-anthropic-translator.js',
+  'lib/wire-agy.js',
 ];
 
 // 清单内所有文件的源码拼成一份:两个抽取器要的都是"整体文本",不是逐文件。

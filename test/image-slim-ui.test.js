@@ -54,6 +54,7 @@ function harness() {
   });
   const run = code => vm.runInContext(code, context);
   run(appSource.slice(appSource.indexOf('const finiteOrNull'), appSource.indexOf('// 时延:')));
+  run(appSource.slice(appSource.indexOf('const isSharedProviderView'), appSource.indexOf('const providerGroup')));
   run(source);
   run('backupsLoaded = true');
   run(appSource.slice(appSource.indexOf('function showView(name)'), appSource.indexOf('// 健康快照按需读取一次')));
