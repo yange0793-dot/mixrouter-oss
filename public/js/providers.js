@@ -381,7 +381,7 @@ function renderProviders() {
     // Codex 两种接入动作始终可见且样式一致;当前状态由渠道徽标和按钮说明表达。
     // 只能走路由的 Claude 渠道仍用说明标签,不摆一个禁用的主按钮。
     const switchControl = isAgy
-      ? `<button class="small ${verified ? 'cur' : 'primary'}" data-action="apply-agy" data-provider="${esc(p.id)}" onclick="applyAgyProvider(${arg})" ${typeof applyAgyProvider === 'function' && typeof agyCanApplyProvider === 'function' && agyCanApplyProvider(p.id) ? '' : 'disabled'} title="设为 agy 默认渠道与模型">应用渠道</button>`
+      ? `<button class="small ${verified ? 'cur' : 'primary'}" data-action="apply-agy" data-provider="${esc(p.id)}" onclick="applyAgyProvider(${arg})" ${typeof applyAgyProvider === 'function' && typeof agyCanApplyProvider === 'function' && agyCanApplyProvider(p.id) ? '' : 'disabled'} title="设为 agy 默认渠道与模型">设为主模型</button>`
       : isPi
       ? `<button class="small ${verified ? 'cur' : 'primary'}" data-action="apply-pi" data-provider="${esc(p.id)}" onclick="applyPiProvider(${arg})" ${typeof applyPiProvider === 'function' && typeof piCanApplyProvider === 'function' && piCanApplyProvider(p.id) ? '' : 'disabled'} title="设为 Pi 默认渠道与模型">应用渠道</button>`
       : isCodexGroup
@@ -457,7 +457,7 @@ function openProvider(id) {
   const source = GROUPS[editingGroup];
   $('m-title').textContent = (editing ? '编辑渠道 · ' : '新建渠道 · ')
     + (view === 'agy' ? `${source} 共享渠道` : view === 'pi' ? 'Pi' : source);
-  $('m-description').textContent = view === 'agy' ? `保存到 ${source} 共享渠道库，修改会影响复用此渠道的客户端。agy 的默认模型通过「应用渠道」单独设置。`
+  $('m-description').textContent = view === 'agy' ? `保存到 ${source} 共享渠道库，修改会影响复用此渠道的客户端。`
     : view === 'pi' ? 'Pi 与 Claude Code 共用渠道库；渠道修改会影响复用方，Pi 默认模型单独保存。'
     : isCodex ? '保存到渠道库后，通过渠道卡片应用到 Codex。'
     : '保存到渠道库后，通过渠道卡片写入客户端配置。Claude 模型列表第一项作为主模型。';
@@ -948,7 +948,6 @@ async function switchRouterMode() {
   } catch (e) { toast('接入失败：' + e.message, 'err'); }
 }
 async function syncProviderCatalog(origin) {
-  if (origin === 'agy' && typeof syncAgyCatalog === 'function') await syncAgyCatalog(true);
   if (origin === 'pi' && typeof syncPiCatalog === 'function') await syncPiCatalog(true);
 }
 async function toggleProvider(id) {

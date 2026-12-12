@@ -1054,7 +1054,7 @@
     readinessState.busy = 'import';
     readinessRender();
     try {
-      await readinessCall('/api/providers/import/apply', {
+      const result = await readinessCall('/api/providers/import/apply', {
         method: 'POST',
         body: JSON.stringify({ token, confirm: true }),
       });
@@ -1069,9 +1069,8 @@
       readinessState.busy = '';
       await rRefresh();
       // 预览里那句数量是服务端给的合并摘要;拿不到就不编数字,只说明导入已完成。
-      readinessState.entryStatus = count == null
-        ? '渠道已导入；尚未写入任何客户端配置。'
-        : `已导入 ${count} 个新渠道；尚未写入任何客户端配置。`;
+      readinessState.entryStatus = [count == null ? '渠道已导入。' : `已导入 ${count} 个新渠道。`,
+        ...(result?.warnings || [])].join(' ');
       rToast(count == null ? '渠道已导入' : `已导入 ${count} 个新渠道`, 'ok');
     } catch (error) {
       readinessState.importError = error.message;

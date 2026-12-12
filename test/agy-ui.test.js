@@ -9,12 +9,12 @@ const source = fs.readFileSync(path.join(__dirname, '../public/js/agy.js'), 'utf
 const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
 const configPath = '/api/agy/config';
 const main = 'claude/main';
-const flash = 'claude/gemini-3.1-flash-lite';
+const second = 'claude/second';
 const codex = 'codex/team/model';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 function setup() {
-  const elements = new Map(), calls = [], renderedGroups = [], confirms = [], hidden = [];
+  const elements = new Map(), calls = [], renderedGroups = [];
   const $ = id => {
     if (!elements.has(id)) {
       const tag = html.match(new RegExp(`<[^>]+\\bid="${id}"[^>]*>`))?.[0];
@@ -34,60 +34,41 @@ function setup() {
     { id: 'empty', name: 'Empty', enabled: true, app: 'codex', wire_api: 'chat' },
     { id: 'off', name: 'Off', enabled: false, app: 'claude', wire_api: 'gemini' },
   ];
-  function model(id, wireMode = 'auto', registered = true) {
+  function model(id) {
     const slash = id.indexOf('/'), p = providers.find(p => p.id === id.slice(0, slash));
     return { id, label: id, provider_id: p.id, provider: p.name, app: p.app, model: id.slice(slash + 1),
-      enabled: p.enabled, registered, synced: true, wire_mode: wireMode, wire: wireMode === 'auto' ? p.wire_api : wireMode };
+      enabled: p.enabled, synced: true };
   }
   let snapshot = { revision: 'one', connected: true, config_path: '/home/fixture/agy.json', base_url: 'http://localhost/agy',
-    selected: main, thinking_level: 'xhigh', levels: ['low', 'medium', 'high', 'xhigh', 'max'], auxiliary: '',
-    catalog_changed: false, hidden_count: 0, wires: ['gemini', 'anthropic', 'responses', 'chat'],
-    providers, models: [model(main), model(flash, 'gemini'), model(codex)] };
+    selected: main, thinking_level: 'xhigh', levels: ['low', 'medium', 'high', 'xhigh', 'max'], subagent: '',
+    catalog_changed: false, providers, models: [model(main), model(second), model(codex)] };
   const context = vm.createContext({ $, online: true, view: 'agy', curApp: 'claude', document: { hidden: false }, esc,
-    handlerArg: id => esc(JSON.stringify(id)), renderProviders: () => renderedGroups.push(run('agyGroup')), toast() {},
-    askConfirm: async (...args) => { confirms.push(args); return true; },
+    renderProviders: () => renderedGroups.push(run('agyGroup')),
     api: async (url, options) => {
       const body = options && JSON.parse(options.body);
       calls.push({ url, body });
-      if (url.endsWith('/models/test')) return { results: [{ ok: true, ms: 18 }] };
       assert.equal(url, configPath);
       if (!body) return structuredClone(snapshot);
       if (body.revision !== snapshot.revision) throw Object.assign(new Error('revision conflict'), { status: 409 });
       const next = { ...snapshot, revision: `${snapshot.revision}+`, catalog_changed: false };
-      for (const key of ['selected', 'thinking_level', 'auxiliary']) if (Object.hasOwn(body, key)) next[key] = body[key];
-      if (body.wire_mode) {
-        const id = body.wire_target ?? next.selected;
-        next.models = next.models.map(m => m.id === id ? model(id, body.wire_mode, m.registered) : m);
-      }
-      if (body.add) next.models = [...next.models, model(body.add, body.add_wire, false)];
-      if (body.remove) {
-        const removed = next.models.find(m => m.id === body.remove);
-        if (removed.registered) hidden.push(removed);
-        next.models = next.models.filter(m => m !== removed);
-      }
-      if (body.restore) next.models = [...next.models, ...hidden.splice(0)];
-      if (body.sync) next.models = next.models.map(m => ({ ...m, synced: true }));
-      next.hidden_count = hidden.length;
+      for (const key of ['selected', 'thinking_level', 'subagent']) if (Object.hasOwn(body, key)) next[key] = body[key];
       snapshot = next;
       return structuredClone(snapshot);
     } });
   function run(code) { return vm.runInContext(code, context); }
   vm.runInContext(source, context, { filename: 'public/js/agy.js' });
-  return { $, run, calls, renderedGroups, confirms, posts: () => calls.filter(call => call.url === configPath && call.body).map(c => c.body),
+  return { $, run, calls, renderedGroups, posts: () => calls.filter(call => call.url === configPath && call.body).map(c => c.body),
     replace: fields => { snapshot = { ...snapshot, ...fields }; }, state: () => snapshot };
 }
 
-function change(f, id, value, handler) {
-  f.$(id).value = value;
-  return f.run(`${handler}(${JSON.stringify(value)})`);
-}
-
-test('agy opens its own library and selects a source without switching the Claude/Codex client', async () => {
+test('agy opens the shared library and its model settings contain exactly the main and subagent rows', async () => {
   const f = setup();
+  const section = html.split('id="view-agy"')[1].split('id="view-compact"')[0];
+  assert.equal((section.match(/class="rc-line codex-slot-line agy-slot-line"/g) || []).length, 2);
+  assert.doesNotMatch(section, /模型目录|出站协议|Agent 设置|agy-(?:catalog|wire|show-agent)/);
+  assert.match(section, /id="agy-new-provider"[^>]*onclick="openProvider\(\)"/);
   assert.equal(f.$('agy-library-host').hidden, false);
   assert.equal(f.$('agy-models-pane').hidden, true);
-  assert.equal(f.$('agy-agent-pane').hidden, true);
-  assert.match(html, /id="agy-new-provider"[^>]*onclick="openProvider\(\)"/);
   await f.run('loadAgyConfig()');
   assert.equal(f.run('agyConnectionKnown()'), true);
   assert.equal(f.run('agyActiveProviderId()'), 'claude');
@@ -96,160 +77,86 @@ test('agy opens its own library and selects a source without switching the Claud
   f.run("setAgyGroup('codex')");
   assert.equal(f.run('curApp'), 'claude');
   assert.equal(f.renderedGroups.at(-1), 'codex');
-  assert.equal(f.$('agy-group-codex').getAttribute('aria-pressed'), 'true');
-  assert.equal(f.$('agy-group-claude').getAttribute('aria-pressed'), 'false');
-  f.run("showAgyPane('agent')");
+  f.run("showAgyPane('models')");
   assert.equal(f.$('agy-library-host').hidden, true);
-  assert.equal(f.$('agy-agent-pane').hidden, false);
-  assert.equal(f.$('agy-show-agent').getAttribute('aria-pressed'), 'true');
+  assert.equal(f.$('agy-models-pane').hidden, false);
+  assert.equal(f.$('agy-show-models').getAttribute('aria-pressed'), 'true');
   assert.equal(f.$('agy-thinking').value, 'xhigh');
-  assert.equal(f.$('agy-auxiliary').value, '');
+  assert.match(f.$('agy-child-provider').innerHTML, /跟随主模型/);
 });
 
-test('agy models and agent settings save independently with both shared sources available', async () => {
+test('agy saves one main and one subagent model with the chosen reasoning level', async () => {
   const f = setup();
   await f.run('loadAgyConfig()');
-  assert.match(f.$('agy-provider').innerHTML, /value="claude">Shared · Claude \/ Pi/);
+  assert.match(f.$('agy-provider').innerHTML, /value="claude"[^>]*>Shared · Claude \/ Pi/);
   assert.match(f.$('agy-provider').innerHTML, /value="codex">Shared · Codex/);
-  assert.match(f.$('agy-provider').innerHTML, /value="empty">Empty · Codex/);
   assert.doesNotMatch(f.$('agy-provider').innerHTML, /value="off"/);
-  f.run("showAgyPane('models'); chooseAgyProvider('empty')");
+  f.run("chooseAgyProvider('main','empty')");
   assert.equal(f.$('agy-model').disabled, true);
-  f.run("chooseAgyProvider('codex')");
+  assert.equal(f.$('agy-save').disabled, true);
+  f.run("chooseAgyProvider('main','codex'); chooseAgyProvider('subagent','claude'); setAgyThinking('high')");
+  f.run(`chooseAgyModel('subagent', ${JSON.stringify(second)})`);
   assert.equal(f.$('agy-model').value, codex);
-  assert.match(f.$('agy-wire-effective').textContent, /OpenAI Responses/);
-  change(f, 'agy-wire', 'chat', 'setAgyWire');
-  assert.match(f.$('agy-wire-effective').textContent, /OpenAI Chat Completions.*保存后/);
-  assert.match(f.$('agy-current-wire').textContent, /Anthropic Messages/);
-  f.run(`showAgyPane('agent'); setAgyAgent('auxiliary', ${JSON.stringify(flash)}); setAgyAgent('thinking_level','high')`);
-  await f.run('saveAgyAgent()');
-  assert.equal(f.$('ov-agy-model').textContent, 'main');
-  assert.equal(f.$('agy-model').value, codex);
-  assert.equal(f.$('agy-wire').value, 'chat');
-  await f.run("showAgyPane('models'); saveAgyConfig()");
-  assert.match(f.$('agy-current-wire').textContent, /OpenAI Chat Completions/);
-  await f.run("setAgyWire('auto'); saveAgyConfig()");
-  await f.run("setAgyAgent('auxiliary',''); saveAgyAgent()");
+  assert.equal(f.$('agy-child-model').value, second);
+  assert.equal(f.$('agy-current-model').textContent, 'main');
+  assert.equal(await f.run('saveAgyConfig()'), true);
+  assert.equal(f.$('agy-current-model').textContent, 'team/model');
+  assert.equal(f.$('agy-current-subagent').textContent, '子代理 · second');
+  assert.equal(f.$('agy-current-thinking').textContent, 'high');
+  assert.equal(f.$('agy-save').disabled, true);
+  f.run("chooseAgyProvider('subagent','')");
+  await f.run('saveAgyConfig()');
   assert.deepEqual(f.posts(), [
-    { revision: 'one', auxiliary: flash, thinking_level: 'high' },
-    { revision: 'one+', selected: codex, wire_mode: 'chat' },
-    { revision: 'one++', wire_mode: 'auto' },
-    { revision: 'one+++', auxiliary: '' },
+    { revision: 'one', selected: codex, subagent: second, thinking_level: 'high' },
+    { revision: 'one+', subagent: '' },
   ]);
-  assert.equal(f.state().thinking_level, 'high');
-  assert.match(f.$('agy-current-wire').textContent, /OpenAI Responses/);
+  assert.equal(f.$('agy-child-model').disabled, true);
+  assert.equal(f.$('agy-current-subagent').textContent, '子代理 · 跟随主模型');
 });
 
-test('agy model rows save only the targeted mode and test the saved effective wire', async () => {
+test('agy keeps model drafts across a channel change and requires a readback if saved settings changed', async () => {
   const f = setup();
   await f.run('loadAgyConfig()');
-  for (const mode of ['auto', 'gemini', 'anthropic', 'responses', 'chat']) {
-    const option = new RegExp(`<option value="${mode}"(?: selected)?>`);
-    assert.match(f.$('agy-wire').innerHTML, option);
-    assert.match(f.$('agy-catalog').innerHTML, option);
-  }
-  const testModel = () => f.run(`testAgyRow(${JSON.stringify(codex)})`);
-  await testModel();
-  assert.deepEqual(f.calls.at(-1), { url: '/api/providers/codex/models/test', body: { wire: 'responses', models: ['team/model'] } });
-  assert.match(f.$('agy-catalog').innerHTML, /通过 · 18 ms/);
-  await f.run(`setAgyRowWire(${JSON.stringify(codex)}, 'chat')`);
-  assert.deepEqual(f.posts(), [{ revision: 'one', wire_target: codex, wire_mode: 'chat' }]);
-  assert.equal(f.state().selected, main);
-  assert.doesNotMatch(f.$('agy-catalog').innerHTML, /通过 · 18 ms/);
-  await testModel();
-  assert.deepEqual(f.calls.at(-1).body, { wire: 'chat', models: ['team/model'] });
-});
-
-test('agy can add, hide, remove and restore without rewriting saved selections', async () => {
-  const f = setup();
-  f.replace({ auxiliary: flash });
-  await f.run('loadAgyConfig();');
-  f.run('toggleAgyAdd(true)');
-  f.$('agy-source').value = 'codex';
-  f.$('agy-id').value = '  vendor/custom:model  ';
-  f.$('agy-add-wire').value = 'gemini';
-  await f.run('loadAgyConfig(true)');
-  assert.equal(f.$('agy-source').value, 'codex');
-  assert.equal(f.$('agy-id').value, '  vendor/custom:model  ');
-  assert.equal(f.$('agy-add-wire').value, 'gemini');
-  await f.run('addAgyModel()');
-  assert.equal(f.$('agy-add').hidden, true);
-  assert.equal(f.$('agy-id').value, '');
-  assert.match(f.$('agy-catalog').innerHTML, /vendor\/custom:model/);
-  for (const id of [main, flash, codex, 'codex/vendor/custom:model']) await f.run(`removeAgyRow(${JSON.stringify(id)})`);
-  assert.equal(f.confirms.length, 2);
-  assert.equal(f.confirms[0].at(-1), '隐藏');
-  assert.equal(f.confirms[1].at(-1), '移除');
-  assert.equal(f.$('agy-restore').disabled, false);
-  await f.run('restoreAgyModels()');
-  assert.equal(f.$('agy-restore').disabled, true);
-  assert.equal(f.state().models.some(m => m.id === codex), true);
-  assert.equal(f.state().models.some(m => m.id === 'codex/vendor/custom:model'), false);
-  assert.deepEqual(f.posts(), [
-    { revision: 'one', add: 'codex/vendor/custom:model', add_wire: 'gemini' },
-    { revision: 'one+', remove: codex }, { revision: 'one++', remove: 'codex/vendor/custom:model' },
-    { revision: 'one+++', restore: true },
-  ]);
-});
-
-test('agy polling preserves drafts on conflict, and manual reload keeps them for review', async () => {
-  const f = setup();
+  f.run("chooseAgyProvider('main','codex'); setAgyThinking('high')");
+  f.replace({ revision: 'channel-edit' });
   await f.run('loadAgyConfig()');
-  f.run("chooseAgyProvider('codex'); setAgyWire('chat'); setAgyAgent('thinking_level','high')");
-  f.replace({ revision: 'external', auxiliary: flash });
-  await f.run('loadAgyConfig(false)');
   assert.equal(f.$('agy-model').value, codex);
+  assert.equal(f.$('agy-save').disabled, false);
+  f.replace({ revision: 'outside-settings', subagent: second });
+  await f.run('loadAgyConfig()');
   assert.equal(f.$('agy-thinking').value, 'high');
-  assert.equal(f.$('agy-auxiliary').value, flash);
+  assert.equal(f.$('agy-child-model').value, second);
   assert.equal(f.$('agy-save').disabled, true);
   assert.match(f.$('agy-status').textContent, /配置已变化.*未保存的设置已保留/);
-  await f.run('saveAgyConfig()');
-  assert.equal(f.posts().length, 0);
   await f.run('loadAgyConfig(true)');
-  assert.equal(f.$('agy-save').disabled, false);
-  assert.match(f.$('agy-status').textContent, /草稿已保留/);
-  await f.run('saveAgyConfig()');
-  await f.run('saveAgyAgent()');
-  assert.deepEqual(f.posts(), [
-    { revision: 'external', selected: codex, wire_mode: 'chat' },
-    { revision: 'external+', thinking_level: 'high' },
-  ]);
-  assert.equal(f.state().auxiliary, flash);
+  assert.equal(await f.run('saveAgyConfig()'), true);
+  assert.deepEqual(f.posts(), [{ revision: 'outside-settings', selected: codex, thinking_level: 'high' }]);
+  assert.equal(f.state().subagent, second);
 });
 
-test('agy preserves an explicit wire draft when the server rejects an outdated save', async () => {
+test('agy preserves a child-model draft after the server rejects an outdated save', async () => {
   const f = setup();
   await f.run('loadAgyConfig()');
-  f.run("setAgyWire('gemini')");
+  f.run("chooseAgyProvider('subagent','codex')");
   f.replace({ revision: 'external' });
   assert.equal(await f.run('saveAgyConfig()'), false);
-  assert.equal(f.$('agy-wire').value, 'gemini');
-  assert.match(f.$('agy-current-wire').textContent, /Anthropic Messages/);
+  assert.equal(f.$('agy-child-model').value, codex);
   assert.match(f.$('agy-status').textContent, /保存失败.*未保存的设置已保留/);
   await f.run('loadAgyConfig(true)');
   assert.equal(await f.run('saveAgyConfig()'), true);
-  assert.deepEqual(f.posts(), [{ revision: 'one', wire_mode: 'gemini' }, { revision: 'external', wire_mode: 'gemini' }]);
+  assert.deepEqual(f.posts(), [{ revision: 'one', subagent: codex }, { revision: 'external', subagent: codex }]);
 });
 
-test('agy provider adapter applies only agy selection and can sync a refreshed catalog with drafts pending', async () => {
+test('agy channel cards apply only the main model and preserve any separate draft', async () => {
   const f = setup();
   await f.run('loadAgyConfig()');
   assert.equal(f.run("agyCanApplyProvider('empty')"), false);
-  f.run(`editAgyDraft(${JSON.stringify(flash)}); setAgyAgent('thinking_level','low')`);
+  f.run(`chooseAgyModel('main', ${JSON.stringify(second)}); setAgyThinking('low')`);
   await f.run("applyAgyProvider('codex')");
   assert.equal(f.run('agyActiveProviderId()'), 'codex');
-  assert.equal(f.$('agy-model').value, flash);
+  assert.equal(f.$('agy-model').value, second);
   assert.equal(f.$('agy-thinking').value, 'low');
-  f.replace({ revision: 'channel-edit', catalog_changed: true });
-  assert.equal(await f.run('syncAgyCatalog(true)'), true);
-  assert.deepEqual(f.posts(), [{ revision: 'one', selected: codex }, { revision: 'channel-edit', sync: true }]);
-  assert.equal(f.$('agy-model').value, flash);
-  assert.equal(f.$('agy-save').disabled, false);
-  f.replace({ revision: 'outside-agent-edit', thinking_level: 'medium', catalog_changed: true });
-  await f.run('syncAgyCatalog(true)');
-  assert.equal(f.$('agy-thinking').value, 'low');
-  assert.equal(f.$('agy-save').disabled, true);
-  assert.match(f.$('agy-status').textContent, /配置已变化/);
+  assert.deepEqual(f.posts(), [{ revision: 'one', selected: codex }]);
   f.run('online = false; renderAgyConfig()');
   assert.equal(f.run('agyConnectionKnown()'), false);
   assert.equal(f.run("agyCanApplyProvider('codex')"), false);

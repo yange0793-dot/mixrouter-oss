@@ -76,7 +76,7 @@ const EXCLUDE = [
   { path: 'slots.json', why: '本机子代理槽位,运行数据' },
   { path: 'bots.json', why: '本机独立 Bot 的模型绑定,运行数据' },
   { path: 'profiles.json', why: '本机路由方案及渠道引用,运行数据' },
-  { path: 'agy-catalog.json', why: 'agy 模型与上游协议映射，运行数据' },
+  { path: 'agy-catalog.json', why: 'agy 模型映射与子代理选择，运行数据' },
   { path: 'model-specs.json', why: '本机模型能力声明,运行数据' },
   { path: 'image-slim.json', why: '本机历史图片精简设置,运行数据' },
   { path: 'harness.json', why: '已移除接入模块的遗留运行数据(Harness 集成不再由本产品管理),仍禁止进入制品' },

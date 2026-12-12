@@ -92,7 +92,6 @@ function harness({ hooks = true } = {}) {
     context.agyCanApplyProvider = id => id === 'p1' || id === 'c1';
     context.agyActiveProviderId = () => 'c1';
     context.agyConnectionKnown = () => true;
-    context.syncAgyCatalog = async afterMutation => { events.push(`sync agy ${afterMutation}`); await context.catalogSync; };
     run("let agyGroup = 'claude';");
   }
   return { get, run, context, events, observers, cards: () => get('prov-grid').innerHTML };
@@ -141,7 +140,7 @@ test('agy 切换共享库并通过自身入口应用，状态与模型来自对�
   assert.equal(h.get('provider-search').value, 'secondary');
 });
 
-test('agy 新建支持多 Key 和发现，编辑、启停和删除等待 agy 同步', async () => {
+test('agy 复用渠道新建、模型发现、多 Key、编辑、启停和删除', async () => {
   const h = harness();
   h.run("showView('agy'); agyGroup = 'codex'; openProvider()");
   assert.match(h.get('m-title').textContent, /Codex.*共享渠道/);
@@ -155,19 +154,13 @@ test('agy 新建支持多 Key 和发现，编辑、启停和删除等待 agy 同
   } });
   h.get('m-model').value = 'manual-default';
   h.run('toggleDiscoveryModel(0, true); applyDiscoverySelection()');
-  let releaseCatalog;
-  h.context.catalogSync = new Promise(resolve => { releaseCatalog = resolve; });
-  const create = h.run('saveProvider()');
-  await tick();
-  assert.equal(h.events.at(-1), 'sync agy true');
+  await h.run('saveProvider()');
   const request = h.events.at(-2);
   assert.equal(request.url, '/api/providers');
   assert.equal(request.body.app, 'codex');
   assert.equal(request.body.model, 'manual-default');
   assert.deepEqual(request.body.models, ['discovered']);
   assert.deepEqual(request.body.keys.map(key => key.key), ['fixture-first', 'fixture-second']);
-  releaseCatalog();
-  await create;
   assert.equal(h.events.at(-1), 'refresh');
 
   h.run("agyGroup = 'claude'; openProvider('p1'); view = 'pi'");
@@ -180,8 +173,7 @@ test('agy 新建支持多 Key 和发现，编辑、启停和删除等待 agy 同
     h.run('finishConfirm(true)');
     await pending;
   }
-  assert.deepEqual(h.events.filter(event => typeof event === 'string' && event.startsWith('sync')),
-    Array(4).fill('sync agy true'));
+  assert.equal(h.events.some(event => event.url === '/api/agy/config'), false);
   assert.deepEqual(h.events.filter(event => event.method === 'PUT' || event.method === 'DELETE').map(event => [event.method, event.url, event.body?.app]),
     [['PUT', '/api/providers/p1', 'claude'], ['PUT', '/api/providers/c1', 'codex'], ['DELETE', '/api/providers/c1', undefined]]);
 });

@@ -17,7 +17,7 @@
     usage: '用量统计',
     providers: '渠道与 Key',
     pi: 'Pi',
-    agy: 'agy · Antigravity CLI',
+    agy: 'agy 渠道',
     compact: '压缩设置',
     sessions: '会话',
     diagnostics: '诊断',

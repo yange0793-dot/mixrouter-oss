@@ -44,7 +44,7 @@
 | `POST /v1/responses` | OpenAI responses(Codex 母语) | Codex |
 | `POST /v1/responses/compact` | OpenAI responses | Codex(`responses` 渠道原样透传) |
 | `POST /v1/chat/completions` | OpenAI chat | Codex(`wire_api=chat` 的渠道) |
-| `POST /agy/v1beta/models/<渠道ID>/<模型>:streamGenerateContent`、`:generateContent`、`:countTokens` | Gemini 入口 | agy 独立目录，按模型选择两组渠道和出站协议 |
+| `POST /agy/v1beta/models/<渠道ID>/<模型>:streamGenerateContent`、`:generateContent`、`:countTokens` | Gemini 入口 | agy 使用共享渠道登记的模型与协议 |
 | `GET /v1/models` | 只读模型清单 | Codex 组 + 路由目标 |
 | `HEAD <上面的生成端点>` | 探活 | — |
 
@@ -267,8 +267,7 @@ npm run doctor -- --data-dir /absolute/path --port 8787 --ui-port 8788
 ## agy
 
 1. 在「agy → 渠道库」选择 Claude / Pi 或 Codex。这里复用共享渠道管理，编辑地址、Key、登记模型或启停会影响使用该渠道的客户端。
-2. 在「模型设置」选渠道和模型。默认跟随渠道协议，也可以只给该渠道下的该模型指定 Gemini、Anthropic Messages、Responses 或 Chat Completions。选择上游实际支持的模型 ID，切换协议不会改写名称，也不会修改共享渠道协议。保存后重启 agy，可在 `/model` 选择带渠道前缀的模型。
-3. 在「Agent 设置」调整推理强度和辅助模型。辅助模型用于 CLI 发出的 `gemini-3.1-flash-lite` 标题请求，留空时跟随主模型。
+2. 在「模型设置」选择一个主模型、一个子代理模型和推理强度。子代理可跟随主模型。各模型按所选渠道的协议发送。重新打开 agy 后读取已保存的主模型和推理强度，也可在 `/model` 临时切换模型。
 
 网关接收 Gemini 请求，再按所选协议转发，响应转回 Gemini 格式。原生 Gemini 会转发 `countTokens`，其他协议使用本地字节数估算。
 
@@ -284,11 +283,11 @@ MIXR_AGY_BIN="$(command -v agy)" ./scripts/agy-mixr.sh -p '/model'
 启动器只为当前进程设置 `GOOGLE_GEMINI_BASE_URL` 和本地占位 `GEMINI_API_KEY`。
 默认网关地址是 `http://127.0.0.1:8787/agy`，自定义代理端口通过 `MIXROUTER_PORT` 传入。
 `--model mixr-agy-main` 按保存的默认项启动，在参数中另传 `--model 渠道前缀/模型名` 可以临时切换。
-`/model` 中带渠道前缀的条目对应控制台的自定义模型，内置的裸模型名只在所选渠道的 agy 列表中查找。
+`/model` 中带渠道前缀的条目来自共享渠道库。控制台为子代理指定模型后，子代理请求按所选渠道转发。
 
-`GET /api/agy/config` 读取目录与当前设置，`POST` 以 JSON 提交 `revision` 和要修改的字段
-`selected`、`thinking_level`、`auxiliary` 或 `wire_mode`。`wire_mode` 支持 `auto`、`gemini`、`anthropic`、`responses`、`chat`，可用 `wire_target` 指定独立的目标条目。使用 GET 返回的 `models[].id` 选择条目。`sync: true` 同步目录，`add` 和 `remove` 管理单个条目，`restore: true` 恢复隐藏模型。版本过期返回 409。
-协议覆盖和目录记录保存在运行数据目录的 `agy-catalog.json`，其中不存 Key。
+`GET /api/agy/config` 读取当前设置和候选模型，`POST` 以 JSON 提交 `revision` 及要修改的字段
+`selected`、`subagent` 或 `thinking_level`。模型用 GET 返回的 `models[].id` 指定，`subagent` 为空串时跟随主模型。版本过期返回 409。
+共享渠道保存后会同步 agy 的候选模型。子代理选择与 CLI 模型映射保存在运行数据目录的 `agy-catalog.json`。
 保存时备份 `~/.gemini/antigravity-cli/settings.json`，更新 `modelProvider`、`model` 与
 `customModelsConfig.customModels` 下的 `mixr-agy-` 条目，其他设置保留。重新启动 agy 使用新设置。
 网关用渠道自身的 Key 请求上游，日志与用量按 `app=agy` 筛选。

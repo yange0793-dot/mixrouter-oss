@@ -8,7 +8,7 @@
 
 /* ---- 1. Navigation and first screen ---------------------------------------- */
 /* The connected wizard tools and pane switch share a single toolbar on desktop. */
-body.shell-ready #view-providers > .providers-heading { margin: 0; }
+body.shell-ready :is(#view-providers, #view-agy) > .providers-heading { margin: 0; }
 :is(#view-providers, #view-pi, #view-agy) .provider-navigation {
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; min-width: 0;
   margin: 0 0 14px;
@@ -32,7 +32,7 @@ body.shell-ready #view-providers > .providers-heading { margin: 0; }
 }
 #agy-library-host .agy-library-controls .apptabs { margin: 0; }
 #provider-library-pane { container: provider-library / inline-size; min-width: 0; }
-#provider-models-pane, #view-pi .pi-model-section, #view-agy .pi-model-section {
+#provider-models-pane, #view-pi .pi-model-section, #agy-models-pane {
   min-width: 0; padding: 18px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface);
 }
 
@@ -48,7 +48,7 @@ body.shell-ready #view-providers > .providers-heading { margin: 0; }
 }
 #view-providers #readiness-entry[data-connected="true"] .readiness-entry-icon { flex-basis: 24px; width: 24px; height: 24px; }
 #view-providers #readiness-entry[data-connected="true"] .readiness-entry-actions button { min-height: 28px; padding: 3px 8px; font-size: 12px; }
-#liveinfo {
+.client-config-summary {
   position: relative; margin: 0 0 20px; padding: 14px 18px 10px;
   background: var(--surface); border: 1px solid var(--border);
   border-radius: var(--radius-lg); box-shadow: var(--highlight);
@@ -77,40 +77,40 @@ body.shell-ready #view-providers > .providers-heading { margin: 0; }
   content: ""; position: absolute; top: 0; left: 16px; right: 16px;
   height: 1px; background: var(--border-soft); pointer-events: none;
 }
-#liveinfo .current-config {
+.client-config-summary .current-config {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1.65fr); gap: 8px 0;
   margin: 0; padding: 2px 0; border: 0;
 }
-#liveinfo .current-config.codex-config { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1.3fr) minmax(168px, .85fr); }
-#liveinfo .current-config > div { display: flex; flex-direction: column; align-items: start; gap: 3px; min-width: 0; padding: 0 16px; }
-#liveinfo .current-config > div:first-child { padding-left: 0; }
-#liveinfo .current-config > div:last-child { padding-right: 0; }
-#liveinfo .current-config > div + div { border-left: 1px solid var(--border-soft); }
-#liveinfo .current-config dt { font-size: 12px; margin: 0; color: var(--faint); }
-#liveinfo .current-config dd {
+.client-config-summary .current-config.codex-config { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1.3fr) minmax(168px, .85fr); }
+.client-config-summary .current-config > div { display: flex; flex-direction: column; align-items: start; gap: 3px; min-width: 0; padding: 0 16px; }
+.client-config-summary .current-config > div:first-child { padding-left: 0; }
+.client-config-summary .current-config > div:last-child { padding-right: 0; }
+.client-config-summary .current-config > div + div { border-left: 1px solid var(--border-soft); }
+.client-config-summary .current-config dt { font-size: 12px; margin: 0; color: var(--faint); }
+.client-config-summary .current-config dd {
   margin: 0; min-width: 0; font-size: 14px; font-weight: 600; line-height: 1.45;
   color: var(--text); white-space: normal; overflow-wrap: anywhere;
 }
-#liveinfo .current-config dd.mono { font: 600 13px/1.55 var(--mono); color: var(--text); }
-#liveinfo .current-config .codex-speed-switch {
+.client-config-summary .current-config dd.mono { font: 600 13px/1.55 var(--mono); color: var(--text); }
+.client-config-summary .current-config .codex-speed-switch {
   display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; overflow: visible;
 }
 .codex-speed-switch button { min-height: 28px; padding: 3px 9px; font-size: 12px; white-space: nowrap; }
 .codex-speed-switch button[aria-pressed="true"] {
   color: var(--accent-text); border-color: var(--accent); background: var(--accent-soft);
 }
-#liveinfo .current-config small { display: block; margin: 0; font-size: 12px; line-height: 1.4; color: var(--dim); }
-#liveinfo .mode-pill { display: inline-flex; align-items: center; gap: 7px; }
-#liveinfo .mode-pill.on { color: var(--accent-text); }
-#liveinfo .mode-pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: 0 0 auto; }
-#liveinfo .connection-details { margin: 8px 0 0; padding-top: 6px; border-top: 1px solid var(--border-soft); }
-#liveinfo .connection-details > summary { padding: 4px 0; font-size: 12.5px; }
-#liveinfo .mode-grid { gap: 12px 16px; margin-top: 8px; }
-#liveinfo .mode-card { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
-#liveinfo .mode-card + .mode-card { padding-left: 16px; border-left: 1px solid var(--border-soft); }
-#liveinfo .mode-card .top { flex-wrap: wrap; gap: 4px 8px; }
-#liveinfo .mode-card p { font-size: 12.5px; }
-#liveinfo .config-line, #liveinfo .integration-note { font-size: 12.5px; line-height: 1.65; }
+.client-config-summary .current-config small { display: block; margin: 0; font-size: 12px; line-height: 1.4; color: var(--dim); }
+.client-config-summary .mode-pill { display: inline-flex; align-items: center; gap: 7px; }
+.client-config-summary .mode-pill.on { color: var(--accent-text); }
+.client-config-summary .mode-pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: 0 0 auto; }
+.client-config-summary .connection-details { margin: 8px 0 0; padding-top: 6px; border-top: 1px solid var(--border-soft); }
+.client-config-summary .connection-details > summary { padding: 4px 0; font-size: 12.5px; }
+.client-config-summary .mode-grid { gap: 12px 16px; margin-top: 8px; }
+.client-config-summary .mode-card { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.client-config-summary .mode-card + .mode-card { padding-left: 16px; border-left: 1px solid var(--border-soft); }
+.client-config-summary .mode-card .top { flex-wrap: wrap; gap: 4px 8px; }
+.client-config-summary .mode-card p { font-size: 12.5px; }
+.client-config-summary .config-line, .client-config-summary .integration-note { font-size: 12.5px; line-height: 1.65; }
 
 /* ---- 2. Channel library controls and feedback ------------------------------- */
 /* 区块头一行:标题与计数在左,搜索、筛选、布局切换在右,控件同高;
@@ -433,7 +433,7 @@ body[data-connection="offline"] #prov-grid .provider-state.info::before { backgr
   #view-providers .provider-navigation > .apptabs { width: 100%; }
   :is(#view-providers, #view-pi, #view-agy) .provider-sections { flex: 1 1 100%; }
   :is(#view-providers, #view-pi, #view-agy) .provider-sections button { min-height: var(--control-h); padding-inline: 6px; }
-  #provider-models-pane, #view-pi .pi-model-section, #view-agy .pi-model-section { padding: 12px; }
+  #provider-models-pane, #view-pi .pi-model-section, #agy-models-pane { padding: 12px; }
   #view-providers #readiness-entry { padding: 10px 14px; }
   #view-providers #readiness-entry[data-connected="true"] .readiness-entry-copy,
   #view-providers #readiness-entry[data-connected="true"] .readiness-entry-icon { display: none; }
@@ -590,12 +590,12 @@ body[data-client="codex"][data-codex-mode="direct"] #kf-health { display: none; 
 
 @media (max-width: 860px) {
   :is(#view-providers, #view-pi, #view-agy, #mask) { --control-h: 38px; }
-  #liveinfo .mode-card + .mode-card { padding: 10px 0 0; border-left: 0; border-top: 1px solid var(--border-soft); }
-  #liveinfo .current-config,
-  #liveinfo .current-config.codex-config { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 0; }
-  #liveinfo .current-config > div { padding: 0 12px; border-top: 0; }
-  #liveinfo .current-config > div:nth-child(odd) { padding-left: 0; border-left: 0; }
-  #liveinfo .current-config > div:nth-child(even) { padding-right: 0; }
+  .client-config-summary .mode-card + .mode-card { padding: 10px 0 0; border-left: 0; border-top: 1px solid var(--border-soft); }
+  .client-config-summary .current-config,
+  .client-config-summary .current-config.codex-config { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 0; }
+  .client-config-summary .current-config > div { padding: 0 12px; border-top: 0; }
+  .client-config-summary .current-config > div:nth-child(odd) { padding-left: 0; border-left: 0; }
+  .client-config-summary .current-config > div:nth-child(even) { padding-right: 0; }
   #view-providers .codex-models > .hint,
   #view-providers .codex-models > .model-actions { grid-column: 1 / -1; }
   #view-providers .codex-models > .model-actions { justify-content: flex-start; text-align: left; max-width: none; }
@@ -609,14 +609,32 @@ body[data-client="codex"][data-codex-mode="direct"] #kf-health { display: none; 
   #view-providers .codex-direct-line { grid-template-columns: minmax(0, 1fr); gap: 6px; }
 }
 @media (max-width: 560px) {
-  #liveinfo, #view-pi .pi-connection { padding-inline: 14px; }
-  #liveinfo .current-config > div { padding-inline: 0 6px; }
-  #liveinfo .current-config > div:nth-child(even) { padding-left: 10px; }
-  #liveinfo .current-config:not(.codex-config) > div:last-child { grid-column: 1/-1; }
+  .client-config-summary, #view-pi .pi-connection { padding-inline: 14px; }
+  .client-config-summary .current-config > div { padding-inline: 0 6px; }
+  .client-config-summary .current-config > div:nth-child(even) { padding-left: 10px; }
+  .client-config-summary .current-config:not(.codex-config) > div:last-child { grid-column: 1/-1; }
   #view-providers .codex-direct-line > .direct-control { flex-wrap: wrap; }
   #view-providers .direct-control > .direct-provider { flex-basis: 100%; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
   #view-providers .codex-models .config-facts { grid-template-columns: minmax(0, 1fr); }
   #prov-grid .note.dev-note { white-space: nowrap; overflow-wrap: normal; }
+}
+
+/* agy uses the same slot controls, with one main and one subagent row. */
+#agy-form { gap: 0; padding: 0; margin: 0; border: 0; }
+#agy-form .agy-slot-line { grid-template-columns: minmax(92px, .65fr) minmax(0, 1.3fr) minmax(0, 1.8fr) minmax(90px, .7fr); padding: 12px 0; }
+#agy-form .agy-slot-line:first-child { padding-top: 0; }
+#agy-form .agy-slot-line + .agy-slot-line { border-top: 1px solid var(--border-soft); }
+#agy-form .model-actions { margin: 0; padding-top: 12px; border-top: 1px solid var(--border-soft); }
+#agy-status { margin: -8px 0 12px; overflow-wrap: anywhere; }
+#agy-status[data-kind="ok"] { color: var(--ok-text); }
+#agy-status[data-kind="warn"] { color: var(--warn-text); }
+#agy-status[data-kind="error"] { color: var(--err-text); }
+@media (max-width: 860px) {
+  #agy-form .agy-slot-line { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #agy-form .agy-slot-line > .slot-ident { grid-column: 1 / -1; }
+}
+@media (max-width: 560px) {
+  #agy-form .agy-slot-line { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* ---- 8. Slot disclosure summary ------------------------------------------- */
