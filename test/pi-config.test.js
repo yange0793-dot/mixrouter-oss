@@ -221,3 +221,15 @@ test('Pi keeps a removed native selection visible while reporting it unavailable
   f.providers[1].enabled = true;
   assert.equal(f.save({ sync: true }).connected, true);
 });
+
+test('Pi 无变化的保存和目录同步不轮换备份，停用子代理渠道不再显示已配置', t => {
+  const f = fixture(t), selection = { model: 'channel/model-a', subagent: 'other/model-a' };
+  f.save(selection);
+  const backups = () => fs.readdirSync(f.directory).filter(name => name.includes('.bak-mixui-')).sort();
+  const before = backups();
+  for (let i = 0; i < 6; i++) f.save(selection);
+  f.save({ sync: true });
+  assert.deepEqual(backups(), before);
+  f.providers[1].enabled = false;
+  assert.equal(f.save({ sync: true }).subagent_configured, false);
+});

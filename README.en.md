@@ -75,10 +75,10 @@ Not a good fit:
   A restricted compatibility mapping lets recorded former default IDs follow slots, including
   an explicit selection of that same ID; unrelated models and other clients are unaffected.
   View the actual provider and model for a conversation in the sessions console and open its request log.
-  Each Claude slot row can edit its backup pool in place: the primary provider
-  always stays first, backup members are tried in order, and saving does not rewrite an existing
-  pool strategy. Codex slots show an explanatory note instead, because the Codex client config
-  they write is single-provider.
+  Claude and Codex slots both edit their backup pool in place: only providers that register the
+  same model are offered, the primary provider always stays first, and backups follow the chosen
+  strategy (priority, round-robin, weighted, least-used, random). Saving keeps the slot's existing
+  tool rules and any strategy you did not change.
 - **Codex auto-compaction threshold.** View, save, or reset the threshold on the Codex page;
   values such as `250k` and `0.5m` are accepted. Only the global `model_auto_compact_token_limit`
   is changed, with a backup before writing. Known context windows show the 90% ceiling;

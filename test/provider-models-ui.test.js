@@ -586,7 +586,7 @@ test('当前配置按接入方式/当前渠道/默认模型分栏,长值保留 t
   assert.match(live, /已写入配置/);
   assert.doesNotMatch(live, /上游连通|上游可用/);
   const css = fs.readFileSync(path.join(__dirname, '../public/styles/providers.css'), 'utf8');
-  assert.match(css, /#liveinfo \.current-config \{\s*display: grid; grid-template-columns:/);
+  assert.match(css, /\.client-config-summary \.current-config \{\s*display: grid; grid-template-columns:/);
   assert.match(css, /\.keypick \{[^}]*padding: 2px 28px 2px 8px;/, '下拉文本留出箭头位置');
   assert.match(css, /#view-providers \.prov-help > summary \{[^}]*display: list-item;/, 'WebKit 保留原生 disclosure 箭头');
 });

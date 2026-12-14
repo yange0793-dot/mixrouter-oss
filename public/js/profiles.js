@@ -92,7 +92,8 @@ function profilesPoolText(pool, name) {
     if (!member || typeof member !== 'object') return '?';
     const provider = typeof member.provider === 'string' ? name(member.provider) : '';
     const model = typeof member.model === 'string' ? member.model : '';
-    return [provider, model].filter(Boolean).join('/') || '?';
+    return ([provider, model].filter(Boolean).join('/') || '?')
+      + (Number.isInteger(member.weight) ? ` ×${member.weight}` : '');
   });
   return names.join('、') + (pool.length > 4 ? ` 等 ${pool.length} 个` : '');
 }
@@ -102,6 +103,7 @@ function profilesEntryText(entry, app = '', raw = false) {
   const name = raw ? id => id : id => profilesProviderName(app, id);
   const parts = [];
   if (typeof entry.provider === 'string' && entry.provider) parts.push(`渠道 ${name(entry.provider)}`);
+  if (Number.isInteger(entry.weight)) parts.push(`主权重 ${entry.weight}`);
   if (entry.model === '' || entry.model === null || entry.model === undefined) parts.push('模型继承渠道默认');
   else if (typeof entry.model === 'string' || typeof entry.model === 'number') parts.push(`模型 ${entry.model}`);
   if (Array.isArray(entry.pool) && entry.pool.length) parts.push(`备池 ${profilesPoolText(entry.pool, name)}`);

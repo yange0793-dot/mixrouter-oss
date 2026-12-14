@@ -556,3 +556,45 @@ test('streamChatAsResponses:一个字都没吐就 [DONE],收尾仍要给出合�
   assert.deepStrictEqual(rawUsages, [null], '未收到上游 usage 时第三参不能是合成的全零对象');
   assert.strictEqual(res.ended, true);
 });
+
+test('Responses 图文交错保持原位，历史拒答可读', () => {
+  const { messages } = wire.responsesToChat({ model: 'm', input: [
+    { role: 'user', content: [{ type: 'input_text', text: '图一' }, { type: 'input_image', image_url: IMG },
+      { type: 'input_text', text: '图二' }, { type: 'input_image', image_url: IMG + 'B' }] },
+    { role: 'assistant', content: [{ type: 'refusal', refusal: '不可用' }] },
+  ] });
+  assert.deepStrictEqual(messages[0].content.map(p => p.text || p.image_url.url), ['图一', IMG, '图二', IMG + 'B']);
+  assert.strictEqual(messages[1].content, '不可用');
+});
+
+test('Chat 文本数组和拒答转换为独立内容，截断状态与整包一致', () => {
+  const resp = wire.chatJsonToResponses({ choices: [{ message: { content: [{ type: 'text', text: '甲' }, '乙'],
+    refusal: '不可用' }, finish_reason: 'length' }] }, 'm');
+  assert.strictEqual(resp.output[0].status, 'incomplete');
+  assert.deepStrictEqual(resp.output[0].content, [{ type: 'output_text', text: '甲乙', annotations: [] },
+    { type: 'refusal', refusal: '不可用' }]);
+  const res = sink(); wire.emitResponsesSse(res, resp);
+  const ev = events(res.text);
+  assert.deepStrictEqual(ev.filter(e => e.type.endsWith('.delta')).map(e => [e.type, e.content_index, e.delta]),
+    [['response.output_text.delta', 0, '甲乙'], ['response.refusal.delta', 1, '不可用']]);
+  assert.strictEqual(ev.find(e => e.type === 'response.refusal.done').refusal, '不可用');
+  assert.strictEqual(ev.at(-1).type, 'response.incomplete');
+});
+
+test('Chat 只有拒答时，JSON 和 SSE 不会变成空成功', async () => {
+  const full = wire.chatJsonToResponses({ choices: [{ message: { content: null, refusal: '不可用' } }] }, 'm');
+  const { res } = await runStream([F({ choices: [{ delta: { refusal: '不可' } }] }),
+    F({ choices: [{ delta: { refusal: '用' }, finish_reason: 'stop' }] }), 'data: [DONE]']);
+  const ev = events(res.text);
+  for (const response of [full, ev.at(-1).response]) {
+    assert.deepStrictEqual(response.output[0]?.content, [{ type: 'refusal', refusal: '不可用' }]);
+  }
+  assert.strictEqual(ev.find(e => e.type === 'response.refusal.done').refusal, '不可用');
+  assert.strictEqual(ev.some(e => e.type === 'response.output_text.delta'), false);
+});
+
+test('Chat SSE 合并同一帧的多行 data，并处理没有终止符的最后一帧', async () => {
+  const { res } = await runStream([': ping\r\ndata: {"choices":[\r', '\ndata: {"delta":{"content":"文"}}]}\r\n\r\n',
+    'data: {"choices":[{ "delta":{"content":"末"}, "finish_reason":"stop"}]}']);
+  assert.strictEqual(events(res.text).at(-1).response.output[0].content[0].text, '文末');
+});

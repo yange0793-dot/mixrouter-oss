@@ -105,20 +105,33 @@ test('switchCodex 已有 0644 文件:写顶层 model/model_provider 与 mixr-* s
   assert.strictEqual((fs.statSync(CODEX_CONFIG).mode & 0o777), 0o600);
 });
 
-test('switchCodex 二次切换:mixr-* 幂等替换,用户 section 原样保留', () => {
+test('switchCodex 保留被当前配置引用的 mixr-* 段,重复切换只替换目标段', () => {
   const before = fs.readFileSync(CODEX_CONFIG, 'utf8');
   const norm = s => s.match(/\[model_providers\.custom\][^[]*/)[0].replace(/\n+$/, '\n');
+  const section = (s, name) => s.match(new RegExp(`\\[model_providers\\.${name}\\][^[]*`))?.[0] || '';
   const customBefore = norm(before);
+  const original = section(before, 'mixr-c1');
+  assert.ok(original, '接管前的直连定义存在');
   const ch2 = { ...CODEX_CHANNEL, id: 'c2', model: 'gpt-5.1' };
   switchCodex(ch2);
-  const text = fs.readFileSync(CODEX_CONFIG, 'utf8');
-  assert.strictEqual(text.match(/\[model_providers\.mixr-/g).length, 1); // 旧 mixr-c1 整段移除
+  let text = fs.readFileSync(CODEX_CONFIG, 'utf8');
+  assert.strictEqual(text.match(/\[model_providers\.mixr-/g).length, 2);
+  assert.strictEqual(section(text, 'mixr-c1'), original, '原直连段保留供接管撤销恢复');
   assert.ok(text.includes('[model_providers.mixr-c2]'));
-  assert.ok(!text.includes('mixr-c1'));
   assert.strictEqual(norm(text), customBefore); // 用户段内容一字不动(分隔空行归一化)
   assert.ok(text.includes('model = "gpt-5.1"'));
   assert.strictEqual(text.match(/^model\s*=/gm).length, 1);               // 顶层 model 原位替换不重复
   assert.strictEqual(text.match(/^model_provider\s*=/gm).length, 1);
+
+  switchCodex({ ...ch2, model: 'gpt-5.2', api_key: 'sk-test-codex-2' });
+  text = fs.readFileSync(CODEX_CONFIG, 'utf8');
+  assert.strictEqual(text.match(/\[model_providers\.mixr-/g).length, 1, '重复切换清理不再引用的旧段');
+  assert.strictEqual(text.match(/\[model_providers\.mixr-c2\]/g).length, 1);
+  assert.equal(section(text, 'mixr-c1'), '', '旧段不再被引用后可清理');
+  assert.match(section(text, 'mixr-c2'), /base_url = "http:\/\/127\.0\.0\.1:9\/v1"/);
+  assert.match(section(text, 'mixr-c2'), /experimental_bearer_token = "sk-test-codex-2"/);
+  assert.ok(text.includes('model = "gpt-5.2"'));
+  assert.strictEqual(norm(text), customBefore);
 });
 
 test('switchCodex TOML 基本字符串转义渠道名', () => {
@@ -141,4 +154,20 @@ test('liveState:切换后 match 为 true,人工改动后漂移为 false', () => 
   cfg.env.ANTHROPIC_BASE_URL = 'http://drifted.example.com';
   fs.writeFileSync(CLAUDE_SETTINGS, JSON.stringify(cfg));
   assert.strictEqual(liveState().claude.match, false);
+});
+
+test('Claude 全新目录能接入，直连和路由均保留已有软链', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mixr-claude-link-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, 'new', 'settings.json'), target = path.join(root, 'custom.json');
+  const manager = require('../lib/clients/manager').createClientManager({ config: { CLAUDE_SETTINGS: file,
+    CODEX_CONFIG: path.join(root, 'config.toml'), ROUTER_URL: 'http://127.0.0.1:8787', ROUTER_TOKEN: 'local' } });
+  manager.switchClaudeRouter();
+  fs.renameSync(file, target); fs.symlinkSync(target, file);
+  const read = () => JSON.parse(fs.readFileSync(target, 'utf8')).env.ANTHROPIC_BASE_URL;
+  manager.switchClaude({ base_url: 'https://direct.example', api_key: 'fixture' });
+  assert.strictEqual(read(), 'https://direct.example');
+  manager.switchClaudeRouter();
+  assert.strictEqual(read(), 'http://127.0.0.1:8787');
+  assert.ok(fs.lstatSync(file).isSymbolicLink());
 });

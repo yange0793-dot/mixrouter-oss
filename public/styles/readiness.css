@@ -216,7 +216,18 @@
 .readiness-slots > .savebar { margin-top: 12px; }
 
 /* ---- 槽位后备池(P 的 #slots-panel 内,和槽位行同一套无框分隔行) ----------- */
-.readiness-slot-pools { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border-soft); }
+.readiness-slot-pools { padding: 0 0 12px; min-width: 0; }
+.readiness-pool-editor h4 { margin: 16px 0 4px; font-size: 13px; }
+.readiness-pool-editor .pool-weight { flex: 0 0 80px; }
+.pool-weight input { width: 80px; max-width: 100%; }
+.pool-suggestion {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px;
+  padding: 6px 0; border-bottom: 1px solid var(--border-soft);
+  color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums;
+}
+.pool-suggestion b { color: var(--text); font-weight: 500; overflow-wrap: anywhere; }
+.pool-suggestion button { margin-left: auto; }
+.readiness-pool-member :is(input,select), .readiness-pool-add-row select { max-width: 100%; min-width: 0; }
 .readiness-slot-pools > h3 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: 0; }
 .readiness-slot-pools > .hint { margin: 4px 0 8px; font-size: 13px; line-height: 1.6; }
 .readiness-pool-row {
@@ -237,9 +248,7 @@
 
 /* 展开的编辑器:一个内嵌块,成员行是细分隔线行,主渠道那一行用淡强调底标出。 */
 .readiness-pool-editor {
-  margin-top: 12px; padding: 12px 16px; background: var(--panel);
-  border: 1px solid var(--border-soft); border-radius: var(--radius-lg);
-  box-shadow: var(--highlight);
+  margin-top: 12px; padding: 12px 8px; border-top: 1px solid var(--border-soft);
 }
 .readiness-pool-list { list-style: none; margin: 0; padding: 0; }
 .readiness-pool-member {
@@ -291,7 +300,7 @@
 /* ---- 宽度档 ---------------------------------------------------------------- */
 /* 宽屏:编辑器和后备池的内容列对齐,身份列留给槽位名。 */
 @media (min-width: 1181px) {
-  .readiness-pool-editor { margin-left: 226px; }
+  .readiness-pool-editor { margin-left: min(10%, 96px); }
 }
 @media (max-width: 860px) {
   .readiness-pool-ident { flex-basis: 100%; }

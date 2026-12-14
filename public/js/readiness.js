@@ -18,8 +18,7 @@
  *   3) 写入与撤销都必须先拿到预览 token、再由用户显式确认。预览过期或服务端拒绝时保留原因,
  *      不把 token 重试到天荒地老。
  *   4) 诊断报告只显示白名单字段的 JSON 文本;不自动读取、不自动上传,下载只在点击后发生。
- *   5) 槽位后备池只改 `pool` 顺序与成员模型:主渠道永远排第一(服务端保证),dropTools 原样带回,
- *      已有非 priority 策略原样保留 —— 不在「编辑后备池」里偷偷改掉用户的其他策略。
+ *   5) 两组后备池共用草稿。主目标与工具规则不变，只有显式调整才改调度策略。
  */
 
 (function () {
@@ -144,7 +143,7 @@
     return provider?.active_key || (provider?.keys || [])[0]?.id || '';
   }
   function readinessSlots() { return rState()?.slots || { claude: [], codex: [] }; }
-  function readinessClaudeSlot(name) { return (readinessSlots().claude || []).find(s => s.name === name) || null; }
+  function poolSlot(name) { return readinessPoolSlotsFor(rCurApp()).find(s => s.name === name); }
 
   function readinessBlockedReason() {
     if (readinessState.inspectError) return '无法检查客户端配置：' + readinessState.inspectError;
@@ -475,6 +474,15 @@
   const R_SLOT_LABEL = { main: 'main 主模型', reviewer: 'reviewer 审查模型', opus: 'opus 槽', sonnet: 'sonnet 槽', haiku: 'haiku 槽', subagent: 'subagent 槽' };
 
   function readinessSlotsFor(app) { return (readinessSlots()[app] || []); }
+  function readinessPoolSlotsFor(app) {
+    const slots = readinessSlotsFor(app);
+    if (app !== 'codex') return slots;
+    const names = new Set(slots.map(slot => slot.name));
+    return [...slots, ...R_SLOT_NAMES.codex.filter(name => !names.has(name)).map(name => ({
+      name, alias: 'mixr-' + name, provider: '', provider_name: '', model: '', configured_model: '',
+      dropTools: [], pool: [], strategy: 'round_robin', _absent: true,
+    }))];
+  }
   function readinessSlotState(app, name) {
     const slot = readinessSlotsFor(app).find(s => s.name === name) || null;
     if (!slot || !slot.provider) return { slot, configured: false, text: '未配置' };
@@ -1247,7 +1255,7 @@
     return rList(slot?.pool).map(item => {
       const provider = typeof item === 'string' ? item : (rIsObj(item) ? item.provider : '');
       const model = rIsObj(item) ? String(item.model || '') : '';
-      return { provider: String(provider || ''), model };
+      return { provider: String(provider || ''), model, weight: item?.weight ?? 1 };
     }).filter(m => m.provider && m.provider !== slot?.provider);
   }
 
@@ -1259,26 +1267,183 @@
     return `<span class="badge info" title="${rEsc('调度策略 strategy=' + strategy)}">后备池 ${pool.length} 个 · ${rEsc(readinessStrategyLabel(strategy))}</span>`;
   }
 
+  function poolStats(stats) {
+    if (!stats) return '暂无样本';
+    const total = stats.ok + stats.failed;
+    return [total ? `成功 ${stats.ok}/${total}` : '', stats.cancelled ? `取消 ${stats.cancelled}` : '',
+      stats.ttfb_samples ? `首响应 P50 ${readinessDuration(stats.ttfb_p50_ms)}（${stats.ttfb_samples}）` : '']
+      .filter(Boolean).join(' · ');
+  }
+
+  function readinessPoolNeedsPrimary(draft) {
+    return !draft.original.provider || !draft.original.model;
+  }
+
+  function readinessPoolPrimaryOptions(draft) {
+    return rList(draft.primaries).find(item => item.provider === draft.primaryProvider)?.models || [];
+  }
+
+  function poolSuggestions(draft) {
+    if (draft.error) return `<p class="msg err">${rEsc(draft.error)} <button type="button" class="small" onclick="readinessPoolRetry()">重试读取</button></p>`;
+    if (readinessPoolNeedsPrimary(draft) && (!draft.primaryProvider || !draft.primaryModel))
+      return '<p class="hint">先选择主渠道和已登记模型，再读取可用的同模型渠道。</p>';
+    if (!draft.samples) return '<p class="hint">读取同模型渠道…</p>';
+    if (draft.samples.primary_required) return '<p class="hint">先选择主渠道和已登记模型。</p>';
+    const { candidates, window, stats } = draft.samples;
+    const list = candidates.map((c, index) => {
+      const provider = providers(draft.app).find(p => p.id === c.provider);
+      if (!provider || provider.enabled === false || draft.members.some(m => m.provider === c.provider)) return '';
+      return `<div class="pool-suggestion"><b>${rEsc(provider.name)}</b>
+        <span class="mono">${rEsc(provider.wire_api || 'anthropic')}</span>
+        <span>${rEsc(poolStats(c.stats))}</span>
+        <button type="button" class="small" onclick="readinessPoolSuggest(${index})" aria-label="加入 ${rEsc(provider.name)}">＋ 加入</button></div>`;
+    }).join('');
+    return `<div class="pool-suggestion"><b>主渠道</b><span>${rEsc(poolStats(stats))}</span></div>
+      ${list || '<p class="hint">没有其他可加入的同模型渠道</p>'}
+      <p class="hint">最近 ${Number(window)} 条网关记录 · 最终落点 · HTTP 首响应仅计一次成功的请求</p>`;
+  }
+
+  async function loadPoolSuggestions(draft) {
+    const requestId = (draft.sampleRequest || 0) + 1;
+    draft.sampleRequest = requestId;
+    const needsPrimary = readinessPoolNeedsPrimary(draft);
+    const hasPrimary = !!(draft.primaryProvider && draft.primaryModel);
+    const query = needsPrimary && hasPrimary
+      ? `&provider=${encodeURIComponent(draft.primaryProvider)}&model=${encodeURIComponent(draft.primaryModel)}`
+      : '';
+    const current = () => readinessState.slot === draft && draft.sampleRequest === requestId;
+    try {
+      const result = await readinessCall(`/api/slots/candidates?app=${draft.app}&name=${encodeURIComponent(draft.name)}${query}`);
+      if (!current()) return;
+      if (needsPrimary && !hasPrimary &&
+          (result?.primary_required !== true || !Array.isArray(result.primary_candidates)))
+        throw new Error('服务端没有返回可选主渠道，请刷新槽位后重试');
+      const expectedProvider = needsPrimary ? draft.primaryProvider : draft.original.provider;
+      const expectedModel = needsPrimary ? draft.primaryModel : draft.original.model;
+      if (!(needsPrimary && !hasPrimary) &&
+          (result?.provider !== expectedProvider || result?.model !== expectedModel))
+        throw new Error('候选与主槽不一致，请重新打开');
+      if (!Array.isArray(result.candidates)) throw new Error('服务端没有返回可用候选，请重试');
+      if (Array.isArray(result.primary_candidates)) draft.primaries = result.primary_candidates;
+      draft.samples = result;
+      draft.error = '';
+    } catch (e) {
+      if (current()) { draft.samples = null; draft.error = e.message; }
+    }
+    if (readinessState.slot !== draft) return;
+    const focusId = document.activeElement?.id || '';
+    if (needsPrimary && !hasPrimary) {
+      readinessRenderPools(true);
+      if (focusId) rEl(focusId)?.focus();
+      return;
+    }
+    const host = rEl('pool-suggestions');
+    if (host && readinessState.slot === draft) host.innerHTML = poolSuggestions(draft);
+    const save = rEl(`readiness-pool-save-${draft.name}`);
+    if (save) {
+      const primaryProvider = needsPrimary ? draft.primaryProvider : draft.original.provider;
+      const primaryModel = needsPrimary ? draft.primaryModel : draft.original.model;
+      save.disabled = readinessState.busy === 'pool' || (needsPrimary &&
+        (!primaryProvider || !primaryModel || draft.samples?.primary_required ||
+         draft.samples?.provider !== primaryProvider || draft.samples?.model !== primaryModel));
+    }
+  }
+
+  function readinessPoolResetCandidates(draft) {
+    draft.sampleRequest = (draft.sampleRequest || 0) + 1;
+    draft.samples = null;
+    draft.error = '';
+    draft.members = [];
+    draft.weight = 1;
+    draft.strategy = 'priority';
+  }
+
+  function readinessPoolPrimaryProvider(name, value) {
+    const draft = readinessState.slot?.name === name ? readinessState.slot : null;
+    if (!draft || !readinessPoolNeedsPrimary(draft)) return;
+    const allowed = !value || rList(draft.primaries).some(item => item.provider === value);
+    if (!allowed) return;
+    draft.primaryProvider = String(value || '');
+    draft.primaryModel = '';
+    readinessPoolResetCandidates(draft);
+    readinessRenderPools(true);
+    rEl(`readiness-pool-primary-provider-${name}`)?.focus();
+  }
+
+  function readinessPoolPrimaryModel(name, value) {
+    const draft = readinessState.slot?.name === name ? readinessState.slot : null;
+    if (!draft || !readinessPoolNeedsPrimary(draft)) return;
+    const model = String(value || '');
+    if (model && !readinessPoolPrimaryOptions(draft).includes(model)) return;
+    draft.primaryModel = model;
+    readinessPoolResetCandidates(draft);
+    readinessRenderPools(true);
+    rEl(`readiness-pool-primary-model-${name}`)?.focus();
+    if (model) loadPoolSuggestions(draft);
+  }
+
+  function readinessPoolRetry() {
+    const draft = readinessState.slot;
+    if (draft) loadPoolSuggestions(draft);
+  }
+
+  function readinessPoolSuggest(index) {
+    const draft = readinessState.slot;
+    const candidate = draft?.samples?.candidates[index];
+    if (!candidate || draft.members.some(m => m.provider === candidate.provider)) return;
+    draft.members.push({ provider: candidate.provider, model: candidate.model, weight: 1 });
+    readinessRenderPools(true);
+  }
+
+  function readinessPoolStrategy(strategy) {
+    if (!readinessState.slot || !Object.hasOwn(R_STRATEGY_LABEL, strategy)) return;
+    readinessState.slot.strategy = strategy;
+    readinessRenderPools(true);
+    rEl('pool-strategy')?.focus();
+  }
+
+  function readinessPoolWeight(index, value) {
+    const draft = readinessState.slot;
+    const item = index < 0 ? draft : draft?.members[index];
+    if (item) item.weight = Number(value);
+  }
+
   function readinessPoolEditorHtml(name, slot) {
     const draft = readinessState.slot?.name === name ? readinessState.slot : null;
     if (!draft) return '';
     const used = new Set([slot?.provider || '', ...draft.members.map(m => m.provider)]);
-    const candidates = readinessProviders().filter(p => p.id !== slot?.provider && !used.has(p.id));
+    const group = providers(draft.app);
+    const eligible = rList(draft.samples?.candidates).filter(candidate =>
+      group.some(provider => provider.id === candidate.provider && provider.enabled !== false));
+    const candidates = eligible.filter(candidate => !used.has(candidate.provider));
     const addOptions = candidates.length
-      ? candidates.map(p => `<option value="${rEsc(p.id)}">${rEsc(p.name)}${p.enabled === false ? '（停用）' : ''}</option>`).join('')
-      : '<option value="">（没有其他 Claude 渠道）</option>';
-    const strategyNote = draft.strategy && draft.strategy !== 'priority' && draft.preserveStrategy
-      ? `<p class="hint readiness-pool-strategy">现有策略是 <b>${rEsc(readinessStrategyLabel(draft.strategy))}</b> <span class="mono">${rEsc(draft.strategy)}</span>：本编辑器只调整后备成员与顺序，保存时原样保留该策略，不会偷偷改成主备顺序（priority）。</p>`
-      : '<p class="hint readiness-pool-strategy">按主备顺序（priority）解释这里的顺序：主渠道优先，失败后依次尝试后备；主渠道始终由服务端排在第一位。</p>';
+      ? candidates.map(candidate => {
+        const provider = group.find(item => item.id === candidate.provider);
+        return `<option value="${rEsc(candidate.provider)}">${rEsc(provider?.name || candidate.provider)}</option>`;
+      }).join('')
+      : '<option value="">没有可用的同模型渠道</option>';
+    const strategyOptions = Object.entries(R_STRATEGY_LABEL).map(([value, label]) =>
+      `<option value="${value}" ${draft.strategy === value ? 'selected' : ''}>${label}</option>`).join('');
+    const weight = (member, index) => draft.strategy !== 'weighted' ? '' :
+      `<label class="field pool-weight">权重<input type="number" min="1" max="1000" step="1" value="${rEsc(member.weight)}" oninput="readinessPoolWeight(${index},this.value)"></label>`;
     const rows = draft.members.map((member, index) => {
-      const provider = readinessProviders().find(p => p.id === member.provider);
-      const models = provider ? (provider.models || [provider.model].filter(Boolean)) : [];
+      const provider = group.find(p => p.id === member.provider);
+      const models = eligible.find(item => item.provider === member.provider)?.models || [];
       const datalist = [...new Set(models.map(rText).filter(Boolean))].map(m => `<option value="${rEsc(m)}"></option>`).join('');
-      const options = readinessProviders().map(p => `<option value="${rEsc(p.id)}" ${p.id === member.provider ? 'selected' : ''}>${rEsc(p.name)}${p.enabled === false ? '（停用）' : ''}</option>`).join('');
+      const options = [
+        ...(provider && !eligible.some(item => item.provider === provider.id) ? [
+          `<option value="${rEsc(provider.id)}" selected>${rEsc(provider.name || provider.id)}（当前不可用或模型不匹配）</option>`,
+        ] : []),
+        ...eligible.filter(item => item.provider === member.provider || !used.has(item.provider)).map(item => {
+          const optionProvider = group.find(p => p.id === item.provider);
+          return `<option value="${rEsc(item.provider)}" ${item.provider === member.provider ? 'selected' : ''}>${rEsc(optionProvider?.name || item.provider)}</option>`;
+        }),
+      ].join('');
       return `<li class="readiness-pool-member">
         <span class="readiness-pool-order" aria-hidden="true">${index + 2}</span>
         <label class="field readiness-pool-provider">渠道<select id="readiness-pool-provider-${name}-${index}" onchange="readinessPoolSetProvider('${rEsc(name)}',${index},this.value)">${options}</select></label>
         <label class="field readiness-pool-model">模型<input type="text" id="readiness-pool-model-${name}-${index}" list="readiness-pool-models-${name}-${index}" value="${rEsc(member.model)}" placeholder="${rEsc(slot?.model ? '跟随主槽模型 ' + slot.model : '跟随主槽模型')}" spellcheck="false" autocomplete="off" oninput="readinessPoolSetModel('${rEsc(name)}',${index},this.value)"><datalist id="readiness-pool-models-${name}-${index}">${datalist}</datalist></label>
+        ${weight(member, index)}
         <div class="readiness-pool-buttons">
           <button class="iconbtn readiness-pool-move" type="button" id="readiness-pool-up-${name}-${index}" aria-label="后备渠道上移" onclick="readinessPoolMove('${rEsc(name)}',${index},-1)" ${index === 0 ? 'disabled' : ''}>↑</button>
           <button class="iconbtn readiness-pool-move" type="button" id="readiness-pool-down-${name}-${index}" aria-label="后备渠道下移" onclick="readinessPoolMove('${rEsc(name)}',${index},1)" ${index === draft.members.length - 1 ? 'disabled' : ''}>↓</button>
@@ -1286,23 +1451,44 @@
         </div>
       </li>`;
     }).join('');
+    const needsPrimary = readinessPoolNeedsPrimary(draft);
+    const primaryProvider = needsPrimary ? draft.primaryProvider : slot?.provider;
+    const primaryModel = needsPrimary ? draft.primaryModel : slot?.model;
+    const primaryOptions = rList(draft.primaries);
+    const chosenPrimary = primaryOptions.find(item => item.provider === draft.primaryProvider);
+    const primaryProviderOptions = [
+      '<option value="">选择主渠道</option>',
+      ...(draft.original.provider && !chosenPrimary ? [
+        `<option value="${rEsc(draft.original.provider)}" selected disabled>${rEsc(draft.original.provider_name || draft.original.provider)}（当前不可用）</option>`,
+      ] : []),
+      ...primaryOptions.map(item => `<option value="${rEsc(item.provider)}" ${item.provider === draft.primaryProvider ? 'selected' : ''}>${rEsc(item.provider_name || item.provider)}</option>`),
+    ].join('');
+    const primaryModelOptions = [
+      '<option value="">选择已登记模型</option>',
+      ...readinessPoolPrimaryOptions(draft).map(model => `<option value="${rEsc(model)}" ${model === draft.primaryModel ? 'selected' : ''}>${rEsc(model)}</option>`),
+    ].join('');
     const primary = `<li class="readiness-pool-member readiness-pool-primary">
       <span class="readiness-pool-order" aria-hidden="true">1</span>
-      <span class="readiness-pool-provider"><b>${rEsc(slot?.provider_name || slot?.provider || '未绑定')}</b></span>
-      <span class="readiness-pool-model mono">${rEsc(slot?.model || '渠道第一个模型')}</span>
-      <span class="badge info">主渠道 · 固定第一</span>
+      ${needsPrimary ? `<label class="field readiness-pool-provider">主渠道<select id="readiness-pool-primary-provider-${name}" onchange="readinessPoolPrimaryProvider('${rEsc(name)}',this.value)">${primaryProviderOptions}</select></label>
+      <label class="field readiness-pool-model">主模型<select id="readiness-pool-primary-model-${name}" onchange="readinessPoolPrimaryModel('${rEsc(name)}',this.value)" ${primaryProvider ? '' : 'disabled'}>${primaryModelOptions}</select></label>`
+        : `<span class="readiness-pool-provider"><b>${rEsc(slot?.provider_name || slot?.provider || '未绑定')}</b></span>
+      <span class="readiness-pool-model mono">${rEsc(slot?.model || '渠道第一个模型')}</span>`}
+      ${weight(draft, -1)}
+      <span class="badge info">${draft.strategy === 'priority' ? '主渠道 · 固定第一' : '主渠道'}</span>
     </li>`;
     return `<div class="readiness-pool-editor" id="readiness-pool-editor-${name}">
+      <div class="readiness-row"><label class="field">调度策略<select id="pool-strategy" onchange="readinessPoolStrategy(this.value)">${strategyOptions}</select></label>
+      <span class="hint">${rEsc({priority: '主渠道优先，失败后按序尝试', round_robin: '每次请求轮换首选渠道', weighted: '按权重分配首选请求', least_used: '活跃会话较少的渠道优先', random: '每次请求随机首选渠道'}[draft.strategy])}</span></div>
       <ol class="readiness-pool-list">${primary}${rows}</ol>
-      ${draft.members.length ? '' : '<p class="hint">还没有后备渠道；保存空列表会把已有后备池清空（主渠道不变）。</p>'}
+      ${!draft.members.length && draft.original.pool?.length ? '<p class="hint">保存后清空后备池，主渠道不变。</p>' : ''}
+      <h4>同模型渠道</h4>
+      <div id="pool-suggestions" aria-live="polite">${poolSuggestions(draft)}</div>
       <div class="readiness-row readiness-pool-add-row">
-        <label class="field readiness-grow">添加后备渠道<select id="readiness-pool-add-${name}">${addOptions}</select></label>
+        <label class="field readiness-grow">手动选渠道<select id="readiness-pool-add-${name}">${addOptions}</select></label>
         <button class="small" type="button" id="readiness-pool-add-btn-${name}" onclick="readinessPoolAdd('${rEsc(name)}')" ${candidates.length ? '' : 'disabled'}>＋ 加到末尾</button>
       </div>
-      ${strategyNote}
-      <p class="hint">后备渠道只在这个槽位的请求上按顺序重试；真实降级取决于上游错误与重试预算，不能保证图片、工具调用等能力和主渠道一致。停用的渠道会被服务端直接跳过。</p>
       <div class="savebar">
-        <button class="small primary" type="button" id="readiness-pool-save-${name}" onclick="readinessPoolSave('${rEsc(name)}')" ${readinessState.busy === 'pool' ? 'disabled' : ''}>${readinessState.busy === 'pool' ? '保存中…' : '保存后备池'}</button>
+        <button class="small primary" type="button" id="readiness-pool-save-${name}" onclick="readinessPoolSave('${rEsc(name)}')" ${readinessState.busy === 'pool' || (needsPrimary && (!primaryProvider || !primaryModel || draft.samples?.primary_required || draft.samples?.provider !== primaryProvider || draft.samples?.model !== primaryModel)) ? 'disabled' : ''}>${readinessState.busy === 'pool' ? '保存中…' : '保存后备池'}</button>
         <button class="small" type="button" id="readiness-pool-cancel-${name}" onclick="readinessPoolCancel()">取消</button>
       </div>
     </div>`;
@@ -1310,11 +1496,8 @@
 
   function readinessPoolsHtml() {
     if (!rState()) return '<p class="hint">等待状态数据；读取到槽位表后这里会显示后备池。</p>';
-    if (rCurApp() !== 'claude') {
-      return `<p class="hint">后备池编辑器只维护 Claude 槽位。Codex 的 main / reviewer 写入客户端配置时是单一渠道，这里不提供编辑入口，避免显示一份客户端不会使用的备份。</p>`;
-    }
-    const slots = readinessSlots().claude || [];
-    if (!slots.length) return '<p class="hint">还没有可编辑的 Claude 槽位。</p>';
+    const slots = readinessPoolSlotsFor(rCurApp());
+    if (!slots.length) return '<p class="hint">暂无已配置的模型槽位</p>';
     const rows = slots.map(slot => {
       const open = readinessState.slot?.name === slot.name;
       const status = readinessState.slotStatus?.name === slot.name ? readinessState.slotStatus : null;
@@ -1322,19 +1505,17 @@
         <div class="readiness-pool-head">
           <div class="readiness-pool-ident"><b>${rEsc(slotLabel(slot.name))}</b><span class="mono">${rEsc(slot.alias || '')}</span></div>
           <div class="readiness-pool-summary">${readinessPoolBadge(slot)}${slot.dropTools?.length ? `<span class="badge off">剥离 ${slot.dropTools.length} 个工具规则</span>` : ''}</div>
-          <button class="small" type="button" id="readiness-pool-edit-${slot.name}" onclick="readinessPoolToggle('${rEsc(slot.name)}')" aria-expanded="${open ? 'true' : 'false'}" ${slot.provider ? '' : 'disabled'}>${open ? '收起后备池' : '编辑后备池'}</button>
+          <button class="small" type="button" id="readiness-pool-edit-${slot.name}" onclick="readinessPoolToggle('${rEsc(slot.name)}')" aria-expanded="${open ? 'true' : 'false'}">${open ? '收起后备池' : (slot.provider ? '编辑后备池' : '配置主槽与后备池')}</button>
         </div>
         ${status ? `<p class="msg ${status.kind === 'err' ? 'err' : status.kind === 'ok' ? 'ok' : 'busy'}" id="readiness-pool-note-${slot.name}" role="status">${rEsc(status.text)}</p>` : ''}
         ${open ? readinessPoolEditorHtml(slot.name, slot) : ''}
       </div>`;
     }).join('');
-    return `<h3>槽位后备池</h3>
-      <p class="hint">主渠道由上面的槽位表决定，固定排第一；这里只维护后备渠道、它们的模型与顺序。保存时原样保留该槽位的工具剥离规则和已有的调度策略。</p>
-      ${rows}`;
+    return rows;
   }
 
   function slotLabel(name) {
-    const labels = { main: '主模型 main', opus: 'Opus 槽', sonnet: 'Sonnet 槽', haiku: 'Haiku 槽', subagent: 'Subagent 槽' };
+    const labels = { main: '主模型 main', reviewer: '审查模型 reviewer', opus: 'Opus 槽', sonnet: 'Sonnet 槽', haiku: 'Haiku 槽', subagent: '子代理 subagent' };
     return labels[name] || name;
   }
 
@@ -1343,9 +1524,15 @@
     readinessSyncEntry();
     const host = rEl('readiness-slot-pools');
     if (!host) return;
-    if (rCurApp() !== 'claude' && readinessState.slot) readinessState.slot = null;
+    const app = rCurApp();
+    if (readinessState.slot?.app !== app) readinessState.slot = null;
+    if (readinessState.slotStatus?.app !== app) readinessState.slotStatus = null;
+    const summary = rEl('pool-summary');
+    const slots = readinessPoolSlotsFor(app);
+    if (summary) summary.textContent = `${slots.filter(s => s.pool?.length).length}/${slots.length} 已配置 · ` +
+      (rState()?.live?.[app]?.router ? '仅槽位别名请求' : '客户端未接入路由，直连不生效');
     if (!force && (readinessState.slot || host.contains?.(document.activeElement))) return;
-    const sig = JSON.stringify([rCurApp(), rState()?.slots?.claude || null]);
+    const sig = JSON.stringify([app, slots]);
     if (!force && sig === readinessState.mountedPoolSig) return;
     readinessState.mountedPoolSig = sig;
     host.innerHTML = readinessPoolsHtml();
@@ -1354,16 +1541,18 @@
   function readinessPoolToggle(name) {
     if (readinessState.slot?.name === name) { readinessState.slot = null; readinessState.slotStatus = null; }
     else {
-      const slot = readinessClaudeSlot(name);
-      if (!slot || !slot.provider) return;
+      const slot = poolSlot(name);
+      if (!slot) return;
       const members = readinessPoolMembersOf(slot);
       const hadPool = Array.isArray(slot.pool) && slot.pool.length > 0;
       readinessState.slot = {
-        name,
-        members,
-        strategy: slot.strategy || (hadPool ? 'priority' : 'priority'),
-        preserveStrategy: hadPool && !!slot.strategy && slot.strategy !== 'priority',
+        name, app: rCurApp(), members, original: slot, weight: slot.weight ?? 1,
+        strategy: hadPool ? slot.strategy || 'priority' : 'priority',
+        primaryProvider: !slot.provider || !slot.model ? slot.provider || '' : '',
+        primaryModel: '', primaries: [], samples: null, error: '',
+        expected: slot._absent ? null : slot,
       };
+      loadPoolSuggestions(readinessState.slot);
       readinessState.slotStatus = null;
       readinessState.focusAfter = '';
     }
@@ -1375,7 +1564,7 @@
   function readinessPoolSetProvider(name, index, value) {
     const draft = readinessState.slot?.name === name ? readinessState.slot : null;
     const member = draft?.members[index];
-    if (!member) return;
+    if (!member || !draft.samples?.candidates?.some(candidate => candidate.provider === value)) return;
     member.provider = String(value || '');
     member.model = '';
     readinessRenderPools(true);
@@ -1393,6 +1582,7 @@
   function readinessPoolMove(name, index, delta) {
     const draft = readinessState.slot?.name === name ? readinessState.slot : null;
     if (!draft) return;
+    if (index < 0 || index >= draft.members.length) return;
     const next = index + delta;
     if (next < 0 || next >= draft.members.length) return;
     const [member] = draft.members.splice(index, 1);
@@ -1416,9 +1606,9 @@
     if (!draft) return;
     const select = rEl('readiness-pool-add-' + name);
     const value = select?.value || '';
-    if (!value) return;
+    if (!value || !draft.samples?.candidates?.some(candidate => candidate.provider === value)) return;
     if (draft.members.some(m => m.provider === value)) return rToast('这个渠道已经在后备池里', 'err');
-    draft.members.push({ provider: value, model: '' });
+    draft.members.push({ provider: value, model: '', weight: 1 });
     readinessRenderPools(true);
     const el = rEl(`readiness-pool-provider-${name}-${draft.members.length - 1}`);
     if (el?.focus) el.focus();
@@ -1432,43 +1622,61 @@
 
   async function readinessPoolSave(name) {
     if (readinessState.busy === 'pool') return;
-    const slot = readinessClaudeSlot(name);
+    const slot = poolSlot(name);
     const draft = readinessState.slot?.name === name ? readinessState.slot : null;
-    if (!slot || !slot.provider || !draft) return;
-    if (typeof putSlot !== 'function') { readinessState.slotStatus = { name, text: '槽位接口未就绪，未保存。', kind: 'err' }; readinessRenderPools(true); return; }
+    if (!slot || !draft) return;
+    const app = draft.app;
+    const fail = text => { readinessState.slotStatus = { app, name, text, kind: 'err' }; readinessRenderPools(true); };
+    if (app !== rCurApp() || slot.provider !== draft.original.provider || slot.model !== draft.original.model ||
+        !!slot._absent !== !!draft.original._absent)
+      return fail('主槽已变化，请重新打开');
+    const needsPrimary = readinessPoolNeedsPrimary(draft);
+    const primaryProvider = needsPrimary ? draft.primaryProvider : slot.provider;
+    const primaryModel = needsPrimary ? draft.primaryModel : (draft.original.configured_model ?? draft.original.model ?? '');
+    if (!primaryProvider || (needsPrimary && !primaryModel)) return fail('先选择主渠道和已登记模型');
+    if (needsPrimary && (draft.samples?.primary_required || draft.samples?.provider !== primaryProvider ||
+        draft.samples?.model !== primaryModel)) return fail('当前主渠道与模型尚未验证；请重新读取候选后再保存');
+    if (draft.strategy === 'weighted' && [draft, ...draft.members].some(m =>
+      !Number.isInteger(m.weight) || m.weight < 1 || m.weight > 1000)) return fail('权重必须是 1–1000 的整数');
     const seen = new Set();
     const members = [];
     for (const member of draft.members) {
-      if (!member.provider || member.provider === slot.provider || seen.has(member.provider)) continue;
+      if (!member.provider || member.provider === primaryProvider || seen.has(member.provider)) return fail('渠道重复或为空');
+      const candidate = draft.samples?.candidates?.find(item => item.provider === member.provider);
+      if (!candidate) return fail(`后备渠道 ${member.provider} 不在当前可用候选中；请移除后再保存`);
+      if (member.model.trim() && !candidate.models?.includes(member.model.trim()))
+        return fail(`后备渠道 ${member.provider} 未登记模型 ${member.model.trim()}`);
       seen.add(member.provider);
-      members.push(member.model && member.model.trim() ? { provider: member.provider, model: member.model.trim() } : { provider: member.provider });
+      members.push({ provider: member.provider, ...(member.model.trim() ? { model: member.model.trim() } : {}),
+        ...(draft.strategy === 'weighted' || member.weight > 1 ? { weight: member.weight } : {}) });
     }
-    const hadPool = Array.isArray(slot.pool) && slot.pool.length > 0;
-    // 已有池的策略原样保留;只有新建池时才写 priority(主用 + 后备)。
-    const strategy = hadPool ? (slot.strategy || 'priority') : 'priority';
+    const strategy = draft.strategy;
     const body = {
-      provider: slot.provider,
-      model: slot.model || '',
+      provider: primaryProvider,
+      model: primaryModel,
+      expected_slot: draft.expected,
+      ...(members.length && (strategy === 'weighted' || draft.original.weight) ? { weight: draft.weight } : {}),
       // 部分更新语义:显式带回 dropTools,避免把用户的剥离规则一起抹掉。
       dropTools: Array.isArray(slot.dropTools) ? slot.dropTools.slice() : [],
       pool: members,
     };
     if (members.length) body.strategy = strategy;
     readinessState.busy = 'pool';
-    readinessState.slotStatus = { name, text: members.length ? '正在保存后备池…' : '正在清空后备池…', kind: '' };
+    readinessState.slotStatus = { app, name, text: members.length ? '正在保存后备池…' : '正在清空后备池…', kind: '' };
     readinessRenderPools(true);
     let ok = false;
     let failure = '';
-    try { ok = await putSlot('claude', name, body); }
+    try { ok = await putSlot(app, name, body); }
     catch (error) { failure = error.message; }
     readinessState.busy = '';
+    if (readinessState.slot !== draft) return;
     if (ok) {
       readinessState.slot = null;
-      readinessState.slotStatus = { name, text: members.length ? `已保存 ${members.length} 个后备渠道（策略：${readinessStrategyLabel(strategy)}）。` : '已清空后备池；主渠道保持不变。', kind: 'ok' };
-      rToast(members.length ? `槽位 ${name} 的后备池已保存` : `槽位 ${name} 的后备池已清空`, 'ok');
+      readinessState.slotStatus = { app, name, text: members.length ? `已保存主渠道与 ${members.length} 个后备渠道（策略：${readinessStrategyLabel(strategy)}）。` : (needsPrimary ? '已保存主槽；尚未添加后备渠道。' : '已清空后备池；主渠道保持不变。'), kind: 'ok' };
+      rToast(members.length ? `槽位 ${name} 的后备池已保存` : (needsPrimary ? `槽位 ${name} 的主渠道已保存` : `槽位 ${name} 的后备池已清空`), 'ok');
     } else {
       const reason = failure || rEl('toast')?.textContent || '服务端拒绝';
-      readinessState.slotStatus = { name, text: '保存失败：' + reason, kind: 'err' };
+      readinessState.slotStatus = { app, name, text: '保存失败：' + reason, kind: 'err' };
     }
     readinessState.mountedPoolSig = '';
     readinessRenderPools(true);
@@ -1692,7 +1900,7 @@
 
     const slotsPanel = rEl('slots-panel');
     const slotsRows = rEl('slots-rows');
-    if (slotsPanel && slotsRows && slotsRows.parentNode === slotsPanel) {
+    if (!rEl('readiness-slot-pools') && slotsPanel && slotsRows && slotsRows.parentNode === slotsPanel) {
       const host = document.createElement('div');
       host.id = 'readiness-slot-pools';
       host.className = 'readiness-slot-pools';
@@ -1749,7 +1957,10 @@
     readinessRunTest, readinessPreviewWrite, readinessApplyWrite,
     readinessUndoPreview, readinessUndoApply, readinessCopyParams,
     readinessPoolToggle, readinessPoolSetProvider, readinessPoolSetModel, readinessPoolMove,
+    readinessPoolPrimaryProvider, readinessPoolPrimaryModel,
+    readinessPoolRetry,
     readinessPoolRemove, readinessPoolAdd, readinessPoolSave, readinessPoolCancel,
+    readinessPoolSuggest, readinessPoolWeight, readinessPoolStrategy,
     readinessReportPreview, readinessReportDownload, readinessSyncButtons, readinessUiState,
   };
   Object.assign(rGlobal, readinessExports);

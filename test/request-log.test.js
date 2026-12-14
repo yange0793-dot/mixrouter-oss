@@ -24,6 +24,16 @@ const entry = over => ({
   ...over,
 });
 
+test('模型池样本隔离渠道组、剔除取消、识别 200 中断，不把重试耗时计给最终渠道', () => {
+  const log = createRequestLog();
+  for (const over of [{ ttfb_ms: 22 }, { attempts: 2, ttfb_ms: 5000 },
+    { err_class: 'cancelled' }, { status: 499 }, { err_class: 'stream_aborted' },
+    { provider_app: 'codex' }, { model_out: 'm-other' }])
+    log.append(entry({ provider_id: 'p', ...over }));
+  assert.deepEqual(log.routeSamples('claude', 'M-out[1m]'), { window: 7,
+    entries: [{ provider: 'p', ok: 2, failed: 1, cancelled: 2, ttfb_samples: 1, ttfb_p50_ms: 22 }] });
+});
+
 test('require 零副作用:不建目录、不建文件、不起定时器', t => {
   const root = tmpDir();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));

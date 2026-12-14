@@ -441,6 +441,10 @@
                 <div class="savebar"><button class="primary" id="slots-apply" onclick="applySlotsClaude()" disabled>应用槽位到客户端</button><span class="msg" id="slots-msg" role="status"></span></div>
               </div>
             </details>
+            <details id="pool-details" class="advanced-slots">
+              <summary>槽位后备池 <span id="pool-summary"></span></summary>
+              <div class="readiness-slot-pools" id="readiness-slot-pools"></div>
+            </details>
             <section class="panel bots-panel" id="bots-panel" aria-labelledby="bots-title" hidden>
               <div class="bots-head"><div><h2 id="bots-title">Bots 模型</h2><p class="hint">按 Bot 名字精确匹配，为每个 Bot 单独选择渠道、模型与可选 Key。</p></div><button class="small" type="button" id="bots-reload" onclick="loadBotsModels()" disabled>重新读取</button></div>
               <p class="hint bots-scope">保存后从下一次 Bot 发言生效，不改主会话、子代理槽位或渠道当前 Key。讨论仍通过 <code>/bots</code> 使用。</p>

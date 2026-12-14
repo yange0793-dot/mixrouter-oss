@@ -428,8 +428,15 @@ test('direct status flags unregistered memory models and conflicting authenticat
   let live = (await request('/api/state', undefined, 'GET')).body.live.codex;
   assert.equal(live.memories.extract_model, 'stale-memory');
   assert.ok(live.warnings.some(warning => warning.includes('stale-memory') && warning.includes('extract_model')));
-  for (const extra of ['env_key = "OTHER_KEY"', 'requires_openai_auth = true']) {
-    fs.writeFileSync(file, text.replace('requires_openai_auth = false', extra));
+  for (const override of [
+    { key: 'env_key', value: 'OTHER_KEY' },
+    { key: 'requires_openai_auth', value: true },
+  ]) {
+    const conflict = config.patch(text, { tables: [{ parts: ['model_providers', 'mixr-native'],
+      values: { [override.key]: override.value } }] });
+    assert.equal(config.parse(conflict).get('model_providers', 'mixr-native', override.key), override.value,
+      `${override.key} 冲突必须确实写入 fixture`);
+    fs.writeFileSync(file, conflict);
     live = (await request('/api/state', undefined, 'GET')).body.live.codex;
     assert.equal(live.match, false);
     assert.equal(live.direct_provider_id, '');

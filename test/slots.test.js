@@ -241,6 +241,74 @@ test('别名解析:精确命中、优先于规则、未知别名落回普通路�
   assert.equal(miss.slot, undefined);
 });
 
+test('Codex 同模型候选、冲突拦截和加权首选贯穿控制台与实际代理', async () => {
+  const primary = mod._state.store.codex[0];
+  mod._state.store.codex.push({ ...primary, id: 'cb', api_key: 'key-backup', model: 'GPT-6' },
+    { ...primary, id: 'off', enabled: false }, { ...primary, id: 'other', model: 'gpt-6-alt' },
+    { ...primary, id: 'missing', api_key: '' });
+
+  const empty = await api('/api/slots/candidates?app=codex&name=main', undefined, 'GET');
+  assert.equal(empty.status, 200, empty.text);
+  assert.equal(empty.data.primary_required, true);
+  assert.deepEqual(empty.data.primary_candidates.map(item => item.provider), ['ca', 'cb', 'other']);
+  assert.deepEqual(empty.data.primary_candidates.find(item => item.provider === 'ca').models, ['gpt-6']);
+  assert.doesNotMatch(empty.text, /key-a|key-c|key-backup/);
+  assert.equal(empty.data.candidates.length, 0);
+  const selected = await api('/api/slots/candidates?app=codex&name=main&provider=ca&model=gpt-6', undefined, 'GET');
+  assert.equal(selected.status, 200, selected.text);
+  assert.equal(selected.data.primary_required, false);
+  assert.deepEqual(selected.data.candidates.map(item => item.provider), ['cb']);
+  assert.deepEqual(selected.data.candidates[0].models, ['GPT-6']);
+  for (const query of [
+    '?app=codex&name=main&provider=off&model=gpt-6',
+    '?app=codex&name=main&provider=missing&model=gpt-6',
+    '?app=codex&name=main&provider=pa&model=gpt-6',
+    '?app=codex&name=main&provider=ca&model=unknown',
+  ]) assert.equal((await api('/api/slots/candidates' + query, undefined, 'GET')).status, 400, query);
+
+  mod._state.slotMap.codex.main = { provider: 'ca' };
+  const candidates = await api('/api/slots/candidates?app=codex&name=main', undefined, 'GET');
+  assert.equal(candidates.status, 200, candidates.text);
+  assert.deepEqual(candidates.data.candidates.map(p => p.provider), ['cb']);
+  assert.doesNotMatch(candidates.text, /key-backup|key-c/);
+  const original = (await api('/api/slots', undefined, 'GET')).data.slots.codex[0];
+  const set = weight => api('/api/slots', { codex: { main: { expected_slot: original, provider: 'ca',
+    weight, pool: [{ provider: 'cb', model: 'GPT-6', weight: 1 }], strategy: 'weighted' } } }, 'PUT');
+  assert.equal((await set(0)).status, 400);
+  const saved = await set(3);
+  assert.equal(saved.status, 200, saved.text);
+  assert.equal(saved.data.slots.codex[0].configured_model, '');
+  assert.equal((await set(1)).status, 409);
+  hits.length = 0;
+  for (let i = 0; i < 8; ++i) {
+    const r = await request(`http://127.0.0.1:${proxyPort()}/v1/responses`, 'POST', { model: 'mixr-main', input: 'hi' });
+    assert.equal(r.status, 200, r.text);
+  }
+  assert.equal(hits.filter(h => h.body.model === 'gpt-6').length, 6);
+  assert.equal(hits.filter(h => h.body.model === 'GPT-6').length, 2);
+});
+
+test('未绑定 Codex 槽位可从已验证主渠道候选初始化，并用 null 防止覆盖并发配置', async () => {
+  const before = await api('/api/slots', undefined, 'GET');
+  assert.equal(before.status, 200);
+  assert.equal(before.data.slots.codex.some(slot => slot.name === 'main'), false);
+  const options = await api('/api/slots/candidates?app=codex&name=main', undefined, 'GET');
+  assert.equal(options.status, 200, options.text);
+  assert.deepEqual(options.data.primary_candidates.map(item => item.provider), ['ca']);
+
+  const selected = await api('/api/slots/candidates?app=codex&name=main&provider=ca&model=gpt-6', undefined, 'GET');
+  assert.equal(selected.status, 200, selected.text);
+  const applied = await api('/api/slots', { codex: { main: { expected_slot: null, provider: 'ca',
+    model: 'gpt-6', pool: [] } } }, 'PUT');
+  assert.equal(applied.status, 200, applied.text);
+  assert.equal(applied.data.slots.codex.find(slot => slot.name === 'main').provider, 'ca');
+
+  const stale = await api('/api/slots', { codex: { main: { expected_slot: null, provider: 'ca',
+    model: 'gpt-6', pool: [] } } }, 'PUT');
+  assert.equal(stale.status, 409, stale.text);
+  assert.equal(mod._state.slotMap.codex.main.provider, 'ca');
+});
+
 test('代理转发:haiku 槽别名按槽位落点送达上游', async () => {
   mod._state.slotMap = { claude: { haiku: { provider: 'pa', model: 'deepseek-v4-flash' } }, codex: { worker: { provider: 'ca' } } };
   hits.length = 0;
