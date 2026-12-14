@@ -1289,7 +1289,7 @@
       return '<p class="hint">先选择主渠道和已登记模型，再读取可用的同模型渠道。</p>';
     if (!draft.samples) return '<p class="hint">读取同模型渠道…</p>';
     if (draft.samples.primary_required) return '<p class="hint">先选择主渠道和已登记模型。</p>';
-    const { candidates, window, stats } = draft.samples;
+    const { candidates, window, stats, unregistered_primary } = draft.samples;
     const list = candidates.map((c, index) => {
       const provider = providers(draft.app).find(p => p.id === c.provider);
       if (!provider || provider.enabled === false || draft.members.some(m => m.provider === c.provider)) return '';
@@ -1298,7 +1298,8 @@
         <span>${rEsc(poolStats(c.stats))}</span>
         <button type="button" class="small" onclick="readinessPoolSuggest(${index})" aria-label="加入 ${rEsc(provider.name)}">＋ 加入</button></div>`;
     }).join('');
-    return `<div class="pool-suggestion"><b>主渠道</b><span>${rEsc(poolStats(stats))}</span></div>
+    return `${unregistered_primary ? '<p class="hint">主槽使用自定义模型名。只列出已登记同名模型的后备渠道。</p>' : ''}
+      <div class="pool-suggestion"><b>主渠道</b><span>${rEsc(poolStats(stats))}</span></div>
       ${list || '<p class="hint">没有其他可加入的同模型渠道</p>'}
       <p class="hint">最近 ${Number(window)} 条网关记录 · 最终落点 · HTTP 首响应仅计一次成功的请求</p>`;
   }
@@ -1328,24 +1329,18 @@
       draft.samples = result;
       draft.error = '';
     } catch (e) {
-      if (current()) { draft.samples = null; draft.error = e.message; }
+      if (!current()) return;
+      draft.samples = null;
+      draft.error = e.message;
     }
-    if (readinessState.slot !== draft) return;
-    const focusId = document.activeElement?.id || '';
-    if (needsPrimary && !hasPrimary) {
-      readinessRenderPools(true);
-      if (focusId) rEl(focusId)?.focus();
-      return;
-    }
-    const host = rEl('pool-suggestions');
-    if (host && readinessState.slot === draft) host.innerHTML = poolSuggestions(draft);
-    const save = rEl(`readiness-pool-save-${draft.name}`);
-    if (save) {
-      const primaryProvider = needsPrimary ? draft.primaryProvider : draft.original.provider;
-      const primaryModel = needsPrimary ? draft.primaryModel : draft.original.model;
-      save.disabled = readinessState.busy === 'pool' || (needsPrimary &&
-        (!primaryProvider || !primaryModel || draft.samples?.primary_required ||
-         draft.samples?.provider !== primaryProvider || draft.samples?.model !== primaryModel));
+    // 推荐、手动添加、已有成员的模型列表和保存按钮都依赖本次候选。
+    const active = document.activeElement;
+    const focusId = rEl('readiness-slot-pools')?.contains(active) && active.id;
+    readinessRenderPools(true);
+    if (focusId) {
+      const next = rEl(focusId);
+      next?.focus({ preventScroll: true });
+      if (active.selectionStart != null) next?.setSelectionRange(active.selectionStart, active.selectionEnd);
     }
   }
 
@@ -1425,14 +1420,14 @@
     const strategyOptions = Object.entries(R_STRATEGY_LABEL).map(([value, label]) =>
       `<option value="${value}" ${draft.strategy === value ? 'selected' : ''}>${label}</option>`).join('');
     const weight = (member, index) => draft.strategy !== 'weighted' ? '' :
-      `<label class="field pool-weight">权重<input type="number" min="1" max="1000" step="1" value="${rEsc(member.weight)}" oninput="readinessPoolWeight(${index},this.value)"></label>`;
+      `<label class="field pool-weight">权重<input id="readiness-pool-weight-${name}-${index}" type="number" min="1" max="1000" step="1" value="${rEsc(member.weight)}" oninput="readinessPoolWeight(${index},this.value)"></label>`;
     const rows = draft.members.map((member, index) => {
       const provider = group.find(p => p.id === member.provider);
       const models = eligible.find(item => item.provider === member.provider)?.models || [];
       const datalist = [...new Set(models.map(rText).filter(Boolean))].map(m => `<option value="${rEsc(m)}"></option>`).join('');
       const options = [
         ...(provider && !eligible.some(item => item.provider === provider.id) ? [
-          `<option value="${rEsc(provider.id)}" selected>${rEsc(provider.name || provider.id)}（当前不可用或模型不匹配）</option>`,
+          `<option value="${rEsc(provider.id)}" selected>${rEsc(provider.name || provider.id)}${draft.samples ? '（当前不可用或模型不匹配）' : ''}</option>`,
         ] : []),
         ...eligible.filter(item => item.provider === member.provider || !used.has(item.provider)).map(item => {
           const optionProvider = group.find(p => p.id === item.provider);

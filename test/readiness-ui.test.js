@@ -602,7 +602,7 @@ test('Codex 后备池：只加入同组候选，保存保留模型继承，换�
   }) : reply(200, { ok: true }));
   h.run("setApp('codex'); readinessPoolToggle('main')");
   await flush();
-  assert.match(h.get('pool-suggestions').innerHTML, /另一个/);
+  assert.match(h.get('readiness-slot-pools').innerHTML, /aria-label="加入 另一个"/);
   assert.doesNotMatch(h.get('readiness-slot-pools').innerHTML, /Alpha/);
   h.run("readinessPoolSuggest(0); readinessPoolSuggest(0); readinessPoolStrategy('weighted'); readinessPoolWeight(-1,3)");
   await h.run("readinessPoolSave('main')");
@@ -654,19 +654,19 @@ test('未绑定 Codex 主槽可显式选模型；候选失败后可恢复，切�
 
   h.run("readinessPoolPrimaryProvider('main','o1'); readinessPoolPrimaryModel('main','gpt-test')");
   await flush();
-  assert.match(h.get('pool-suggestions').innerHTML, /候选暂时不可用/);
-  assert.doesNotMatch(h.get('pool-suggestions').innerHTML, /另一个/);
+  assert.match(h.get('readiness-slot-pools').innerHTML, /候选暂时不可用/);
+  assert.doesNotMatch(h.get('readiness-slot-pools').innerHTML, /aria-label="加入 另一个"/);
 
   h.run("readinessPoolPrimaryModel('main','gpt-test')");
   await flush();
-  assert.match(h.get('pool-suggestions').innerHTML, /另一个/);
+  assert.match(h.get('readiness-slot-pools').innerHTML, /aria-label="加入 另一个"/);
   assert.equal(h.get('readiness-pool-save-main').disabled, false,
     '候选验证完成后，空槽保存按钮必须解除禁用');
   h.run("readinessPoolPrimaryModel('main','gpt-alt')");
-  assert.doesNotMatch(h.get('pool-suggestions').innerHTML, /另一个/, '切换主模型同步清掉旧候选');
+  assert.doesNotMatch(h.get('readiness-slot-pools').innerHTML, /aria-label="加入 另一个"/, '切换主模型同步清掉旧候选');
   await flush();
-  assert.doesNotMatch(h.get('pool-suggestions').innerHTML, /另一个/);
-  assert.match(h.get('pool-suggestions').innerHTML, /没有其他可加入的同模型渠道/);
+  assert.doesNotMatch(h.get('readiness-slot-pools').innerHTML, /aria-label="加入 另一个"/);
+  assert.match(h.get('readiness-slot-pools').innerHTML, /没有其他可加入的同模型渠道/);
 
   h.run("readinessPoolPrimaryModel('main','gpt-test')");
   await flush();
@@ -677,6 +677,32 @@ test('未绑定 Codex 主槽可显式选模型；候选失败后可恢复，切�
     pool: [{ provider: 'o2', model: 'gpt-test' }], strategy: 'priority',
   });
   assert.match(h.get('readiness-slot-pools').innerHTML, /已保存主渠道与 1 个后备渠道/);
+});
+
+test('候选异步返回后同步刷新手动渠道选择框与已有成员模型列表', async () => {
+  const s = fixture();
+  s.providers.claude[0].models = ['claude-other'];
+  for (const provider of s.providers.claude.slice(1)) provider.models.push('claude-special');
+  s.slots.claude[0].pool = [{ provider: 'a2', model: 'claude-special' }];
+  const h = await harness(s);
+  h.fetchStub(async url => url.startsWith('/api/slots/candidates') ? reply(200, {
+    provider: 'a1', model: 'claude-special', unregistered_primary: true, window: 5, stats: null,
+    candidates: [
+      { provider: 'a2', model: 'claude-special', models: ['claude-special', 'claude-back'], stats: null },
+      { provider: 'a3', model: 'claude-special', models: ['claude-special', 'claude-third'], stats: null },
+    ],
+  }) : reply(200, { ok: true }));
+
+  h.run("readinessPoolToggle('main')");
+  await flush();
+  const editor = h.get('readiness-slot-pools').innerHTML;
+  assert.match(editor, /主槽使用自定义模型名/);
+  assert.equal(h.get('readiness-pool-add-btn-main').disabled, false);
+  assert.match(editor, /id="readiness-pool-add-main"><option value="a3">Third/);
+  assert.doesNotMatch(editor, /当前不可用或模型不匹配/);
+  assert.match(editor, /id="readiness-pool-models-main-0"[\s\S]*value="claude-back"/,
+    '异步候选的模型列表应进入已有成员 datalist');
+  assert.doesNotMatch(editor, /没有可用的同模型渠道/);
 });
 
 test('未检测到客户端时给出可复制的接入参数，明文令牌不出现在页面上', async () => {
