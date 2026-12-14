@@ -425,8 +425,18 @@ test('写入先预览再确认，撤销入口展示受管字段与冲突', async
 });
 
 test('后备池保存保留 dropTools 与非 priority 策略，清空时显式传空数组', async () => {
-  const h = await harness();
+  const data = fixture();
+  data.providers.claude.find(provider => provider.id === 'a2').models.push('claude-special');
+  data.providers.claude.find(provider => provider.id === 'a3').models.push('claude-special');
+  const h = await harness(data);
   h.fetchStub(async (url, options) => {
+    if (url.startsWith('/api/slots/candidates')) return reply(200, {
+      provider: 'a1', model: 'claude-special', window: 5, stats: null,
+      candidates: [
+        { provider: 'a2', model: 'claude-special', models: ['claude-back', 'claude-special'], stats: null },
+        { provider: 'a3', model: 'claude-special', models: ['claude-third', 'claude-special'], stats: null },
+      ],
+    });
     if (url === '/api/slots') {
       const patch = JSON.parse(options.body);
       const next = structuredClone(h.getServer());
@@ -444,9 +454,10 @@ test('后备池保存保留 dropTools 与非 priority 策略，清空时显式�
   assert.match(pools, /后备池 1 个 · 轮询/, '显示已有后备池与保留的策略（人话标签）');
   assert.match(pools, /title="调度策略 strategy=round_robin"/, '原始策略值仍可查');
   h.run("readinessPoolToggle('main')");
+  await flush();
   let editor = h.get('readiness-slot-pools').innerHTML;
-  assert.match(editor, /主渠道 · 固定第一/);
-  assert.match(editor, /现有策略是 <b>轮询<\/b> <span class="mono">round_robin<\/span>/, '非 priority 策略要说出来并被保留');
+  assert.doesNotMatch(editor, /固定第一/);
+  assert.match(editor, /value="round_robin" selected>轮询/, '保留并选中原策略');
   assert.match(editor, /Backup/, '已有后备成员出现在草稿里');
   h.get('readiness-pool-add-main').value = 'a3';
   h.run("readinessPoolAdd('main')");
@@ -454,12 +465,14 @@ test('后备池保存保留 dropTools 与非 priority 策略，清空时显式�
   await h.run("readinessPoolSave('main')");
   const first = h.find('/api/slots').at(-1);
   assert.deepEqual(plain(first.body.claude.main), {
+    expected_slot: fixture().slots.claude[0],
     provider: 'a1', model: 'claude-special', dropTools: ['mcp__x'],
     pool: [{ provider: 'a3' }, { provider: 'a2' }], strategy: 'round_robin',
   });
-  assert.match(h.get('readiness-slot-pools').innerHTML, /已保存 2 个后备渠道/);
+  assert.match(h.get('readiness-slot-pools').innerHTML, /已保存主渠道与 2 个后备渠道/);
 
   h.run("readinessPoolToggle('main')");
+  await flush();
   h.run("readinessPoolRemove('main',0)");
   h.run("readinessPoolRemove('main',0)");
   await h.run("readinessPoolSave('main')");
@@ -577,12 +590,93 @@ test('Claude 一键配齐五槽，未配副槽时明说不写别名', async () =
   assert.match(h.get('readiness-body').innerHTML, /已把 main \/ opus \/ sonnet \/ haiku \/ subagent 设为 Alpha/);
 });
 
-test('Codex 不显示后备池编辑入口', async () => {
-  const h = await harness();
-  h.run("setApp('codex'); renderSlots(true)");
-  const poolHtml = h.get('readiness-slot-pools').innerHTML;
-  assert.match(poolHtml, /不提供编辑入口/);
-  assert.equal(poolHtml.includes('readiness-pool-save'), false);
+test('Codex 后备池：只加入同组候选，保存保留模型继承，换组丢弃草稿', async () => {
+  const s = fixture();
+  s.providers.codex.push({ ...s.providers.codex[0], id: 'o2', name: '另一个' });
+  const original = { name: 'main', alias: 'mixr-main', provider: 'o1', model: 'gpt-test', configured_model: '',
+    pool: [], strategy: 'round_robin', dropTools: ['example'] };
+  s.slots.codex.push(original);
+  const h = await harness(s);
+  h.fetchStub(async url => url.startsWith('/api/slots/candidates') ? reply(200, {
+    provider: 'o1', model: 'gpt-test', candidates: [{ provider: 'o2', model: 'gpt-test', models: ['gpt-test'] }], window: 5,
+  }) : reply(200, { ok: true }));
+  h.run("setApp('codex'); readinessPoolToggle('main')");
+  await flush();
+  assert.match(h.get('pool-suggestions').innerHTML, /另一个/);
+  assert.doesNotMatch(h.get('readiness-slot-pools').innerHTML, /Alpha/);
+  h.run("readinessPoolSuggest(0); readinessPoolSuggest(0); readinessPoolStrategy('weighted'); readinessPoolWeight(-1,3)");
+  await h.run("readinessPoolSave('main')");
+  assert.deepEqual(plain(h.find('/api/slots').at(-1).body.codex.main), {
+    expected_slot: original, provider: 'o1', model: '', weight: 3, dropTools: ['example'],
+    strategy: 'weighted', pool: [{ provider: 'o2', model: 'gpt-test', weight: 1 }],
+  });
+  h.run("readinessPoolToggle('main'); setApp('claude'); renderSlots(true)");
+  assert.doesNotMatch(h.get('readiness-slot-pools').innerHTML, /readiness-pool-save|另一个/);
+});
+
+test('未绑定 Codex 主槽可显式选模型；候选失败后可恢复，切模型立即清空旧候选', async () => {
+  const s = fixture();
+  s.providers.codex.push({ ...s.providers.codex[0], id: 'o2', name: '另一个', model: 'gpt-test' });
+  const h = await harness(s);
+  let selectedModelCalls = 0;
+  h.fetchStub(async (url, options = {}) => {
+    if (url.startsWith('/api/slots/candidates')) {
+      const query = new URL(url, 'http://test.local').searchParams;
+      const provider = query.get('provider'), model = query.get('model');
+      if (!provider && !model) return reply(200, { provider: '', model: '', primary_required: true, candidates: [],
+        primary_candidates: [{ provider: 'o1', provider_name: 'Beta', models: ['gpt-test', 'gpt-alt'] },
+          { provider: 'o2', provider_name: '另一个', models: ['gpt-test'] }] });
+      selectedModelCalls++;
+      if (selectedModelCalls === 1) return reply(503, { error: '候选暂时不可用' });
+      if (model === 'gpt-test') return reply(200, { provider, model, primary_required: false, window: 5, stats: null,
+        candidates: [{ provider: 'o2', model: 'gpt-test', models: ['gpt-test'], stats: null }] });
+      return reply(200, { provider, model, primary_required: false, window: 5, stats: null, candidates: [] });
+    }
+    if (url === '/api/slots') {
+      const body = JSON.parse(options.body);
+      const value = body.codex.main;
+      const next = structuredClone(h.getServer());
+      next.slots.codex.push({ name: 'main', alias: 'mixr-main', provider: value.provider,
+        provider_name: 'Beta', model: value.model, configured_model: value.model, enabled: true,
+        pool: value.pool, strategy: value.strategy || 'round_robin', dropTools: value.dropTools || [] });
+      h.updateServer(next);
+      return reply(200, { ok: true, slots: next.slots });
+    }
+    if (url === '/api/state') return reply(200, structuredClone(h.getServer()));
+    return reply(200, { ok: true });
+  });
+
+  h.run("setApp('codex'); readinessPoolToggle('main')");
+  await flush();
+  assert.match(h.get('readiness-slot-pools').innerHTML, /readiness-pool-primary-provider-main/);
+  assert.match(h.get('readiness-slot-pools').innerHTML, /readiness-pool-primary-model-main/);
+  assert.equal(h.get('readiness-pool-save-main').disabled, true, '未选主模型时不能保存');
+
+  h.run("readinessPoolPrimaryProvider('main','o1'); readinessPoolPrimaryModel('main','gpt-test')");
+  await flush();
+  assert.match(h.get('pool-suggestions').innerHTML, /候选暂时不可用/);
+  assert.doesNotMatch(h.get('pool-suggestions').innerHTML, /另一个/);
+
+  h.run("readinessPoolPrimaryModel('main','gpt-test')");
+  await flush();
+  assert.match(h.get('pool-suggestions').innerHTML, /另一个/);
+  assert.equal(h.get('readiness-pool-save-main').disabled, false,
+    '候选验证完成后，空槽保存按钮必须解除禁用');
+  h.run("readinessPoolPrimaryModel('main','gpt-alt')");
+  assert.doesNotMatch(h.get('pool-suggestions').innerHTML, /另一个/, '切换主模型同步清掉旧候选');
+  await flush();
+  assert.doesNotMatch(h.get('pool-suggestions').innerHTML, /另一个/);
+  assert.match(h.get('pool-suggestions').innerHTML, /没有其他可加入的同模型渠道/);
+
+  h.run("readinessPoolPrimaryModel('main','gpt-test')");
+  await flush();
+  h.run('readinessPoolSuggest(0)');
+  await h.run("readinessPoolSave('main')");
+  assert.deepEqual(plain(h.find('/api/slots').at(-1).body.codex.main), {
+    expected_slot: null, provider: 'o1', model: 'gpt-test', dropTools: [],
+    pool: [{ provider: 'o2', model: 'gpt-test' }], strategy: 'priority',
+  });
+  assert.match(h.get('readiness-slot-pools').innerHTML, /已保存主渠道与 1 个后备渠道/);
 });
 
 test('未检测到客户端时给出可复制的接入参数，明文令牌不出现在页面上', async () => {

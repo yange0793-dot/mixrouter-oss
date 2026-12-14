@@ -580,6 +580,7 @@
   function setQuickActive(next) {
     if (!quickItems.length) {
       quickIndex = -1;
+      el('quick-nav-input')?.removeAttribute('aria-activedescendant');
       return;
     }
     quickIndex = (next + quickItems.length) % quickItems.length;

@@ -641,6 +641,7 @@ body[data-client="codex"][data-codex-mode="direct"] #kf-health { display: none; 
 /* One pill per distinct destination. Slot names share the pill instead of repeating
    identical channel/model facts five times; the expanded table remains the editor. */
 #view-providers #slots-details,
+#view-providers #pool-details,
 #view-providers #provider-models-pane > .panel {
   margin-top: 16px; padding: 16px; border: 1px solid var(--border);
   border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--highlight);

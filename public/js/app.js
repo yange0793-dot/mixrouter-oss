@@ -46,8 +46,13 @@ async function api(path, opt = {}) {
   const timer = setTimeout(() => controller.abort(), path.includes('/test') ? 65000 : path.startsWith('/api/usage') ? 60000 : 12000);
   try {
     const r = await fetch(path, { ...opt, headers: { 'Content-Type': 'application/json', ...opt.headers }, signal: controller.signal, cache: 'no-store' });
-    const j = await r.json();
-    if (!r.ok) { const error = new Error(j.error || `HTTP ${r.status}`); error.status = r.status; throw error; }
+    let j;
+    try { j = await r.json(); } catch (error) { if (r.ok) throw error; }
+    if (!r.ok) {
+      const error = new Error(j?.error?.message || (typeof j?.error === 'string' && j.error) || `HTTP ${r.status}`);
+      error.status = r.status;
+      throw error;
+    }
     return j;
   } finally { clearTimeout(timer); }
 }

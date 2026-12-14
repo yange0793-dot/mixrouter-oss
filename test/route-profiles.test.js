@@ -67,6 +67,20 @@ const create = (file, name, apps, map = slotMap()) =>
   profiles.createProfile(file, map, { name, apps, expected_revision: profiles.readProfiles(file).revision });
 const preview = (file, map, id) => profiles.previewProfile(file, map, id, storeOf, validateSlotPut);
 
+test('模型方案保留主备权重，恢复后仍可按比例调度', () => {
+  const file = tmpFile(), map = slotMap();
+  Object.assign(map.claude.main, { weight: 3, strategy: 'weighted' });
+  map.claude.main.pool[0].weight = 1;
+  const id = create(file, 'weighted', ['claude'], map).profiles[0].id;
+  const current = slotMap();
+  const plan = preview(file, current, id);
+  assert.equal(plan.can_apply, true);
+  profiles.applyProfile(file, current, id, { slots_revision: plan.slots_revision,
+    expected_revision: plan.expected_revision, confirm: true }, deps());
+  assert.deepEqual(lastApplied.claude.main, map.claude.main);
+  resetApply();
+});
+
 test('无文件:空表、不写盘;GET 与预览都不创建 profiles.json', () => {
   const file = tmpFile();
   const listed = profiles.listProfiles(file, slotMap());

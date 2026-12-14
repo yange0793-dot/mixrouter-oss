@@ -823,3 +823,21 @@ test('流式:末行 JSON 真截断仍判夭折', async () => {
   assert.ok(!res.text.includes('event: message_stop'));
   assert.ok(res.text.includes('event: error'));
 });
+
+test('Claude → Chat 保留小输出上限和禁用并行工具的要求', () => {
+  for (const limit of [1, 15, 16, 17]) {
+    const request = wire.anthropicToChat({ model: 'm', messages: [], max_tokens: limit,
+      tools: [{ name: 'lookup' }], tool_choice: { type: 'auto', disable_parallel_tool_use: true } });
+    assert.strictEqual(request.max_tokens, limit);
+    assert.strictEqual(request.parallel_tool_calls, false);
+  }
+});
+
+test('Chat → Claude 的多行流式正文和拒答与整包一致', async () => {
+  const up = upstreamFake(), res = sink(), result = relay(up, res);
+  up.write('data: {"choices":[\ndata: {"delta":{"content":"甲"}}]}\n\n');
+  up.end(sse({ choices: [{ delta: { refusal: '拒答' }, finish_reason: 'stop' }] }) + DONE);
+  await result;
+  assert.strictEqual(parseSse(res.text).map(e => e.json?.delta?.text || '').join(''), '甲拒答');
+  assert.strictEqual(wire.chatToAnthropic({ choices: [{ message: { refusal: '拒答' } }] }, 'm').content[0].text, '拒答');
+});

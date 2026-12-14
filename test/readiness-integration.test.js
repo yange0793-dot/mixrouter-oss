@@ -138,3 +138,31 @@ test('槽位故障回退使用明确备用模型，不永久改主用配置', as
   const trace = await api('/api/attempts');
   assert.ok(trace.body.requests.some(item => item.events?.some(event => event.phase === 'retry_wait')));
 });
+
+test('真实接管与撤销保留 Codex 直连渠道定义，并拒绝选回已删除的定义', async () => {
+  populate();
+  const p = { id: 'native', model: 'active', base_url: base, name: 'Native', wire_api: 'responses', enabled: true, api_key: secretA };
+  mod._state.store.codex = [p];
+  mod.switchCodex(p);
+  const file = process.env.MIXR_CODEX_CONFIG;
+  const doc = () => require('../lib/codex-config').read(file).document;
+  const onboard = async (action, token) => {
+    const res = await api('/api/onboarding/codex/' + action, 'POST', token ? { token, confirm: true } : {});
+    assert.equal(res.status, 200, res.text);
+    assert.equal(res.text.includes(secretA), false);
+    return res.body;
+  };
+  const original = doc().get('model_provider');
+  const url = doc().get('model_providers', original, 'base_url');
+  assert.ok(url);
+  await onboard('apply', (await onboard('preview')).token);
+  assert.equal(doc().get('model_provider'), 'mixr-router');
+  assert.ok(doc().get('model_providers', 'mixr-router', 'base_url'));
+  await onboard('undo', (await onboard('undo-preview')).token);
+  assert.equal(doc().get('model_provider'), original);
+  assert.equal(doc().get('model_providers', original, 'base_url'), url);
+  assert.equal(doc().get('model_providers', original, 'experimental_bearer_token'), secretA);
+  await onboard('apply', (await onboard('preview')).token);
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('[model_providers.mixr-native]', '[model_providers.renamed]'));
+  assert.equal((await onboard('undo-preview')).can_undo, false);
+});
