@@ -235,11 +235,11 @@ function writeTmpConfig(dataDir, upstreamBase) {
 
 // 子进程环境:先清掉调用方 shell 里所有 MIXR_/MIXROUTER_/MIXUI_ 残值,再显式给本次要用的
 // ——调用方 shell 里一个陈旧的 MIXR_DATA_DIR 就能让"隔离"变成写真实数据目录。
-// DSH_HOME 同理,但它是已移除的 Harness 集成留下的名字,不带前缀,只能按名剔。
+// 不带前缀的客户端路径也必须剔除，保证 Pi 等配置只从临时 HOME 读取。
 function childEnv(ports, dirs) {
   const env = {};
   for (const [k, v] of Object.entries(process.env)) {
-    if (/^(MIXR_|MIXROUTER_|MIXUI_)/.test(k) || k === 'DSH_HOME') continue;
+    if (/^(MIXR_|MIXROUTER_|MIXUI_)/.test(k) || k === 'DSH_HOME' || k === 'PI_CODING_AGENT_DIR') continue;
     env[k] = v;
   }
   return {

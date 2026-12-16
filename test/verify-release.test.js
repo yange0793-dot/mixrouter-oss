@@ -59,14 +59,14 @@ test('scrubEnv:清掉 MIXR_* 残值,把 HOME/数据目录/TMPDIR 全部重定向
   const env = scrubEnv({
     PATH: '/bin', KEEP_ME: '1',
     MIXR_DATA_DIR: '/real/data', MIXROUTER_PORT: '8787', MIXUI_PORT: '8788',
-    MIXR_ZCODE_CONFIG: '/real-zcode/config.json', DSH_HOME: '/real-dsh',
+    MIXR_ZCODE_CONFIG: '/real-zcode/config.json', DSH_HOME: '/real-dsh', PI_CODING_AGENT_DIR: '/real-pi',
     MIXR_HARNESS_PROFILE: '/real-dsh/profile.yml',
     NODE_OPTIONS: '--require ./leak.js', NODE_PATH: '/leak', NODE_TEST_CONTEXT: 'child-v8',
   }, dirs);
 
   assert.equal(env.PATH, '/bin');
   assert.equal(env.KEEP_ME, '1');
-  for (const key of ['MIXROUTER_PORT', 'MIXUI_PORT', 'NODE_OPTIONS', 'NODE_PATH', 'NODE_TEST_CONTEXT'])
+  for (const key of ['MIXROUTER_PORT', 'MIXUI_PORT', 'PI_CODING_AGENT_DIR', 'NODE_OPTIONS', 'NODE_PATH', 'NODE_TEST_CONTEXT'])
     assert.equal(key in env, false, `${key} 不应被继承`);
   assert.equal(env.HOME, dirs.home);
   assert.equal(env.USERPROFILE, dirs.home);

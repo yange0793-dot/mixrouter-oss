@@ -45,7 +45,7 @@ test('actual mixctl restore dispatch stays dry by default and requires explicit 
   const f = fixture(t), before = snapshot(f.root);
   const run = args => {
     const result = spawnSync(process.execPath, [path.join(__dirname, '..', 'mixctl'), 'restore', ...args], {
-      env: { ...process.env, ...f.opts.env, HOME: f.root }, encoding: 'utf8', timeout: 5000,
+      env: { ...process.env, ...f.opts.env, HOME: f.root, PI_CODING_AGENT_DIR: '' }, encoding: 'utf8', timeout: 5000,
     });
     assert.ifError(result.error);
     assert.doesNotMatch(result.stdout + result.stderr, /live-secret|backup-secret/);
@@ -114,17 +114,97 @@ test('wrong name, directory, symlink, hardlink and arbitrary target are refused'
   assert.throws(() => restoreBackup(f.opts), { code: 'unsafe_path' });
 });
 
-test('live symlink and symlink parent rejected; missing live is not created', t => {
+test('live links, including dangling symlinks, and symlink parents cannot trigger reconstruction', t => {
   const f = fixture(t), real = f.file + '.original';
   fs.renameSync(f.file, real); fs.symlinkSync(real, f.file);
   assert.throws(() => restoreBackup({ ...f.opts, yes: true }), { code: 'unsafe_path' });
   fs.unlinkSync(f.file);
-  assert.throws(() => restoreBackup({ ...f.opts, yes: true }), { code: 'ENOENT' });
-  assert.equal(fs.existsSync(f.file), false);
-  fs.renameSync(real, f.file);
+  fs.symlinkSync(real + '.missing', f.file);
+  assert.throws(() => restoreBackup({ ...f.opts, yes: true }), { code: 'unsafe_path' });
+  assert.equal(fs.readlinkSync(f.file), real + '.missing');
+  fs.unlinkSync(f.file); fs.linkSync(real, f.file);
+  assert.throws(() => restoreBackup({ ...f.opts, yes: true }), { code: 'unsafe_path' });
+  fs.unlinkSync(f.file);
   const alias = path.join(f.root, 'alias'); fs.symlinkSync(f.root, alias);
   assert.throws(() => restoreBackup({ ...f.opts, backup: path.join(alias, path.basename(f.backup)),
-    env: { ...f.opts.env, MIXR_CLAUDE_SETTINGS: path.join(alias, 'settings.json') } }), { code: 'unsafe_path' });
+    env: { ...f.opts.env, MIXR_CLAUDE_SETTINGS: path.join(alias, 'settings.json') }, yes: true }), { code: 'unsafe_path' });
+  assert.equal(fs.existsSync(f.file), false);
+});
+
+for (const [base, sourceMode, expectedMode] of [['settings.json', 0o644, 0o600], ['config.toml', 0o400, 0o400]]) {
+  test(`missing ${base}: preview writes nothing, confirmation creates an independent file without rotation`, t => {
+    const f = fixture(t, base), output = [];
+    fs.unlinkSync(f.file);
+    fs.chmodSync(f.backup, sourceMode);
+    const before = snapshot(f.root);
+    for (const flags of [[], ['--dry-run', '--json']]) {
+      const r = runRestoreCmd([f.backup, ...flags], { ...f.opts, log: line => output.push(line) });
+      assert.equal(r.liveMissing, true);
+      assert.equal(r.identical, false);
+      assert.equal(r.restored, false);
+      assert.equal(r.safetyBackup, null);
+      assert.equal(r.mode, expectedMode.toString(8));
+      assert.match(r.note, /重建/);
+    }
+    assert.deepEqual(snapshot(f.root), before);
+    const result = runRestoreCmd([f.backup, '--yes'], { ...f.opts, log: line => output.push(line) });
+    assert.equal(result.restored, true);
+    assert.equal(result.liveMissing, true);
+    assert.equal(result.safetyBackup, null);
+    assert.match(result.note, /重建/);
+    assert.doesNotMatch(output.join('\n'), /backup-secret|恢复前安全备份:/);
+    assert.equal(fs.readFileSync(f.file, 'utf8'), f.source);
+    assert.equal(fs.statSync(f.file).mode & 0o777, expectedMode);
+    assert.equal(fs.statSync(f.file).nlink, 1);
+    assert.deepEqual(snapshot(f.root).filter(row => row.name !== base), before);
+  });
+}
+
+test('missing live file still requires an existing, validated in-place source', t => {
+  const f = fixture(t);
+  fs.unlinkSync(f.file);
+  for (const [text, code] of [['[]', 'invalid_backup'], [Buffer.from([0xff]), 'invalid_backup'], [Buffer.alloc(MAX_BYTES + 1), 'too_large']]) {
+    fs.writeFileSync(f.backup, text);
+    const before = snapshot(f.root);
+    assert.throws(() => restoreBackup({ ...f.opts, yes: true }), { code });
+    assert.deepEqual(snapshot(f.root), before);
+  }
+  fs.unlinkSync(f.backup);
+  assert.throws(() => restoreBackup({ ...f.opts, yes: true }), { code: 'ENOENT' });
+  assert.deepEqual(fs.readdirSync(f.root), []);
+});
+
+test('a concurrent creator wins even if it appears at the final publication step', t => {
+  const f = fixture(t), link = fs.linkSync;
+  fs.unlinkSync(f.file);
+  t.mock.method(fs, 'linkSync', (from, to) => {
+    fs.writeFileSync(f.file, 'concurrent', { flag: 'wx' });
+    return link(from, to);
+  });
+  assert.throws(() => restoreBackup({ ...f.opts, yes: true }), { code: 'changed_file' });
+  assert.equal(fs.readFileSync(f.file, 'utf8'), 'concurrent');
+  assert.equal(fs.readFileSync(f.backup, 'utf8'), f.source);
+  assert.equal(fs.readdirSync(f.root).length, 2);
+});
+
+test('source change during reconstruction leaves no partial target or temporary file', t => {
+  const f = fixture(t), sync = fs.fsyncSync;
+  fs.unlinkSync(f.file);
+  t.mock.method(fs, 'fsyncSync', fd => {
+    sync(fd);
+    fs.writeFileSync(f.backup, '{"changed":true}');
+  });
+  assert.throws(() => restoreBackup({ ...f.opts, yes: true }), { code: 'changed_file' });
+  assert.deepEqual(fs.readdirSync(f.root), [path.basename(f.backup)]);
+});
+
+test('a failed fsync during reconstruction leaves only the original backup', t => {
+  const f = fixture(t);
+  fs.unlinkSync(f.file);
+  const before = snapshot(f.root);
+  t.mock.method(fs, 'fsyncSync', () => { throw Object.assign(new Error('write failed'), { code: 'EIO' }); });
+  assert.throws(() => restoreBackup({ ...f.opts, yes: true }), { code: 'EIO' });
+  assert.deepEqual(snapshot(f.root), before);
 });
 
 for (const method of ['copyFileSync', 'chmodSync', 'renameSync']) {
@@ -158,16 +238,33 @@ test('TOML supported subset validates full document; malformed or unsupported sy
   assert.doesNotThrow(() => validateToml('"model" = "x#y" # note\n[a."quoted.key"]\nb=true\nn=-1.25e+2\nx=\'local\''));
 });
 
-test('generated Codex config and trusted project tables are supported; arrays explicitly unsupported', t => {
+test('generated Codex config, trusted project tables and one-line string arrays are restorable', t => {
   const f = fixture(t, 'config.toml');
   const { providerSection } = require('../lib/codex-toml');
   const text = ['model = "gpt-test"', 'model_provider = "mixr-test"',
     '[projects."/tmp/trusted.project"]', 'trust_level = "trusted"',
+    '[shell_environment_policy]', 'exclude = ["SAMPLE_VAR"]', 'include_only = []',
+    String.raw`args = [ "a,#]", 'literal\path', "quote\"", "\u0061", ] # after the array`,
     ...providerSection({ section: 'mixr-test', name: 'local', base_url: 'https://example.invalid/v1', api_key: 'not-a-secret', wire_api: 'responses' })].join('\n');
   fs.writeFileSync(f.backup, text);
+  assert.equal(restoreBackup(f.opts).dryRun, true);
   assert.equal(restoreBackup({ ...f.opts, yes: true }).restored, true);
-  fs.writeFileSync(f.backup, 'sandbox_workspace_write = ["/tmp/trusted"]');
-  assert.throws(() => restoreBackup(f.opts), { code: 'unsupported_toml' });
+  assert.equal(fs.readFileSync(f.file, 'utf8'), text);
+});
+
+test('invalid and unsupported arrays are rejected before rebuilding a missing Codex file', t => {
+  const f = fixture(t, 'config.toml');
+  fs.unlinkSync(f.file);
+  for (const value of ['[1]', '["a", true]', '[["x"]]', '[{a="x"}]', '[,]', '[,"a"]', '["a",,]',
+    '["a" "b"]', '["a"] junk', '["a"]\u00a0', '["a"', '["a" # ]', '[\n"a"\n]', '["""x"""]', '["\\q"]',
+    '["\\uD83D\\uDE00"]', '["\\uD800"]', '["a"]\nx = []', '["a"]\n[x]\ny=1']) {
+    fs.writeFileSync(f.backup, `x = ${value}\n`);
+    const before = snapshot(f.root);
+    for (const yes of [false, true]) {
+      assert.throws(() => restoreBackup({ ...f.opts, yes }), { code: 'unsupported_toml' }, value);
+    }
+    assert.deepEqual(snapshot(f.root), before);
+  }
 });
 
 test('a wider Codex parser does not widen the restore safety boundary', t => {
@@ -206,6 +303,32 @@ test('providers validates group and entry types and supports legacy arrays', t =
     fs.writeFileSync(backup, JSON.stringify(value));
     assert.match(restoreBackup({ ...opts, yes: true }).note, /重启 mixrouter/);
   }
+});
+
+test('missing providers and Pi files retain their own format checks', t => {
+  const f = fixture(t), pi = path.join(f.root, 'pi');
+  fs.mkdirSync(pi);
+  const env = { ...f.opts.env, PI_CODING_AGENT_DIR: pi };
+  for (const [file, invalid, valid] of [
+    [path.join(f.root, 'providers.json'), [{}], { claude: [], codex: [] }],
+    [path.join(pi, 'models.json'), [[], { providers: [] }, { providers: { mixrouter: { models: {} } } }], { providers: {} }],
+    [path.join(pi, 'settings.json'), [[], null], { theme: 'custom' }],
+  ]) {
+    const backup = file + '.bak-mixui-20260101-120000';
+    const opts = { ...f.opts, env, backup, yes: true };
+    for (const data of invalid) {
+      fs.writeFileSync(backup, JSON.stringify(data));
+      const before = snapshot(path.dirname(file));
+      assert.throws(() => restoreBackup(opts), { code: 'invalid_backup' });
+      assert.deepEqual(snapshot(path.dirname(file)), before);
+    }
+    fs.writeFileSync(backup, JSON.stringify(valid));
+    const result = restoreBackup(opts);
+    assert.equal(result.liveMissing, true);
+    assert.equal(result.safetyBackup, null);
+    assert.deepEqual(fs.readFileSync(file), fs.readFileSync(backup));
+  }
+  assert.equal(fs.readFileSync(f.file, 'utf8'), f.old);
 });
 
 test('silent safety-backup chmod failure cannot report restore success', t => {

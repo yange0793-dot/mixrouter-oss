@@ -40,21 +40,41 @@ def compress(raw, source_format, target, enforce_cap):
             result = encode("PNG", optimize=True)
             return result if len(result) <= target else b""
 
-        qualities = (90, 82, 72, 60, 48, 36, 28) if enforce_cap else (90,)
-        for quality in qualities:
-            if source_format == "WEBP":
+        if source_format == "WEBP":
+            for quality in (90, 82, 72, 60, 48, 36, 28) if enforce_cap else (90,):
                 result = encode("WEBP", quality=quality, method=4)
-            else:
-                if image.mode not in ("L", "RGB"):
-                    image = image.convert("L" if image.mode == "LA" else "RGB")
-                try:
-                    result = encode("JPEG", quality=quality, subsampling=0, optimize=True)
-                except OSError:
-                    # A dense image can exhaust Pillow's optimized JPEG buffer.
-                    result = encode("JPEG", quality=quality, subsampling=0)
+                if len(result) <= target:
+                    return result
+            return b""
+
+        if image.mode not in ("L", "RGB"):
+            image = image.convert("L" if image.mode == "LA" else "RGB")
+
+        def jpeg(quality):
+            try:
+                return encode("JPEG", quality=quality, subsampling=0, optimize=True)
+            except OSError:
+                # A dense image can exhaust Pillow's optimized JPEG buffer.
+                return encode("JPEG", quality=quality, subsampling=0)
+
+        result = jpeg(90)
+        if len(result) <= target:
+            return result
+        if not enforce_cap:
+            return b""
+
+        # Probe at most three more JPEG qualities within the encoder deadline.
+        # Keep only a measured fit. WebP sizes are less predictable.
+        qualities = (28, 36, 48, 60, 72, 82)
+        lo, hi, best = 0, len(qualities), b""
+        while lo < hi:
+            mid = (lo + hi - 1) // 2
+            result = jpeg(qualities[mid])
             if len(result) <= target:
-                return result
-        return b""
+                best, lo = result, mid + 1
+            else:
+                hi = mid
+        return best
 
 
 if __name__ == "__main__":

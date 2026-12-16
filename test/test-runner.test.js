@@ -32,7 +32,7 @@ test('测试入口:隔离 HOME/数据/客户端与 tmp,不继承现役路由旋�
   const root = fixture(t);
   const parent = { PATH: '/bin', HOME: '/real-home', MIXR_DATA_DIR: '/real-data',
     MIXROUTER_PORT: '8787', MIXUI_PORT: '8788', NODE_OPTIONS: '--trace-warnings', NODE_TEST_CONTEXT: 'child-v8',
-    DSH_HOME: '/real-dsh' };
+    DSH_HOME: '/real-dsh', PI_CODING_AGENT_DIR: '/real-pi' };
   const saved = { ...parent };
   const env = testEnv(parent, root);
   assert.deepEqual(parent, saved);
@@ -44,6 +44,7 @@ test('测试入口:隔离 HOME/数据/客户端与 tmp,不继承现役路由旋�
   for (const key of ['MIXR_ZCODE_CONFIG', 'DSH_HOME', 'MIXR_HARNESS_PROFILE']) {
     assert.equal(env[key], undefined, `${key} 不该再出现在测试环境里`);
   }
+  assert.equal(env.PI_CODING_AGENT_DIR, undefined);
   assert.equal(env.MIXROUTER_ALT_PORTS, undefined);
   assert.equal(env.NODE_TEST_CONTEXT, undefined);
   assert.equal(env.MIXR_SESSION_LABEL, undefined);

@@ -15,7 +15,7 @@
 //   - chat SSE 在 [DONE] 之后还继续收 → 收尾后重复写响应
 // 全部纯内存,不连上游、不读配置。
 const { test } = require('node:test');
-const assert = require('node:assert');
+const assert = require('node:assert/strict');
 const { PassThrough } = require('node:stream');
 
 const wire = require('../lib/wire-openai-bridge.js');
@@ -72,6 +72,55 @@ test('responsesToChat:instructions→system、developer→system、工具调用/
   assert.strictEqual(cc.tools.length, 1, '非 function 工具丢弃');
   assert.deepStrictEqual(cc.tool_choice, { type: 'function', function: { name: 'f' } });
   assert.strictEqual(cc.parallel_tool_calls, true);
+});
+
+test('responsesToChat:混用 web_search 与命名空间自定义工具时只转换可调用的工具,不改写指令或追加 system', () => {
+  const input = '第一行\n"第二行"';
+  const body = { model: 'm', instructions: '原指令',
+    tools: [{ type: 'web_search' }, { type: 'namespace', name: 'editor', tools: [{ type: 'custom', name: 'patch' }] }],
+    tool_choice: { type: 'custom', namespace: 'editor', name: 'patch', disable_parallel_tool_use: true },
+    parallel_tool_calls: true, input: [
+      { role: 'user', content: '修改' }, { type: 'web_search_call' },
+      { type: 'custom_tool_call', namespace: 'editor', name: 'patch', call_id: 'p', input },
+      { type: 'custom_tool_call_output', call_id: 'p', output: '完成' },
+    ] };
+  const cc = wire.responsesToChat(body);
+  assert.deepStrictEqual(cc.tools.map(t => [t.type, t.function.name]), [['function', 'editor__patch']]);
+  assert.deepStrictEqual(cc.tool_choice, { type: 'function', function: { name: 'editor__patch' } });
+  assert.strictEqual(cc.parallel_tool_calls, false);
+  assert.deepStrictEqual(cc.messages, [
+    { role: 'system', content: '原指令' }, { role: 'user', content: '修改' },
+    { role: 'assistant', content: '', tool_calls: [{ type: 'function', id: 'p',
+      function: { name: 'editor__patch', arguments: JSON.stringify({ input }) } }] },
+    { role: 'tool', tool_call_id: 'p', content: '完成' },
+  ]);
+});
+
+test('responsesToChat:只有服务端工具时不增加消息,不残留工具选择或并行参数', () => {
+  const cc = wire.responsesToChat({ model: 'm', input: 'q', tools: [{ type: 'web_search' }],
+    tool_choice: { type: 'web_search', disable_parallel_tool_use: true }, parallel_tool_calls: true });
+  assert.deepStrictEqual(cc.messages, [{ role: 'user', content: 'q' }]);
+  for (const key of ['tools', 'tool_choice', 'parallel_tool_calls']) assert.strictEqual(Object.hasOwn(cc, key), false, key);
+});
+
+test('responsesToChat:按渠道声明的推理档位匹配,优先降档,无更低档时用最低可用档', () => {
+  const provider = { supported_reasoning_levels: [{ effort: 'high' }, 'low', { effort: 'xhigh' }] };
+  for (const [effort, expected] of [['medium', 'low'], ['minimal', 'low'], ['high', 'high'], ['max', 'xhigh']]) {
+    const body = { model: 'm', input: 'q', reasoning: { effort } };
+    assert.strictEqual(wire.responsesToChat(body, provider).reasoning_effort, expected, effort);
+    assert.strictEqual(body.reasoning.effort, effort);
+  }
+  assert.strictEqual(wire.responsesToChat({ input: 'q' }, provider).reasoning_effort, undefined);
+  assert.strictEqual(wire.responsesToChat({ input: 'q', reasoning: { effort: 'unknown' } }, provider).reasoning_effort, undefined);
+});
+
+test('responsesToChat:未声明能力时只兼容已知受限模型,显式声明优先', () => {
+  for (const effort of ['medium', 'minimal']) {
+    const body = { model: 'deepseek-v4-1-flash', input: 'q', reasoning: { effort } };
+    assert.strictEqual(wire.responsesToChat(body).reasoning_effort, 'low');
+    assert.strictEqual(wire.responsesToChat(body, { supported_reasoning_levels: [{ effort }] }).reasoning_effort, effort);
+    assert.strictEqual(wire.responsesToChat({ ...body, model: 'other' }).reasoning_effort, effort);
+  }
 });
 
 test('responsesToChat:未知 item 一律忽略,不原样透传(透传就是上游 400)', () => {
@@ -266,6 +315,18 @@ test('并行工具输出:两条 tool 消息先全部落地,图片 user 消息排
   assert.deepStrictEqual(cc.messages.slice(2, 4).map(m => m.tool_call_id), ['a', 'b']);
   assert.strictEqual(cc.messages[3].content, 'b');
   assert.deepStrictEqual(cc.messages[4].content.map(p => p.image_url.url), [IMG, 'data:image/png;base64,BB']);
+});
+
+test('并行工具输出:跳过 web_search_call 时不把图片提前插到两条结果之间', () => {
+  const cc = wire.responsesToChat({ model: 'm', input: [
+    '看图', { type: 'custom_tool_call', call_id: 'c1', name: 'shot', input: 'screen' },
+    { type: 'function_call', call_id: 'c2', name: 'read', arguments: '{}' },
+    toolOut([{ type: 'input_image', image_url: IMG }], { type: 'custom_tool_call_output' }),
+    { type: 'web_search_call' }, toolOut('done', { call_id: 'c2' }), '继续',
+  ] });
+  assert.deepStrictEqual(cc.messages.map(m => m.role), ['user', 'assistant', 'tool', 'tool', 'user', 'user']);
+  assert.deepStrictEqual(cc.messages[4].content, [{ type: 'image_url', image_url: { url: IMG } }]);
+  assert.strictEqual(cc.messages[5].content, '继续');
 });
 
 test('工具输出图片:不改动调用方传入的 input(不复制/不修改)', () => {

@@ -5,9 +5,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { createPiClient } = require('../lib/clients/pi');
+const { restoreBackup } = require('../lib/backup/restore');
 
 function fixture(t) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mixr-pi-config-'));
+  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mixr-pi-config-')));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const modelsFile = path.join(directory, 'models.json'), settingsFile = path.join(directory, 'settings.json');
   const providers = [
@@ -232,4 +233,36 @@ test('Pi 无变化的保存和目录同步不轮换备份，停用子代理渠�
   assert.deepEqual(backups(), before);
   f.providers[1].enabled = false;
   assert.equal(f.save({ sync: true }).subagent_configured, false);
+});
+
+test('Pi 保存产生的两份备份可分别预览和原位恢复，保留第三方配置和恢复前版本', t => {
+  const f = fixture(t);
+  fs.writeFileSync(f.modelsFile, '{"providers":{"custom":{"apiKey":"original-secret"}}}\n');
+  fs.writeFileSync(f.settingsFile, '{"defaultProvider":"custom","defaultModel":"prior","theme":"system"}\n');
+  const files = [[f.modelsFile, 'pi-models'], [f.settingsFile, 'pi-settings']];
+  const originals = files.map(([file]) => fs.readFileSync(file));
+  f.save({ model: 'channel/model-b', subagent: 'other/model-a' });
+  const backups = fs.readdirSync(f.directory).filter(name => name.includes('.bak-mixui-'));
+  assert.equal(backups.length, 2);
+  const opts = { root: f.directory, home: f.directory, env: { PI_CODING_AGENT_DIR: f.directory } };
+  for (const [index, [file, targetId]] of files.entries()) {
+    const name = backups.find(n => n.startsWith(path.basename(file) + '.'));
+    const backup = path.join(f.directory, name);
+    const live = fs.readFileSync(file);
+    const preview = restoreBackup({ ...opts, backup });
+    assert.equal(preview.targetId, targetId);
+    assert.equal(preview.file, file);
+    assert.equal(preview.dryRun, true);
+    assert.deepEqual(fs.readFileSync(file), live);
+    if (file === f.settingsFile) {
+      assert.throws(() => restoreBackup({ ...opts, backup: name, yes: true }), { code: 'undecidable_target' });
+    }
+    const result = restoreBackup({ ...opts, backup: name, file, yes: true });
+    assert.equal(result.restored, true);
+    assert.match(result.note, /重启 Pi/);
+    assert.doesNotMatch(JSON.stringify([preview, result]), /original-secret|private-token|Claude/);
+    assert.deepEqual(fs.readFileSync(result.safetyBackup), live);
+    assert.deepEqual(fs.readFileSync(file), originals[index]);
+    assert.deepEqual(fs.readFileSync(backup), originals[index]);
+  }
 });

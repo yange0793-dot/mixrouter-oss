@@ -91,7 +91,7 @@
     start: '已接收，正在路由',
     attempt: '等待上游响应头',
     response: '已收到响应头，正在转发',
-    error: '这一发失败',
+    error: '本次尝试失败',
     retry_wait: '等待后重试',
     finished: '已结束',
   };
@@ -127,22 +127,53 @@
   }
 
   // 时间线圆点的基调只从固定枚举推出(阶段名 + 状态码区间),不把任何服务端文本拼进 class。
+  const cancelled = ev => ev.code === 'cancelled' || ev.code === 'client_closed' || Number(ev.status) === 499;
+
   function eventTone(ev) {
     const status = Number(ev.status) || 0;
+    if (cancelled(ev)) return '';
+    if (ev.phase === 'response' && status >= 400) return ' class="is-err"';
     if (ev.phase === 'error' || (ev.phase === 'finished' && (status >= 400 || !!ev.code))) return ' class="is-err"';
     if (ev.phase === 'retry_wait') return ' class="is-wait"';
     if (ev.phase === 'response' || (ev.phase === 'finished' && status > 0 && status < 400)) return ' class="is-ok"';
     return '';
   }
 
-  function eventLine(ev) {
+  // 时间来自同一条请求的事件。窗口裁掉起点或时钟倒退时不填耗时。
+  function timingLabels(events) {
+    const labels = new Map();
+    let attempt, wait;
+    function elapsed(from, to, label) {
+      if (!from) return;
+      const duration = Date.parse(to.ts) - Date.parse(from.ts);
+      if (Number.isFinite(duration) && duration >= 0) labels.set(from, `${label} ${ms(duration)}`);
+    }
+    for (const ev of events) {
+      if (ev.phase === 'attempt') {
+        elapsed(wait, ev, '实际间隔');
+        wait = null;
+        attempt = ev;
+      } else if (ev.phase === 'response' && attempt && ev.attempt === attempt.attempt) {
+        const duration = Date.parse(ev.ts) - Date.parse(attempt.ts);
+        if (Number.isFinite(duration) && duration >= 0) labels.set(ev, `响应头 ${ms(duration)}`);
+      } else if (['error', 'retry_wait', 'finished'].includes(ev.phase)) {
+        if (ev.phase === 'finished' || ev.attempt === attempt?.attempt) elapsed(attempt, ev, '本次');
+        attempt = null;
+        if (ev.phase === 'retry_wait') wait = ev;
+      }
+    }
+    return labels;
+  }
+
+  function eventLine(ev, timings) {
     const parts = [];
     if (ev.attempt) parts.push(`#${ev.attempt}`);
     if (ev.provider_id) parts.push(ev.provider_id);
     if (ev.model) parts.push(ev.model);
     if (ev.status) parts.push(String(ev.status));
     if (ev.code) parts.push(ev.code);
-    if (ev.wait_ms) parts.push(`等 ${ms(ev.wait_ms)}`);
+    if (ev.phase === 'retry_wait' && ev.wait_ms != null) parts.push(`计划 ${ms(ev.wait_ms)}`);
+    if (timings.has(ev)) parts.push(timings.get(ev));
     const when = clock(ev.ts);
     return `<li${eventTone(ev)}><time>${esc(when)}</time><b>${esc(PHASE_TEXT[ev.phase] || ev.phase || '')}</b>
       <span class="mono">${esc(parts.join(' · '))}</span></li>`;
@@ -208,7 +239,10 @@
     const hiddenCount = events.length - tail.length;
     // 状态码单独染一个基调:一眼能分出成功与失败,不用逐字读数字。
     const code = Number(trace.status);
-    const codeCls = !code ? '' : code >= 400 ? ' err' : ' ok';
+    const codeCls = cancelled(trace) ? '' : trace.code || code >= 400 ? ' err' : code ? ' ok' : '';
+    const timings = open && timingLabels(events);
+    const last = open && [...events].reverse().find(e => e.phase === 'attempt');
+    const target = last && [`最后尝试 #${last.attempt}`, last.provider_id, last.model].filter(Boolean).join(' · ');
     return `<article class="attempt-card done${open ? ' open' : ''}" data-id="${esc(trace.id)}">
       <header>
         <button type="button" class="attempt-toggle" aria-expanded="${open ? 'true' : 'false'}"
@@ -220,9 +254,10 @@
         ${trace.code ? `<span class="cool" title="失败分类 ${esc(trace.code)}">${esc(errLabel(trace.code))}</span>` : ''}
       </header>
       ${open ? `<div class="attempt-detail">
+        ${target ? `<p class="mono">${esc(target)}</p>` : ''}
         <p class="mono">request_id ${esc(trace.id)}</p>
         ${hiddenCount > 0 ? `<p class="hint attempt-truncated">更早的 ${hiddenCount} 步未显示（下面是最新 ${TAIL} 步）</p>` : ''}
-        <ol class="attempt-events">${tail.map(eventLine).join('')}</ol>
+        <ol class="attempt-events">${tail.map(ev => eventLine(ev, timings)).join('')}</ol>
         ${trace.status >= 400 || trace.code ? guidanceBlock(trace) : ''}
       </div>` : ''}
     </article>`;

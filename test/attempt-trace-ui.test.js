@@ -230,6 +230,42 @@ test('终态时长过一分钟写成 1m05s,事件时间按本地时区显示到�
   assert.ok(panel.querySelector('#attempt-flow-done').innerHTML.includes(`<time>${local}</time>`));
 });
 
+test('多次尝试分别计时，实际重试间隔和计划等待分开，HTTP 200 断流不标成功', async () => {
+  const step = (t, phase, attempt, more) => ({ ts: new Date(1700000000000 + t).toISOString(), phase, attempt, ...more });
+  const done = trace({ terminal: true, status: 200, code: 'stream_aborted', events: [
+    step(0, 'start'), step(10, 'attempt', 1, { provider_id: 'a' }),
+    step(80, 'response', 1, { status: 503 }), step(100, 'error', 1),
+    step(101, 'retry_wait', 1, { wait_ms: 200 }), step(315, 'attempt', 2, { provider_id: 'b', model: 'm' }),
+    step(365, 'response', 2, { status: 200 }), step(900, 'finished', 0, { status: 200, code: 'stream_aborted' }),
+  ] });
+  const h = harness({ traces: [done] });
+  h.sandbox.AttemptFlow.mount();
+  await settle();
+  const panel = h.document.getElementById('attempt-flow');
+  panel.emit('click', { target: { closest: () => ({ getAttribute: () => done.id }) } });
+  await settle();
+  const html = panel.querySelector('#attempt-flow-done').innerHTML;
+  for (const s of ['attempt-code err', '最后尝试 #2 · b · m', '本次 90ms', '本次 585ms', '响应头 50ms', '计划 200ms', '实际间隔 214ms'])
+    assert.ok(html.includes(s), s);
+  assert.ok(!html.includes('attempt-code ok'));
+});
+
+test('取消保留中性状态，缺少尝试起点时不估算耗时', async () => {
+  const done = trace({ terminal: true, status: 200, code: 'cancelled', events: [
+    { phase: 'response', ts: '2026-01-01T00:00:00Z', attempt: 3, status: 200 },
+    { phase: 'finished', ts: '2026-01-01T00:00:02Z', code: 'cancelled', status: 200 },
+  ] });
+  const h = harness({ traces: [done] });
+  h.sandbox.AttemptFlow.mount();
+  await settle();
+  const panel = h.document.getElementById('attempt-flow');
+  panel.emit('click', { target: { closest: () => ({ getAttribute: () => done.id }) } });
+  await settle();
+  const html = panel.querySelector('#attempt-flow-done').innerHTML;
+  assert.ok(html.includes('class="attempt-code">200'));
+  assert.doesNotMatch(html, /本次 \d|响应头 \d|最后尝试|NaN/);
+});
+
 test('终态卡片的失败分类用诊断表同一张对照表显示人话标签,单独加载时原样显示原始枚举', async () => {
   const done = trace({ id: 'done-4', terminal: true, status: 502, code: 'upstream_server', duration_ms: 900 });
   const h = harness({ traces: [done] });

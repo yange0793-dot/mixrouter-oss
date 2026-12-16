@@ -46,18 +46,15 @@ Not a good fit:
 
 ## What it does
 
-- **Two protocols, one port.** Claude Code's `/v1/messages` and Codex's `/v1/responses` and
-  `/v1/chat/completions` all go to `127.0.0.1:8787` and are dispatched by exact model name.
-- **Fixed selection order.** A recognised compaction request, then a slot alias
-  (`mixr-<slot>`), then the single enabled and valid provider that registered that exact model
-  name, then a `provider/model` prefix fallback. There is no substring matching, no configurable
+- **One local port.** Claude Code uses `/v1/messages`, Codex uses `/v1/responses` or `/v1/chat/completions`, and Pi uses `/pi/v1/messages` on `127.0.0.1:8787`.
+- **Fixed selection order.** A matching compaction rule takes precedence. For ordinary Claude Code and Codex requests, MixRouter checks the explicitly selected account, a manual session binding, a slot alias (`mixr-<slot>`), then a unique exact model registration.
+  Only when there is no exact match does it try a `provider/model` prefix. There is no substring matching, no configurable
   default route, and no picking one candidate for you: an unregistered model, an unresolvable
   prefix, or two providers registering the same model fail explicitly with the reason. A prefix
   is a provider id, the provider's addressing alias, or its normalised display name.
 - **In-process protocol translation.** Models that only sit behind OpenAI-style endpoints can
   still serve Claude Code. Requests to a provider marked `wire_api: responses` are translated to
-  Responses; `wire_api: chat` is translated to Chat Completions. No second proxy on the client
-  side.
+  Responses. `wire_api: chat` selects Chat Completions. `wire_api: gemini` translates Claude Messages or Codex Responses to Gemini GenerateContent.
 - **Request image optimization.** Settings & backups offers separate switches for replacing
   older inline images with text and for recompressing the images that are still sent, without
   resizing. Tool text, known paths, local images, and session files are unchanged.
@@ -69,15 +66,14 @@ Not a good fit:
 - **Slot routing and backup pools.** Bind a provider and model to a `mixr-<slot>` alias so the
   main chain and subagents can use separate accounts. Claude and Codex slots select the provider
   and target model independently, including custom targets, without changing provider defaults.
-  Once Codex is connected to the router, saving a slot updates subsequent alias requests and the
-  managed model catalog without another apply step or restart; the client's reasoning effort is
-  unchanged. The native picker caches display names; a fresh client reads the updated catalog.
+  Once Codex is connected, changing a slot's primary target updates subsequent alias requests and the managed model catalog without a restart. Editing only the backup pool leaves the client configuration and catalog untouched. Reasoning effort is unchanged. Reopen the client to refresh cached display names.
   A restricted compatibility mapping lets recorded former default IDs follow slots, including
   an explicit selection of that same ID; unrelated models and other clients are unaffected.
   View the actual provider and model for a conversation in the sessions console and open its request log.
   In Model settings, edit the backup pool for a Claude or Codex slot. Existing slots keep their
   custom model IDs. The editor offers only available providers that list the same model.
-  Choose priority, round-robin, weighted, least-used or random routing. Saving keeps the slot's
+  Under the default priority strategy, failover before output affects only the current request. The next request tries the enabled primary first. A disabled primary allows a backup, while a deleted primary must be reassigned.
+  Other strategies include round-robin, weighted, least-used and random routing. Saving keeps the slot's
   existing tool rules and any strategy you did not change.
 - **Codex auto-compaction threshold.** View, save, or reset the threshold on the Codex page;
   values such as `250k` and `0.5m` are accepted. Only the global `model_auto_compact_token_limit`
@@ -112,6 +108,7 @@ Not a good fit:
   model names are distinct; a reported name is not identity verification. Context categories contain
   numeric byte counts only, never prompt text. Byte-based token estimates stay separate from actual
   usage. Optional manual capability notes do not change routing, request parameters, or client settings.
+- **Request diagnostics and recovery.** Inspect each attempt, time to response headers and actual retry intervals. The trace distinguishes upstream interruptions from client cancellations. When the Pi directory exists or is configured, `mixctl backups` lists `models.json` and `settings.json` separately. `mixctl restore` previews by default and can recreate a missing managed file from a backup in its original directory on confirmation.
 - **Routing profiles.** Save selected Claude/Codex slot groups with their backup pools, strategies,
   and tool filters; preview changes and confirm before applying. Client models, effort, compaction,
   Bots and in-flight requests are unchanged. See [Model diagnostics and profiles](docs/model-insights.md).
@@ -143,9 +140,7 @@ Not a good fit:
 *Demo data; no real providers or credentials.*
 
 > Both screenshots were taken from v3.9.0, when the sidebar still had ZCode and Harness entries and
-> the providers page still carried the general routing rules editor. This version connects only
-> Claude Code and Codex, and compaction has its own **Compaction settings** view. New screenshots
-> are pending; no mock-up is provided here that would misrepresent the current UI.
+> the providers page still carried the general routing rules editor. Compaction now has its own **Compaction settings** view. See [client setup](docs/cli.md#3-客户端接入) for Pi and agy.
 
 ## Quick start
 
@@ -162,8 +157,7 @@ npm run local                   # foreground
 
 `npm run local` does not write into the source directory, rewrite client configuration, or install
 a background service. By default it stores data in `.local/share/mixrouter/data` under your home
-directory. The older `npm start` keeps its original behavior: the data directory is the code
-directory, which suits existing deployments that already work that way.
+directory. `npm start` and local `mixctl` file commands use `MIXR_DATA_DIR`, then a valid `.run/data-dir` pointer, then the code directory.
 
 In another terminal:
 
@@ -180,8 +174,7 @@ Nothing in the client configuration changes before you confirm.
 You can start the console and run the offline acceptance checks
 without any provider key; only real forwarding needs one.
 
-You can also connect a client from the command line (the existing config is backed up before it
-is rewritten):
+With the console running, you can also connect Claude Code and Codex from the command line. Existing configuration files are backed up before they are rewritten.
 
 ```bash
 ./mixctl route claude --slots   # Claude Code, also writes slot aliases
@@ -282,12 +275,8 @@ The linked pages are in Chinese; the table says what each one covers.
 
 ## Important boundaries
 
-- **Routing is exact matching, with no general rules.** There is no legacy `match` substring,
-  no `when` conditions, no `priority` ordering, and no configurable `default` fallback. The target
-  comes only from the fixed order (compaction, then slot, then the single registered model); a
-  model with no exact registration, or one registered by two providers, fails explicitly instead
-  of silently switching models or providers. An old `routes.json` stays in the data directory;
-  its rules and `default` are **no longer executed**, startup does not delete it, and it now holds
+- **Routing follows a fixed order.** Legacy `match` substrings, `when` conditions, rule `priority` and configurable `default` routes are gone. Slot pools still support the `priority` strategy. Use a slot or `provider/model` to resolve ambiguous registrations. An old `routes.json` stays in the data directory.
+  Its rules and `default` are **no longer executed**, startup does not delete it, and it now holds
   only compaction settings (saving compaction settings rewrites it in normalised form, dropping
   the old condition fields). `PUT /api/routes` and the Harness endpoints `/api/harness*` and
   `/harness/v1/*` have been removed.
@@ -303,8 +292,7 @@ The linked pages are in Chinese; the table says what each one covers.
   These checks stop browser pages from using your local service to spend keys or change config.
   They are **not authentication** and do not protect against other programs running under your
   account.
-- **Plaintext credentials.** `providers.json` and the backup directories contain plaintext
-  provider keys; `sessions.json` contains conversation labels; the onboarding undo ledger
+- **Plaintext credentials.** `providers.json`, direct client configurations and backups alongside these files can contain plaintext provider keys. `sessions.json` contains conversation labels. The onboarding undo ledger
   `client-managed.json` (`0600`) stores the pre-write values of managed client fields so they can
   be restored, and may therefore contain a token or key you had before onboarding. Do not sync
   the data directory to a public location or commit it to git. Remove keys and session content
