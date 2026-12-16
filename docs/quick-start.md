@@ -33,8 +33,8 @@ npm run doctor -- --port 18787 --ui-port 18788
 ```
 
 自定义数据目录用 `--data-dir <绝对路径>`;命令行参数优先于对应环境变量。
-`npm start` / `node mixrouter.js` 保留旧行为:不设 `MIXR_DATA_DIR` 时仍在代码目录存数据。
-新入口发现源码目录已有运行数据时会要求明确指定,不自动迁移,也不静默开空库:
+`npm start` / `node mixrouter.js` 依次使用 `MIXR_DATA_DIR`、有效的 `.run/data-dir` 指针和代码目录。
+若源码目录已有运行数据，`npm run local` 要求通过 `--data-dir` 或 `MIXR_DATA_DIR` 指定目录。
 
 ```bash
 npm run local -- --data-dir "/原来保存 providers.json 的目录"
@@ -52,7 +52,7 @@ open http://127.0.0.1:8788/                   # macOS;其他系统浏览器打�
 ```
 
 需要后台运行时使用旧版 `mixctl` 入口(它与前台 `npm run local` 二选一,不要同时启动)。
-`mixctl` 默认仍读代码目录的数据,若沿用新入口数据,先设置 `MIXR_DATA_DIR`。
+用 `./mixctl data-dir` 核对当前终端解析出的数据目录。沿用新入口数据时，先设置 `MIXR_DATA_DIR`。
 后台派生本身不保证崩溃自愈;只有另行配置了 launchd 托管才有该能力:
 
 ```bash
@@ -61,7 +61,7 @@ open http://127.0.0.1:8788/                   # macOS;其他系统浏览器打�
 ./mixctl stop
 ./mixctl restart
 ./mixctl open           # 打开控制台
-./mixctl help           # 全部子命令的用法串
+./mixctl help           # 主帮助
 ```
 
 `./mixctl start` 如果检测到本机装的是 `*.mixrouter.plist`(launchd 常驻),会走
@@ -74,7 +74,7 @@ open http://127.0.0.1:8788/                   # macOS;其他系统浏览器打�
 | --- | --- | --- |
 | `MIXROUTER_PORT` / `MIXUI_PORT` | 8787 / 8788 | 代理口 / 控制台口 |
 | `MIXROUTER_ALT_PORTS` | 空 | 逗号分隔,在这些端口上也服务同一个代理(`mixrouter.js` 的 `altPorts()`) |
-| `MIXR_DATA_DIR` | 仓库根 | `providers.json` / `routes.json`(现在只承载压缩设置)/ `slots.json` / `sessions.json` / `logs/` 的总目录 |
+| `MIXR_DATA_DIR` | `npm run local` 默认使用 `<安装根>/data`，旧入口先读有效指针，再用代码目录 | `providers.json` / `routes.json`（压缩设置）/ `slots.json` / `sessions.json` / `logs/` 的总目录 |
 
 > 端口设成 `0` 时**不要拿 `/api/state` 的 `proxy_port` / `ui_port` 当真实端口**:
 > 那两个字段回的是配置常量,真实绑定端口只在启动横幅里。这条细节与全部路径类变量的
@@ -132,7 +132,7 @@ reviewer 可设为跟随主模型。保存主模型后会同步到同一渠道�
 已打开的 Codex 需重新读取配置,模型列表才会更新。
 连接摘要按磁盘配置显示实际渠道、模型、推理强度与速度档位,也能识别手工写入的直连配置。
 Codex 的主模型与审查模型槽位用于路由模式,各自选择渠道与落点模型;
-其它自拟槽位在「模型槽位配置」中添加和编辑。已接入路由时选择保存即更新后续别名请求与
+其它自拟槽位在「模型槽位配置」中添加和编辑。已接入路由时，修改槽位主目标即更新后续别名请求与
 托管模型目录,没有独立的推理设置面板或「应用到 Codex」步骤;客户端原有推理强度不变。
 Codex 页的「自动压缩阈值」可填 token 数、`250k` 或 `0.5m`,确认保存后只改全局
 `model_auto_compact_token_limit`;「恢复默认」只删除该键,不关闭自动压缩。
@@ -190,7 +190,7 @@ Codex 页的「自动压缩阈值」可填 token 数、`250k` 或 `0.5m`,确认�
   已有 Claude Gemini 渠道可直接同步到 Codex 组;Codex 仍以 Responses 协议连接 MixRouter。
 - Codex 组:绝大多数网关是 `responses`(原样转发);只有 `/v1/chat/completions` 的网关才标 `chat`。
 
-配错的表现是 `wire_api_mismatch_error`,不会静默降级。
+例如，`/v1/chat/completions` 没有可用 Chat 渠道时会返回 400 `wire_api_mismatch_error`。渠道声明与真实上游不符时，也可能直接收到上游 4xx。
 
 Codex 的「路由器检测」和模型测活由 Mixrouter 发起。对于只接受官方 Codex 客户端的渠道,
 该检测可能返回 403,不能据此判定原生 Codex 直连失败。直连配置状态与路由器检测结果分别显示。
@@ -198,7 +198,7 @@ Codex 的「路由器检测」和模型测活由 Mixrouter 发起。对于只接
 > 转换线的形状与边界见 [`reference.md`](reference.md#4-协议互转)。
 
 **多 Key(同一渠道多账号)**:渠道里的 `keys: [{id,label,key}]` + `active_key`。控制台渠道卡片的
-「API key」是一颗下拉,点一下即切账号,不用重启。老式只有 `api_key` 的渠道会被显示成一条
+「API key」下拉可切换生效账号，已有固定或粘性账号的会话不会自动迁移。直连时需重新写入客户端配置。老式只有 `api_key` 的渠道会被显示成一条
 「账号1」(固定 id `klegacy`);加第二把时它按原 Key 解析,不会丢。
 
 想让一把 Key 失效时**自动换到同渠道的另一把**,在「渠道与 Key」页渠道网格下方的
@@ -210,15 +210,9 @@ Codex 的「路由器检测」和模型测活由 Mixrouter 发起。对于只接
 
 ## 2. 配模型槽位与压缩设置(在哪改)
 
-这一版**没有通用路由规则,也没有默认路由**。一条请求落到哪里,只由三件事决定
-(完整定义见 [`routing-and-sessions.md`](routing-and-sessions.md)§1):
+这一版**没有通用路由规则，也没有默认路由**。压缩专用配置优先。普通请求依次检查请求指定的账号、手动会话绑定、槽位别名和唯一登记模型。精确登记零命中时才尝试 `provider/model` 前缀。完整顺序见[路由与会话 §1](routing-and-sessions.md)。
 
-1. 已知压缩请求 → 「压缩设置」里的渠道/模型/Key;
-2. 模型名精确等于 `mixr-<槽名>` → 该槽位(含槽位后备池);
-3. 模型名与某个**已登记**模型名相同(忽略大小写、去掉末尾 `[1M]`),且**恰好一个**
-   启用且有效的渠道登记了它 → 该渠道。
-
-所以"配路由"现在只有两种做法,**不要手写规则**:
+未绑定会话的普通请求常用以下两种配置。
 
 - **用槽位**(推荐,尤其一个模型名要落到固定渠道时):在控制台「渠道与 Key」页的
   「模型槽位配置」里把 `main` / `opus` / `sonnet` / `haiku` / `subagent` 分别绑到「渠道 @ 模型」,
@@ -227,13 +221,13 @@ Codex 的「路由器检测」和模型测活由 Mixrouter 发起。对于只接
 - **靠精确登记**:在渠道的模型列表里登记准确模型名,并保证**只有这一个**启用且有效的渠道
   登记它。两个渠道登记同一个名字时请求会明确失败(歧义),不是随便挑一个。
 
-失败是明确的,不会回退到别的模型或渠道:
+槽位默认按主备顺序选择。主渠道停用时可用已配置的后备，删除主渠道则必须重新指定。输出前失败转到后备只影响本次请求。
 
 | 现象 | 原因 | 处置 |
 | --- | --- | --- |
 | `no_route_error` | 模型名没有精确登记,或槽位绑定的渠道已删除 | 去渠道库登记该模型,或修好槽位 |
 | `model_ambiguous_error`(HTTP 409) | 多个启用且有效的渠道登记了同一模型名 | 改用槽位别名指定目标、停用/删除多余登记,或使用 `渠道ID/模型名` |
-| `provider_disabled_error` | 命中的渠道被停用 | 在渠道卡片上重新启用 |
+| `provider_disabled_error` | 槽位主渠道停用且无可用后备，或手动绑定的渠道不可用 | 重新启用渠道或修正绑定 |
 
 旧版 `routes.json` 的 `match` / `when` / `priority` / `rules` / `default` 字段**不再执行**,
 服务启动也不会删除这个文件;`PUT /api/routes` 接口已移除。
@@ -264,31 +258,29 @@ Codex 的「路由器检测」和模型测活由 Mixrouter 发起。对于只接
 将要改动的受管字段,写入后可以从同一入口撤销。没确认之前不改任何客户端文件。
 字段含义、失败步骤与撤销冲突的处置见[首次接入与自助恢复](user-readiness.md)§1。
 
-下面的命令与手改值仍然有效,适合脚本化或想自己控制每一步的部署。
+`mixctl route` 通过运行中的服务接入 Claude Code 或 Codex。自定义配置路径要在服务启动前设置。Pi 使用控制台的 Pi 页面，agy 使用[专用启动器](cli.md#agy)。
 
 ### Claude Code(Anthropic 协议)
 
-一条命令搞定,它改的是 `~/.claude/settings.json` 的 env,其余键原样保留、写前自动备份:
+默认修改 `~/.claude/settings.json` 的 `env`，可用 `MIXR_CLAUDE_SETTINGS` 指定文件。已有文件会先备份。
 
 ```bash
 ./mixctl route claude               # 切到路由模式
-./mixctl route claude --slots       # 顺带把槽位表写进客户端 env
+./mixctl route claude --slots       # 写入已绑定槽位别名，清除未绑定槽位的旧 mixr-* 值
 ```
 
-等价手改是这三样:
+不带 `--slots` 时，默认端口下写入以下两项，已有模型名保持不动。
 
 ```
 ANTHROPIC_BASE_URL   = http://127.0.0.1:8787      # 不带 /v1
-ANTHROPIC_AUTH_TOKEN = 任意占位值                  # 代理不校验
-# 模型名与槽位保持不动 —— 路由就是按它精确匹配的
+ANTHROPIC_AUTH_TOKEN = mixrouter-local          # 本机占位值
 ```
 
 槽位别名由 `--slots` 写入,键名见 `lib/routing/slots.js` 的 `CLAUDE_SLOT_ENV`:
 `ANTHROPIC_MODEL`(main)、`ANTHROPIC_DEFAULT_OPUS_MODEL`、`ANTHROPIC_DEFAULT_SONNET_MODEL`、
 `ANTHROPIC_DEFAULT_HAIKU_MODEL`、`CLAUDE_CODE_SUBAGENT_MODEL`。
 
-> 标了 `wire_api: responses` 的渠道**不能**直接「切换」到直连模式(它只挂 Codex 型通道,
-> 直连 `/v1/messages` 必然失败);这种渠道要走**路由模式**。
+> Claude Code 只支持直连 Anthropic。Responses、Chat 和 Gemini 渠道需经路由转换。
 
 ### Codex(OpenAI Responses 协议)
 
@@ -310,20 +302,27 @@ profile、项目模型覆盖与未登记的真实模型名不自动跟随主槽�
 显式 `-m` 选择同一旧默认 ID 也会命中,请求上无法区别它与仍持有旧默认的会话。
 无关原生模型 ID 与其它 OpenAI 客户端不受影响。
 
-等价手改是在 `~/.codex/config.toml` 里加一个 provider section:
+默认修改 `~/.codex/config.toml`，可用 `MIXR_CODEX_CONFIG` 指定文件。Codex 只支持直连 Responses。接入本机路由后，可核对以下字段。
 
-```
+```toml
+model_provider = "mixr-router"
+model = "mixr-main"
+review_model = "mixr-reviewer"
+model_catalog_json = "mixrouter-model-catalog.json"
+
+[model_providers.mixr-router]
 base_url               = "http://127.0.0.1:8787/v1"      # 带 /v1
 wire_api               = "responses"
 experimental_bearer_token = "mixrouter-local"            # 占位,不能为空
-# 跟随主槽时,顶层 model 用 "mixr-main",review_model 用 "mixr-reviewer"
-# model_catalog_json 指向接入时生成的 mixrouter-model-catalog.json
 ```
 
-`./mixctl route codex` 是**外科手术式**改写:顶层原位替换、追加 `[model_providers.mixr-*]`
-section,用户自己的 section 一字不动,二次切换会清掉旧的 mixr section。
+`./mixctl route codex` 同时生成托管模型目录。已选中 Codex profile 时，命令拒绝改写全局配置。
 
-> 本版只接入 Claude Code 与 Codex。旧的 `./mixctl route zcode` 已移除;
+### Pi
+
+在控制台 Pi 页面同步模型目录并选择模型。Pi 使用 `http://127.0.0.1:8787/pi`，共享 Claude 组渠道。`models.json` 与 `settings.json` 位于 `~/.pi/agent` 或 `PI_CODING_AGENT_DIR` 指定的目录，按文件分别[备份和恢复](cli.md#6-备份与还原)。
+
+> 旧的 `./mixctl route zcode` 已移除。
 > `~/.zcode/v2/config.json` 不再由本项目读写。如果以前用它接过,按
 > [升级与回退](upgrade-and-rollback.md#4-把客户端恢复成原来的配置)里原来留下的备份手工撤销。
 
@@ -357,7 +356,7 @@ section,用户自己的 section 一字不动,二次切换会清掉旧的 mixr se
   `GET /api/telemetry/codex` 返回接收状态；摘要保留 30 天、最多 100,000 条。自定义控制台端口时相应调整地址。
 
 - 默认查看今天；顶部选择协议组、供应商、实际模型与时间，自定义日期包含结束当天。搜索支持模型、渠道、请求 ID 与会话，停顿或回车应用。
-  请求结果与 HTTP 状态码独立筛选：例如「仅失败 + HTTP 200」能找出断流请求。摘要、热力图和明细共用这些条件。
+  请求结果与 HTTP 状态码独立筛选。「仅失败 + HTTP 200」能找到仍记为 200 的断流请求。上游连接中断还可能记为 502，客户端取消记为 499。摘要、热力图和明细共用这些条件。
   Anthropic / OpenAI 是协议分组,不代表能区分 Claude Code 与 Codex 客户端。
 - 紧凑摘要显示请求数、总 tokens、缓存命中率与成功率，失败次数直接按记录计数，不从百分比反算。总 tokens = 新增输入 + 输出 + 缓存读;
   缓存命中率 = 缓存读 / (新增输入 + 缓存读)。新增输入包含已回报的缓存写入；OpenAI 输入中已包含的缓存读取只计算一次。
@@ -370,8 +369,7 @@ section,用户自己的 section 一字不动,二次切换会清掉旧的 mixr se
   点击数值表头在当前明细范围排序后分页，每页可选 25/50/100/200 条；未测得的速度与首响应始终排在末尾。
   右侧显示设置可选择请求列与紧凑/宽松行距。「导出本页」保留完整数值、请求 ID 和错误信息，不仅导出缩写。
   实际模型优先展示，悬停可查看请求别名。供应商和模型下拉精确匹配，不会把相似名字混在一起。
-- 「数据来源」解释日志覆盖与统计口径。「首响应」测的是请求开始到上游响应头到达,
-  不是模型首个文字 token。同步失败会保留并标记旧数据,不会把旧结果说成新筛选的统计。
+- 「数据来源」解释日志覆盖与统计口径。网关「首响应」从请求开始计到末次尝试收到响应头，包含之前的尝试和等待。已调用上游但末次没有收到响应头时计至收尾。同步失败会保留并标记旧数据。
 
 ## 4. 跑测试与离线验收
 
@@ -386,9 +384,7 @@ npm run smoke            # = node scripts/smoke-offline.js,离线端到端验收
 不要把它当成安装失败。`npm run smoke` 两个入口都能跑。
 
 `npm test` 走的是 `scripts/run-tests.js`,不是裸 `node --test`。它在跑之前把 `HOME`、
-`TMPDIR`、`MIXR_DATA_DIR`、Claude / Codex 的客户端配置路径统一重定向到临时目录,并**过滤掉调用方环境里
-所有 `MIXR_` / `MIXROUTER_` / `MIXUI_` 变量**。所以它**永远不碰你的真实配置**,也用不到任何
-安装步骤。直接 `node --test` 会跳过这层隔离与总时限。
+`TMPDIR`、`MIXR_DATA_DIR`、Claude / Codex 的客户端配置路径统一重定向到临时目录，并过滤调用方的 `MIXR_` / `MIXROUTER_` / `MIXUI_` 变量、`PI_CODING_AGENT_DIR` 和 `DSH_HOME`。Pi 使用临时 HOME 下的默认目录。直接 `node --test` 会跳过这层隔离与总时限。
 
 `npm run smoke` 起一个**临时实例**跑一进一出的真流量:端口由内核分配(显式断言不落在
 8787/8788)、上游是进程内 mock(不出网、不花钱)、Key 是现场编的占位串。它不需要你有任何真实

@@ -6,9 +6,9 @@
 开始之前记住两件事:
 
 - `./mixctl` 指仓库根的 `mixctl`;**多数命令需要控制台在跑**(走 `http://127.0.0.1:8788`);
-  `backups` / `restore` / `gc` 是本地命令,与 `mixrouter.js` 无关。
-- 请求日志在 `<MIXR_DATA_DIR>/logs/requests.jsonl`;旧入口默认数据目录是仓库根,
-  `npm run local` 默认是 `~/.local/share/mixrouter/data`。**日志里不含 Key 明文**
+  `backups` / `restore` / `gc` / `data-dir` 是本地命令。
+- 请求日志在 `<数据目录>/logs/requests.jsonl`。旧入口依次使用 `MIXR_DATA_DIR`、有效的 `.run/data-dir` 指针和代码目录。
+  `npm run local` 默认是 `~/.local/share/mixrouter/data`。另开终端时用 `./mixctl data-dir` 核对文件命令使用的目录。**日志里不含 Key 明文**
   (只有 `key_id` / `key_source` 这类非明文来源字段)。
 
 ---
@@ -98,17 +98,17 @@ AgentRouter 明确端点上的特定 HTTP 400 `Upstream rejected the request as 
 
 完整边界见[参考手册 §5](reference.md#5-上游健康超时重试)。其他没有细节的上游错误并不属于本条修复。
 
-## 1. 请求 503:先看错误码
+## 1. 路由失败时先看错误码
 
-代理的错误码是分型的,`err_class` 与响应体里的 `error.type` 会直接告诉你该往哪查。
+先看响应体里的 `error.type` 和请求日志里的 `err_class`。路由准备阶段的本机拒绝与上游返回的同一 HTTP 状态码可能有不同原因。
 
 | 错误码 | 常见原因 | 怎么查 |
 | --- | --- | --- |
 | `no_route_error` | 模型名没有任何渠道精确登记;或命中的槽位/渠道已删除(503) | `./mixctl explain <claude\|codex> <模型>`;错误文案会指出是缺登记还是失效引用 |
 | `model_ambiguous_error` | 多个启用且有效的渠道登记了同一模型名(409) | 错误文案列出候选渠道;改用槽位别名、停用/删除多余登记,或使用 `渠道ID/模型名` |
-| `provider_disabled_error` | 命中的渠道被停用(`enabled: false`) | `./mixctl ls`,渠道名后带 `(停用)` |
-| `provider_key_unavailable_error` | 压缩专用 Key 或自动备用使用的账号已失效 | 核对「渠道与 Key」及「压缩设置」中的账号 |
-| `wire_api_mismatch_error` | 命中的全是 `responses` 渠道,而客户端说的是 chat(或反过来) | `./mixctl ls` 看每个渠道的 `(responses)` / `(chat)` |
+| `provider_disabled_error`（503） | 槽位主渠道停用且没有可用后备，或手动绑定渠道不存在、不唯一或已停用 | 用 `./mixctl ls` 看 `[停用]` 标记，再核对会话绑定 |
+| `provider_key_unavailable_error`（503） | 指定或粘定的账号不可用，或渠道生效 Key 不可用且没有可切换的候选 | 核对请求指定账号、会话绑定、压缩设置和渠道 Key。尝试阶段日志可记为 `provider_key_unavailable` |
+| `wire_api_mismatch_error`（400） | 例如 `/v1/chat/completions` 没有可用的 Chat 渠道 | 用 `./mixctl ls` 核对协议。`/v1/responses` 可转换到 Chat 或 Gemini |
 
 路由准备阶段的拒绝会在返回错误前同步写入脱敏请求日志:`attempts: 0`、`provider`、
 `model_out`、`rule` 与 `slot` 为空、tokens 为 0,`err_class` 记录对应错误码,不臆测路由计划。
@@ -139,8 +139,7 @@ Codex 的 `no_route_error` 日志 `err` 以固定诊断开头:
 - **多个启用且有效的渠道登记了同一模型名** → `model_ambiguous_error`(HTTP 409),不会替你挑一个。
   用 `渠道ID/模型名` 或槽位别名指定唯一目标,
   或停用/删除多余的登记;
-- **槽位或渠道已删除** → `no_route_error`,槽位或槽位后备池指向了不存在的渠道,
-  错误文案会指出是哪个槽位/哪条引用。到控制台重新选择槽位目标。
+- **槽位主渠道已删除** → `no_route_error`。即使还有后备成员，预览和转发也会拒绝该别名请求。到控制台重新选择主渠道。
 
 旧 `routes.json` 里的 `rules` / `default` 即使还写着已删除的渠道,也**不再产生任何 503**:
 这些字段已不参与请求。启动时也不会因为它们而告警或删文件。
@@ -151,7 +150,7 @@ Codex 的 `no_route_error` 日志 `err` 以固定诊断开头:
 ./mixctl ls        # [停用] 标记;渠道列表里没有它 = 已被删除
 ```
 
-停用只在控制台勾回 `enabled` 即可。删除会让引用它的槽位与后备池变成失效引用——上一条。
+主渠道停用时，槽位可使用已配置的可用后备。主渠道重新启用后，`priority` 会再次优先选它。停用或删除后备成员只会使该成员退出候选。
 
 ---
 
@@ -171,10 +170,10 @@ curl -s http://127.0.0.1:8788/api/health | python3 -m json.tool
 判定规则:
 
 - **不设冷却**:渠道与 Key 均不再进行时间冷却,旧 `MIXR_COOLDOWN_SEC` 不再生效。失败只影响本次请求的重试或换号,不会禁用后续请求的渠道。
-- **重试**:一次请求最多打 `MIXR_MAX_ATTEMPTS` 次上游(默认 10,同一个渠道会被重复尝试),
-  每次重试前等待 `MIXR_RETRY_DELAY_MS`(默认 1000 毫秒)。渠道集中故障时,请求会按这个节奏
-  重试到上限才失败;调小等待能更快拿到失败结果,调大则给上游更多恢复时间。
-- **端到端总预算优先**:`MIXR_TOTAL_DEADLINE_MS` 用尽后不再重试,即使次数没用完。
+- **首选和实际落点**可能不同。主备顺序下，主渠道返回 429 或 5xx 时可在输出前切到后备。后备成功只影响本次请求，同一会话下一次仍优先选已启用的主渠道。其他策略可能直接首选后备成员。
+- **调用上限**包含首次调用。`MIXR_MAX_ATTEMPTS` 默认给 10 个候选位置，`MIXR_CONV_RETRIES` 默认给整条请求 3 次共享额外重试，合计最多 13 次。`MIXR_MAX_UPSTREAM_CALLS` 可进一步收紧。达到总上限时保留末次可返回的 HTTP 错误，不再等待。连续失败还受 `MIXR_SAME_PROVIDER_ATTEMPTS` 限制，详见[参考手册 §5](reference.md#5-上游健康超时重试)。
+- **重试间隔**由 `MIXR_RETRY_DELAY_MS` 控制（默认 1000 毫秒），计入总时限。等待后备时到期记 504 `timeout`，未发出的调用不计入 `attempts` 或 `failover`。
+- **已输出后中断**不会重放或换渠道。即使客户端收到 HTTP 200，上游连接重置仍可在日志里记为 502 `econnreset` 或 `network_error`，流缺少终态可记 `stream_aborted`。客户端主动断开记 499 `cancelled`。重试成功时终态错误清空，前几次失败见诊断页的尝试过程。
 
 ---
 
@@ -250,7 +249,7 @@ curl -sS -X PUT http://127.0.0.1:8788/api/providers/<渠道ID> \
 ```bash
 ./mixctl sessions                       # 每行:分组 / 短 id / 渠道 / 请求数 / 对话标签
                                         # 末尾另附**完整会话键**逐条列出
-./mixctl logs --session <会话> --limit 50
+./mixctl logs --session <短ID> --limit 50
 ./mixctl logs --slot none --limit 50    # 未命中槽的请求
 ```
 
@@ -264,8 +263,7 @@ curl -sS -X PUT http://127.0.0.1:8788/api/providers/<渠道ID> \
 - **客户端没带会话头**(自定义客户端、中间有别的代理剥了头)→ 退到内容指纹 `fp:` / `cxf:`。
   此时"同内容即同对话";内容变了就是新对话,看起来就是"粘性丢了"。日志里的 `session_kind`
   会告诉你走的是哪一档。
-- **会话过期**:空闲 `MIXR_SESSION_TTL_MIN`(默认 720 分钟 = 12 小时)后自动过期,下一条请求按固定选择顺序
-  重新解析。粘性异常先看是不是超过了 12 小时。
+- **未手动绑定的会话**空闲超过 `MIXR_SESSION_TTL_MIN`（默认 720 分钟）会过期。手动绑定不会因空闲失效。模型槽位修改后仍走旧渠道时，先在「会话」核对绑定。
 - **已知压缩请求不参与会话粘性**:它只代表"这一条请求"走压缩目标,不代表对话换了渠道。
   所以看到某一条请求落点不同,不一定是 bug——查那条请求的日志里的 `sticky` 字段。
 - **槽位请求**使用全局槽位及其后备渠道。普通请求仍按其模型选择渠道。
@@ -339,14 +337,11 @@ echo '{"app":"claude","model":"m","context":{"compactTexts":["…"]}}' | ./mixct
 - **模型名不存在 / 报 `no_route_error`**:这一版按**精确模型名**匹配,没有子串匹配也没有兜底路由。
   先确认某个启用且有效的渠道登记了这个模型名,并且**只有一个**渠道登记它。
   `./mixctl explain` 能直接告诉你是缺登记、歧义,还是槽位/渠道已失效。
-- **`wire_api: responses` 的渠道不能直连**:它只挂 Codex 型通道,直连 `/v1/messages` 必然失败。
-  控制台里那颗「切换」按钮是禁用的,请改用路由模式。
-- **Codex Gemini 渠道**:Codex 客户端继续使用 `/v1/responses`;Gemini 渠道必须经 Mixrouter
-  路由转换,不能直连 Codex,也不支持原生 `/v1/responses/compact`。
+- **直连协议**。Claude Code 只支持直连 Anthropic，Codex 只支持直连 Responses。其他协议需经路由转换。Chat 和 Gemini 渠道不支持原生 `/v1/responses/compact`。
 
 客户端配置的读写路径:`MIXR_CLAUDE_SETTINGS`(`~/.claude/settings.json`)、
-`MIXR_CODEX_CONFIG`(`~/.codex/config.toml`)。
-每次改写前都会自动备份。ZCode 接入已移除,`~/.zcode/v2/config.json` 不再由本项目读写。
+`MIXR_CODEX_CONFIG`(`~/.codex/config.toml`)。Pi 使用独立地址 `http://127.0.0.1:8787/pi`，`PI_CODING_AGENT_DIR` 指定配置目录（默认 `~/.pi/agent`）。
+`mixctl route` 由运行中的服务写文件。检查服务启动时的路径设置，并给本地备份命令传入相同的设置。ZCode 接入已移除，`~/.zcode/v2/config.json` 不再由本项目读写。
 
 ### Codex 保存槽位后仍显示旧模型
 
@@ -412,19 +407,20 @@ lsof -nP -iTCP:8788 -sTCP:LISTEN
 | 文件 | 内容 | 谁在管 |
 | --- | --- | --- |
 | `<MIXR_DATA_DIR>/logs/requests.jsonl` | 每条请求一行 JSON,只写白名单字段(名单是 `lib/observability/request-log.js` 里的 `LOG_FIELDS`,不在名单内的字段一律不落盘) | 按 UTC 日界 + 5MiB 轮转 |
-| `<MIXR_DATA_DIR>/logs/requests.jsonl.old` | 更早的遗留轮转文件 | **只读、不清理、不压缩** |
+| `<MIXR_DATA_DIR>/logs/requests.jsonl.old` | 更早的遗留轮转文件 | 可查、不压缩，计入请求日志保留时间与总条数上限 |
 | `<MIXR_DATA_DIR>/logs/responses/<id>/` | 返回正文归档(**默认关闭**) | `lib/log-retention.js`,默认保留 2 天 |
-| `<代码目录>/logs/launchd.log` | launchd 把 stdout/stderr 重定向到这里 | `lib/log-retention.js`,默认保留 2 天 |
+| `<数据目录>/logs/launchd.log` | 托管登录服务默认的 stdout/stderr 文件 | `lib/log-retention.js` 默认保留 2 天 |
 | `<代码目录>/logs/server.log` | 服务日志 | — |
 
 `requests.jsonl` 的关键字段:
 
 | 字段 | 含义 |
 | --- | --- |
-| `attempts` / `failover` | 实际网络尝试次数 / 是否发生过失败转移 |
-| `err` / `err_class` | 终态错误文本 / 错误分型(`authentication`、`rate_limit`、`upstream_server`、`timeout`、`cancelled`…) |
+| `attempts` / `failover` | 实际上游调用次数 / 是否曾向本次首选以外的渠道发出请求。同渠道重试只增加次数，后备预检失败不算转移 |
+| `ttfb_ms` | 从请求开始到末次尝试收到响应头，包含前面尝试和等待。已发请求但末次未收到响应头时计至收尾 |
+| `err` / `err_class` | 终态错误文本 / 错误分型。上游 401、403 为 `authentication`，402 为 `budget_exhausted`，429 为 `rate_limit`，5xx 为 `upstream_server` |
 | `slot` | 命中的槽位;空槽记 `none`,缺字段的旧日志记 `unknown` |
-| `sticky` / `strategy` / `rule` | 是否走了会话粘性 / 用的策略 / 命中的标识。通用规则删除后,`rule` 只在槽位与压缩这类内置目标上有值;旧日志里的历史值照读 |
+| `sticky` / `strategy` / `rule` | 是否走了会话粘性 / 用的策略 / 命中的标识，如槽位、登记模型、手动会话绑定或压缩规则 |
 | `key_id` / `key_source` | 用的是哪把 Key(**非明文**的来源标记);多 Key 自动备用换号记为 `key_fallback` |
 | `provider` / `provider_id` / `provider_app` | 渠道显示名 / 渠道 id / 渠道所在的渠道库。显示名可以重名,按渠道查用 id;`provider_app` 与 `app` 不同说明是 Codex 共用压缩落到了 Claude 渠道。旧日志没有后两个字段 |
 | `request_id` | 本进程内尝试过程的 id,对应诊断页「实时尝试过程」与 `GET /api/attempts` |
@@ -433,7 +429,7 @@ lsof -nP -iTCP:8788 -sTCP:LISTEN
 | `bytes_in` | 客户端请求体字节数。首字慢但输出很快时先看这一栏:带截图的历史会让请求体涨到十几 MB,而这段时间上游面板里看不见 |
 | `think` / `reasoning` / `tools_dropped` | 排查上游 400 的关键证据 |
 
-### 用 `mixctl logs` 查(需服务运行)
+### 用 `mixctl logs` 查请求日志
 
 ```bash
 ./mixctl logs 50                                     # 内存中最近 50 条
@@ -442,8 +438,7 @@ lsof -nP -iTCP:8788 -sTCP:LISTEN
 ./mixctl logs --history --since 2026-09-01T00:00:00Z --until 2026-09-29T23:59:59.999Z --limit 100
 ```
 
-- 默认查当前进程**内存环**(最近 500 条),默认返回 20 条,**重启后内存环重新开始**;
-  查旧记录必须显式 `--history`。
+- 默认从最近 1,000 条组成的内存窗口返回 20 条。服务启动时从磁盘恢复最近记录，更早记录用 `--history` 查询。所有带选项的查询都需要控制台运行。
 - `--since` / `--until` 包含两端边界,接受 ISO 时间或 epoch 毫秒;建议带 `Z` 或明确时区。
 - `--provider`、`--model`、`--session`、`--err_class` 是忽略大小写的**子串**筛选;`--slot` 精确匹配;
   `--status` 接受 `ok`、`err` 或具体状态码。
@@ -479,33 +474,32 @@ curl -s 'http://127.0.0.1:8788/api/stats?history=1' | python3 -m json.tool
 
 清的是 `responses` 归档目录与 `launchd.log`(`MIXR_LOG_RETAIN_DAYS`,默认 2 天,`0` 关闭),
 **不碰** `requests.jsonl`。服务内定时器与 `mixctl gc` 共用同一份逻辑,靠 `logs/.retention.lock`
-串行——服务在跑时执行也安全。单轮最多删 2000 个归档目录。
+串行。服务定时清理每轮最多删除 2000 个归档目录，`mixctl gc` 没有此单轮上限。`--archives-only` 只处理 `responses/`。
 
 ---
 
 ## 9. 备份与还原(本地命令,不需要服务)
 
 ```bash
-./mixctl backups                     # 列出三处备份池
+./mixctl backups                     # 列出受管备份池
 ./mixctl backups settings.json       # 按文件名前缀筛选
-./mixctl backups --diff <备份名>      # 预览一份备份与现役文件的差异(脱敏)
-./mixctl restore <备份名>             # 默认只预览,不写文件
-./mixctl restore <备份名> --yes       # 确认后执行恢复
+./mixctl backups --diff <备份名> --file <现役路径>  # 预览与现役文件的差异
+./mixctl restore <完整备份路径> --json              # 默认只预览，查看 liveMissing 与目标路径
+./mixctl restore <完整备份路径> --yes               # 停止相关客户端与路由器后执行
 ```
 
 `backups` 与 `restore` 都是**本地命令**,只读本地备份,不会创建、改写或删除文件(除非 `restore --yes`)。
-清点当前覆盖 `providers.json`、`~/.claude/settings.json`、`~/.codex/config.toml` **三处**。
-备份保留上限 5 份,轮换在**删除发生之前**预警。
+默认清点渠道库、Claude 和 Codex 配置。普通改写按文件分别轮换，默认每池保留 5 份。恢复时保留所有旧备份。
 
 常见问题:
 
-- **`unsupported_toml`**:TOML 只接受普通表及单行字符串、布尔、十进制数。数组、内联表、多行字符串
+- **`unsupported_toml`**:TOML 只接受普通表及单行字符串、单行一维字符串数组、布尔、十进制数。混合数组、内联表、多行字符串
   等合法但超出子集的语法会被拒绝。**这是拒绝自动恢复,不是判定原配置损坏**——先自行检查原文件与
   备份,不要为了让命令通过而删掉配置。
-- **`undecidable_target`**:未给 `--file` 时按备份名推导受管现役文件,推不出或有歧义就拒绝。
-  用 `--file <受管现役路径>` 显式指定。
+- **找不到 Pi 备份**时，核对 `PI_CODING_AGENT_DIR`，未设置时检查 `~/.pi/agent` 是否存在。目录中只剩备份也能分别清点、恢复 `models.json` 和 `settings.json`。
+- **`undecidable_target`** 表示无法唯一确定目标。Claude 和 Pi 的 `settings.json` 同名时，`restore` 接受完整备份路径或 `--file <受管现役路径>`。`backups --diff` 即使给出完整备份路径也要指定 `--file`。现役文件缺失时直接用 `restore` 预览。
 - **还原只接受原目录里的 `.bak-mixui-*`**:不接受任意文件复制,拒绝符号链接、硬链接、目录和超过
-  512KiB 的文件。备份内容须通过 UTF-8 与格式校验;写入前会另存安全备份,保留旧备份,再原子替换。
+  512 KiB 的文件。备份内容须通过 UTF-8 与格式校验。现役文件存在时先另存安全备份再原子替换，缺失时经确认后原位重建，不另存安全备份。若重建前目标已出现，命令会中止并要求重新预览。
 
 升级与回退的完整流程见 [`upgrade-and-rollback.md`](upgrade-and-rollback.md);
 字段与变量的完整清单见 [`reference.md`](reference.md)。
@@ -631,8 +625,7 @@ curl -s http://127.0.0.1:8788/api/keys/health | python3 -m json.tool
   (或粘性记录被容量上限淘汰)才重新按"生效 Key 优先"挑选。
   本请求全部 Key 已失败时不添加等待,使用本会话原本那把(标记 `all_failed`),模块本身不会
   拒绝普通请求。
-- **固定 Key 永不换**:压缩专用 Key 属于显式配置,失败时直接报错,
-  不会自动换号。看到"明明有备用 Key 却没用",先确认这条请求是不是固定了 Key。
+- **固定 Key 永不换**。请求、会话绑定或压缩设置指定了 Key 时，失败也不会自动换号。
 - **5xx 与网络错误不换号**:它们与账号无关,不会禁用渠道或 Key。只有 401/402(账号级)
   与 403/404/429(模型级)会归因到 Key,完整表格见
   [首次接入与自助恢复](user-readiness.md)§7。

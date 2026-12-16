@@ -138,15 +138,13 @@ node scripts/upgrade-release.js --rollback-to /path/to/releases/3.9.0-abcdef12 -
 | --- | --- | --- |
 | 代码目录 | 你 clone 的位置 | 运行 `node mixrouter.js` / `./mixctl` 时所在目录 |
 | 安装根 | `~/.local/share/mixrouter`(`MIXR_INSTALL_PREFIX` 可覆盖) | `scripts/install-macos.sh` 的落点 |
-| 运行数据目录 | `MIXR_DATA_DIR`,未设时 = **代码目录** | `providers.json` / `routes.json` / `slots.json` / `sessions.json` / `logs/` |
+| 运行数据目录 | `npm start` 与 `mixctl` 依次使用 `MIXR_DATA_DIR`、有效的 `.run/data-dir` 指针、代码目录 | `providers.json` / `routes.json` / `slots.json` / `sessions.json` / `logs/` |
 
-**最重要的一条**:数据目录默认跟着代码目录走。所以在换代码之前,先确认**现有数据在哪**,
-让它在新代码下仍然指向**同一个目录**:
+换代码前，先核对服务与本地文件命令是否使用同一个数据目录。`npm run local` 默认使用 `<安装根>/data`，以启动输出为准。
 
 ```bash
-# 1) 找出当前实际用的数据目录:设了 MIXR_DATA_DIR 就是它,否则就是当前代码目录
-echo "${MIXR_DATA_DIR:-$PWD}"
-./mixctl backups          # 顺带确认 providers.json 等三处备份池能读到
+./mixctl data-dir         # 当前终端解析出的数据目录和来源
+./mixctl backups          # 顺带确认 providers.json 等受管备份池能读到
 ```
 
 - **已有数据**:把 `MIXR_DATA_DIR` 显式设为上面那个**已有的**目录,不要新建一个空目录。
@@ -156,12 +154,10 @@ echo "${MIXR_DATA_DIR:-$PWD}"
 - **不要**为了升级顺手 `export MIXR_DATA_DIR=<一个新路径>`:那会让服务按空库启动,
   看起来像"配置全没了"。
 - **真要迁移数据目录**:先停服务,再**完整复制**旧目录(含 `providers.json` / `routes.json` /
-  `slots.json` / `sessions.json` / `logs/` 与客户端配置备份),把副本放到新位置、
+  `slots.json` / `sessions.json` / `logs/`)，把副本放到新位置、
   核对可读后再固定新路径启动。迁移期间不要两个进程同时写两份目录。
 
-数据目录是这台机器上唯一需要备份的用户状态:`mixctl backups` 管的是其中三处
-(`providers.json`、Claude `settings.json`、Codex `config.toml`),
-整个数据目录另做文件系统备份更稳妥。`logs/` 与 `responses/` 可以不带。
+`mixctl backups` 只清点受管文件的同目录备份。升级前另存整个数据目录，客户端配置和备份也要从各自的目录单独保存。`routes.json`、`slots.json` 和 `sessions.json` 不在受管备份池内。
 
 ---
 
@@ -177,7 +173,7 @@ echo "${MIXR_DATA_DIR:-$PWD}"
 # 0) 确认数据目录:已有数据就设到现有目录(见上一节)
 export MIXR_DATA_DIR="/已有数据的绝对路径"
 ./mixctl status
-./mixctl backups             # 核对三处备份池可读
+./mixctl backups             # 核对受管备份池可读
 
 # 1) 只取对象,不动工作树(此时服务仍在跑)
 git fetch --tags
@@ -244,11 +240,11 @@ npm test && npm run smoke
 
 - 若升级**没有改变** `providers.json` / `routes.json` / `sessions.json` / `slots.json`
   的结构,旧代码可以直接沿用现有数据。
-- **若曾用更新版本改写过这些文件**,回退前先备份并确认旧代码能解析。两个只读工具:
+- **若曾用更新版本改写过这些文件**，回退前先备份并确认旧代码能解析。以下命令可核对渠道库备份，不能验证旧代码是否兼容。
 
   ```bash
-  ./mixctl backups                          # 三处备份池与保留上限
-  ./mixctl backups --diff <备份名>           # 预览一份备份与现役文件的差异(值已脱敏)
+  ./mixctl backups providers.json           # 渠道库的备份池与保留上限
+  ./mixctl backups --diff <渠道库备份名>     # 与现役文件比较，只按格式脱敏
   ```
 
   解析不了就**停止回退并保留现场**,不要用旧快照覆盖用户后来保存的新设置。
@@ -267,22 +263,23 @@ npm test && npm run smoke
 
 ## 4. 把客户端恢复成原来的配置
 
-路由器只在两个地方碰客户端:`~/.claude/settings.json` 与 `~/.codex/config.toml`。
-每次写入前都会在同目录留一份 `.bak-mixui-<时间戳>-<随机>` 备份。
+受管客户端配置包括 Claude `settings.json`、Codex `config.toml`。设置了 `PI_CODING_AGENT_DIR` 或已有 `~/.pi/agent` 时，另有 Pi `models.json` 与 `settings.json` 两个独立的备份池，目录里只剩备份也能恢复。
+普通改写前会在已有文件旁留一份 `.bak-mixui-<时间戳>-<随机>` 备份。首次创建的文件没有写前备份。
 旧的 ZCode 接入已移除,`~/.zcode/v2/config.json` 不再由本项目读写。
 
 ### 用备份恢复(推荐)
 
 ```bash
-./mixctl backups                                  # 先列出备份,复制你要的那份的完整名字
-./mixctl restore <备份名>                          # 默认只预览,不写文件
-./mixctl restore <备份名> --yes                    # 预览无误后执行
+./mixctl backups                                  # 核对备份池、目录与文件名
+./mixctl restore <完整备份路径> --json              # 默认只预览，核对目标与 liveMissing
+./mixctl restore <完整备份路径> --yes               # 预览无误后执行
 ```
 
 - 先停掉对应客户端与路由器,恢复成功后再启动。
+- Pi 两个文件分别执行。Claude 与 Pi 的 `settings.json` 同名时，也可以用 `restore <备份名> --file <受管现役路径>` 消歧。用 `backups --diff` 比较同名文件时必须给 `--file`。
 - 恢复只接受受管文件原目录里的 `.bak-mixui-*`,拒绝链接、目录与超过 512KiB 的文件;
-  写入前另存安全备份,原子替换,**不会自动重启任何进程**。
-- TOML 只接受普通表、单行字符串、布尔与十进制数;其他合法语法报 `unsupported_toml`。
+  现役文件存在时先另存安全备份，缺失时原位重建，不另存安全备份。重建时若目标已出现则中止。恢复不轮换旧备份，**不会自动重启任何进程**。
+- TOML 只接受普通表、单行字符串、单行一维字符串数组、布尔与十进制数;其他合法语法报 `unsupported_toml`。
   这是拒绝自动恢复,不是判定配置损坏。
 
 ### 手工恢复
@@ -292,8 +289,7 @@ npm test && npm run smoke
   (`ANTHROPIC_DEFAULT_OPUS_MODEL` / `ANTHROPIC_DEFAULT_SONNET_MODEL` /
   `ANTHROPIC_DEFAULT_HAIKU_MODEL` / `CLAUDE_CODE_SUBAGENT_MODEL`)改回原值。
   `mixr-*` 形态的值是路由器写的别名,直连上游不能留。
-- **Codex**:删掉 `[model_providers.mixr-*]` section,把顶层 `model_provider` 改回原来的值,
-  `model` 改回原来的模型名。用户自己的 section 一直没被改动。
+- **Codex** 按接入前的配置还原顶层 `model_provider`、`model`、`review_model` 与 `model_catalog_json`。只移除确认不再被引用的受管 provider 段。
 - **ZCode(仅旧版本写过)**:这一版不再触碰 `~/.zcode/v2/config.json`。若你以前用过
   ZCode 接入,旧版本写过的条目是 `provider` 对象下 `id` 为 `mixrouter-managed` 的那一个;
   删掉它,或整份恢复到备份。本版不会自动清理它。
@@ -325,7 +321,7 @@ scripts/install-macos.sh --apply --yes   # 真正写入
   `WorkingDirectory` 里。所以「切 `current` 就完成升级」**不成立**;
   桌面外壳(`app/MixrouterApp.swift`)会读 `releases/current`,那是它自己的定位方式。
 - 重复运行不会覆盖已存在的发布目录:内容一致就跳过,不一致直接拒绝。
-- 装完之后服务仍然要你自己启动,数据目录仍然要你自己用 `MIXR_DATA_DIR` 固定。
+- 安装脚本会写入发布目录的 `.run/data-dir` 指针，指向 `<安装根>/data`。`MIXR_DATA_DIR` 优先于该指针。安装后仍需自行启动服务。
 - 需要常驻时另用 `node scripts/service.js install --apply --yes` 写入**带标记的**托管
   LaunchAgent;它不会接管 install-macos.sh 只放在 `launchd/` 下的建议文件。
 - 它不校验升级后的数据结构兼容性,也不提供回退。
@@ -368,7 +364,7 @@ node scripts/release-manifest.js release-info --version <v> --revision <40位sha
 
 ```bash
 ./mixctl status                       # 进程、版本、代码指纹、端口
-./mixctl backups                      # 三处备份池的份数与下一次会删谁
+./mixctl backups                      # 受管备份池的份数与下一次会删谁
 ./mixctl ls                           # 渠道、规则、当前生效、配置漂移
 node -v                               # 22 / 24 推荐,最低 18
 curl --fail http://127.0.0.1:8787/healthz

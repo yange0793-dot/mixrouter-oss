@@ -3,6 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { DEFAULT_SETTINGS, slimImages } = require('../lib/image-slim');
+const { FIXED_PREFIX, CODEX_COMPACT_PREFIX } = require('../lib/routing/compact-signature');
 
 const payload = 'a'.repeat(8192);
 const dataUrl = data => `data:image/png;base64,${data}`;
@@ -397,6 +398,39 @@ test('工具结果上附着的文字(system-reminder)不算新回合', () => {
   const stats = slimImages(body, 'anthropic', enabled({ keep_last_turns: 1 }));
   assert.equal(stats.images_removed, 0, '上一轮刚完成的截图仍在保留窗口内');
   assert.equal(body.messages[0].content[1].type, 'image');
+});
+
+test('单独的系统提醒和压缩指令不把当前轮的用户原图推入历史', () => {
+  for (const [protocol, content] of [
+    ['anthropic', '  <system-reminder>todo stale</system-reminder>\n'],
+    ['anthropic', [{ type: 'text', text: FIXED_PREFIX + 'Your task is to create a detailed summary of this conversation.' }]],
+    ['responses', [{ type: 'input_text', text: CODEX_COMPACT_PREFIX }]],
+  ]) {
+    const original = image(protocol), attached = [original];
+    const body = bodyOf(protocol, [message(protocol, 'user', attached), message(protocol, 'user', content)]);
+    const stats = slimImages(body, protocol, enabled({ keep_last_turns: 0 }));
+    assert.equal(stats.images_removed, 0, `${protocol}: ${JSON.stringify(content)}`);
+    assert.equal(attached[0], original);
+  }
+});
+
+test('Chat 紧跟工具的纯图是截图续轮，助手答复后单独发图开启新轮', () => {
+  // 8×8 灰度 PNG。阈值设为 0，让同一张图在历史轮和当前轮都满足大小条件。
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAAAAADhZOFXAAAADklEQVR4nGP4zwADFLEAHzcH+VNH7jQAAAAASUVORK5CYII=';
+  const original = image('chat', png), screenshot = image('chat');
+  const body = { messages: [
+    message('chat', 'user', [original]),
+    ...toolPair('chat', 'capture', 'captured', 'browser_screenshot', {}),
+    message('chat', 'user', [screenshot]),
+  ] };
+  const settings = enabled({ keep_last_turns: 0, min_bytes: 0 });
+  assert.deepEqual(slimImages(body, 'chat', settings), { images_total: 2, images_removed: 0, bytes_saved: 0 });
+  assert.equal(body.messages[0].content[0], original);
+  assert.equal(body.messages.at(-1).content[0], screenshot);
+
+  body.messages.push(message('chat', 'assistant', 'done'), message('chat', 'user', [image('chat', png)]));
+  assert.equal(slimImages(body, 'chat', settings).images_removed, 2);
+  assert.deepEqual(body.messages.at(-1).content, [image('chat', png)]);
 });
 
 test('坏掉的 image-slim.json 不阻止服务启动,并在接口里说明原因', async () => {

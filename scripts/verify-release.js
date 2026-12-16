@@ -76,8 +76,8 @@ function scrubEnv(parent, dirs) {
   for (const [key, value] of Object.entries(parent)) {
     if (/^(MIXR_|MIXROUTER_|MIXUI_)/.test(key)) continue;
     if (key === 'NODE_OPTIONS' || key === 'NODE_PATH' || key === 'NODE_TEST_CONTEXT') continue;
-    // 已移除的 Harness 集成留下的 DSH_HOME 不带 MIXR_ 前缀,按名剔掉,别让它指到真实目录。
-    if (key === 'DSH_HOME') continue;
+    // 不带 MIXR_ 前缀的客户端目录也不能继承。
+    if (key === 'DSH_HOME' || key === 'PI_CODING_AGENT_DIR') continue;
     env[key] = value;
   }
   return {

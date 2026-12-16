@@ -1,6 +1,6 @@
 'use strict';
 // `GET /api/backups` 的离线回归:走**真实 apiHandler**,只监听临时回环端口。
-// 环境变量(经 scripts/run-tests 的 testEnv)把 DATA_DIR 与两个客户端配置全部重定向到临时目录,
+// 环境变量把 DATA_DIR 与客户端配置全部重定向到临时目录,
 // 端口是 0(=内核分配),所以 8787/8788 上跑着的常驻服务一点不受影响,本用例也不读真实 HOME 配置。
 //
 // 这一组的取舍:
@@ -23,6 +23,8 @@ const { testEnv } = require('../scripts/run-tests');
 // CODEX_CONFIG 三个常量读死了,之后再改 process.env 对它们无效。
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'mixr-bak-api-'));
 const env = testEnv(process.env, TMP);
+delete process.env.PI_CODING_AGENT_DIR;
+const piDir = path.join(env.HOME, '.pi', 'agent');
 for (const key of Object.keys(process.env)) if (/^(MIXR_|MIXROUTER_|MIXUI_)/.test(key)) delete process.env[key];
 Object.assign(process.env, env);
 for (const dir of ['home', 'data', 'tmp']) fs.mkdirSync(path.join(TMP, dir), { recursive: true });
@@ -111,9 +113,17 @@ after(async () => {
   fs.rmSync(TMP, { recursive: true, force: true });
 });
 
-test('GET /api/backups: 200 + JSON,清点三处备份池并给出下一次会删哪几个与保留上限', async () => {
+test('服务启动后首次创建 Pi 目录，无需重启即可清点', async () => {
+  const ids = async () => (await get('/api/backups')).json.dirs.map(d => d.id).sort();
+  assert.deepEqual(await ids(), ['claude', 'codex', 'data']);
+  fs.mkdirSync(piDir, { recursive: true });
+  assert.deepEqual(await ids(), ['claude', 'codex', 'data', 'pi-models', 'pi-settings']);
+});
+
+test('GET /api/backups: 200 + JSON,清点含 Pi 在内的备份池并给出下一次会删哪几个与保留上限', async () => {
   const dir = path.dirname(SETTINGS);
   fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(piDir, { recursive: true });
   put(SETTINGS, JSON.stringify({ env: {} }));
   clearPool(dir, 'settings.json');
   // 六份:保留上限 5,下一次备份落盘后池子 7 份,超上限 2 —— 删字典序最前两个。
@@ -125,7 +135,7 @@ test('GET /api/backups: 200 + JSON,清点三处备份池并给出下一次会删
   assert.equal(r.status, 200);
   assert.match(r.type, /application\/json/);
   assert.equal(r.json.keep, 5);
-  assert.deepEqual(r.json.dirs.map(d => d.id).sort(), ['claude', 'codex', 'data']);
+  assert.deepEqual(r.json.dirs.map(d => d.id).sort(), ['claude', 'codex', 'data', 'pi-models', 'pi-settings']);
   // label 两个出口都要有(目标表统一之后不再"CLI 有、端点没有")
   for (const d of r.json.dirs) assert.ok(typeof d.label === 'string' && d.label, `目标 ${d.id} 缺 label`);
 
@@ -165,6 +175,26 @@ test('GET /api/backups: 200 + JSON,清点三处备份池并给出下一次会删
   assert.deepEqual(Object.keys(entry).sort(), ['iso', 'legacy', 'mode', 'name', 'sha256_12', 'size'],
     '条目字段是固定的这几个,加字段要在这里一并说明');
   assert.match(entry.mode, /^[0-7]{3,4}$/);
+});
+
+test('GET /api/backups: Pi 两个文件共用默认目录，但各自清点且只返回元数据', async t => {
+  const dir = piDir;
+  fs.mkdirSync(dir, { recursive: true });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const models = bakName('models.json', '20260601-000000');
+  const settings = bakName('settings.json', '20260601-000000');
+  put(path.join(dir, models), '{"providers":{"custom":{"apiKey":"pi-secret"}}}');
+  put(path.join(dir, settings), '{"theme":"pi-theme"}');
+  const before = snapshot(dir);
+  const r = await get('/api/backups');
+  assert.equal(r.status, 200);
+  for (const [id, name] of [['pi-models', models], ['pi-settings', settings]]) {
+    const pool = r.json.dirs.find(d => d.id === id);
+    assert.equal(pool.dir, dir);
+    assert.deepEqual(pool.backups.map(b => b.name), [name]);
+  }
+  assert.doesNotMatch(r.text, /pi-secret|pi-theme|apiKey/);
+  assert.deepEqual(snapshot(dir), before);
 });
 
 test('GET /api/backups: 响应里不含配置正文的哨兵密钥(现役与备份两侧都不许出现)', async () => {

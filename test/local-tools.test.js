@@ -105,6 +105,20 @@ test('服务源码身份可核对,不回显 API 里的私有字段', async t => 
   assert.ok(!JSON.stringify(report).includes('hidden-api-value'));
 });
 
+test('离线自检提示发布清单和本地代码漂移，源码快照不要求清单', async t => {
+  const root = fixture(t), opts = { ...options(root), root };
+  fs.mkdirSync(path.join(root, 'lib'));
+  fs.writeFileSync(path.join(root, 'mixrouter.js'), '');
+  const check = async () => (await diagnose(opts)).checks.find(c => c.id === 'release_code');
+  assert.equal(await check(), undefined);
+  put(root, 'RELEASE.json', { code_revision: require('../lib/runtime-code').codeRevision(root) });
+  assert.equal((await check()).status, 'ok');
+  fs.writeFileSync(path.join(root, 'lib', 'change.js'), '');
+  assert.equal((await check()).status, 'warn');
+  fs.writeFileSync(path.join(root, 'RELEASE.json'), '{');
+  assert.equal((await check()).status, 'warn');
+});
+
 test('HTTP 自检有总超时,不跟随重定向', async t => {
   let redirected = 0;
   const target = await server(t, (_req, res) => { redirected++; res.end('{}'); });

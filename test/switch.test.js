@@ -156,6 +156,19 @@ test('liveState:切换后 match 为 true,人工改动后漂移为 false', () => 
   assert.strictEqual(liveState().claude.match, false);
 });
 
+test('Claude 受管路由地址未变但认证字段被清空时，保留路由标记并报告配置漂移', () => {
+  const mod = require('../mixrouter.js');
+  mod.switchClaudeRouter();
+  mod._state.current = { claude: '@router', codex: 'c1' };
+  assert.equal(liveState().claude.match, true);
+  const cfg = JSON.parse(fs.readFileSync(CLAUDE_SETTINGS, 'utf8'));
+  delete cfg.env.ANTHROPIC_AUTH_TOKEN;
+  fs.writeFileSync(CLAUDE_SETTINGS, JSON.stringify(cfg));
+  const status = liveState().claude;
+  assert.equal(status.router, true);
+  assert.equal(status.match, false);
+});
+
 test('Claude 全新目录能接入，直连和路由均保留已有软链', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mixr-claude-link-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));

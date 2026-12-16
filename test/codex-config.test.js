@@ -155,6 +155,7 @@ test('Codex direct and routed catalogs consume shared model capability declarati
     const slug = prepared === routed ? 'mixr-main' : 'gpt-6.2-astra';
     const entry = JSON.parse(prepared.content).models.find(item => item.slug === slug);
     assert.equal(entry.context_window, 1050000);
+    assert.equal(entry.max_context_window, 1050000);
     assert.equal(entry.max_input_tokens, 922000);
     assert.equal(entry.max_output_tokens, 128000);
     assert.deepEqual(entry.supported_reasoning_levels, [
@@ -167,6 +168,23 @@ test('Codex direct and routed catalogs consume shared model capability declarati
     assert.equal(entry.default_reasoning_level, null, '不得从公开档位猜默认值');
     assert.equal(entry.x_mixrouter.capabilities_known, true);
     assert.deepEqual(prepared.unknown, []);
+  }
+});
+
+test('手动窗口约束直连与槽位目录的上限，不放大更低的源上限', () => {
+  const document = config.read(codexFile).document;
+  const specs = [{ model: model.slug, spec: { context_window: 200000 } }];
+  for (const cap of [120000, 1000000]) {
+    fs.writeFileSync(path.join(temporary, 'catalog.json'), JSON.stringify({ models: [{ ...model, max_context_window: cap }] }));
+    const slot = { name: 'main', alias: 'mixr-main', model: model.slug, provider: provider.id, enabled: true };
+    for (const [prepared, slug] of [
+      [config.prepareCatalog(codexFile, document, [slot], [], specs), slot.alias],
+      [config.prepareDirectCatalog(codexFile, document, [model.slug], undefined, specs), model.slug],
+    ]) {
+      const item = JSON.parse(prepared.content).models.find(m => m.slug === slug);
+      assert.equal(item.max_context_window, Math.min(cap, 200000));
+      assert.ok(item.context_window <= item.max_context_window);
+    }
   }
 });
 

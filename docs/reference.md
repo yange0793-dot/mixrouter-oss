@@ -8,26 +8,25 @@
 
 ## 1. 请求怎么落到渠道
 
-Claude Code / Codex 入口的判定顺序是固定的四段,唯一定义在 `lib/routing/resolve.js`:
+Claude Code / Codex 的路由顺序由 `lib/routing/resolve.js` 定义。
 
 | # | 阶段 | 说明 |
 | --- | --- | --- |
 | 1 | 已知压缩请求 | 只有识别为压缩的请求(§6 判据)走「压缩设置」里的渠道、模型与 Key |
-| 2 | 槽位别名 | 请求模型名精确等于 `mixr-<槽名>`(Claude 组另兼容 `claude-mixr-<槽名>`,末尾 `[1M]` 不参与路由)时命中:按全局槽位表选择;槽位后备池按序 |
-| 3 | 精确登记模型 | 模型名与某个已登记模型名相同(忽略大小写、去掉末尾 `[1M]`),且**恰好一个**启用且有效的渠道登记它 |
-| 4 | 前缀命名空间(回退) | 请求名形如 `provider/model` 时,前缀按渠道 id、寻址别名 `slug`、归一化渠道名(小写、去掉空格/连字符/下划线)匹配;命中唯一渠道且该渠道登记了 `model` 才落点 |
+| 2 | 请求指定账号 | `key:<渠道ID>/<KeyID>/<模型>` 固定本次渠道、账号与登记模型。目标不可用时返回 503 `provider_key_unavailable_error` |
+| 3 | 手动会话绑定 | 普通请求使用绑定渠道和可选的固定 Key，跳过槽位后备池。已识别的压缩请求即使没有专用配置也跳过会话绑定 |
+| 4 | 槽位别名 | 精确匹配 `mixr-<槽名>`（Claude 组另兼容 `claude-mixr-<槽名>`，末尾 `[1M]` 不参与路由），按槽位策略确定首选 |
+| 5 | 精确登记模型 | 模型名与某个已登记模型名相同(忽略大小写、去掉末尾 `[1M]`),且**恰好一个**启用且有效的渠道登记它 |
+| 6 | 前缀命名空间(回退) | 请求名形如 `provider/model` 时，前缀按渠道 id、寻址别名 `slug`、归一化渠道名（小写、去掉空格/连字符/下划线）匹配。命中唯一渠道且该渠道登记了 `model` 才落点 |
 
-第 4 段只在第 3 段**零命中**后尝试,所以 `moonshotai/kimi-k3` 这类自带斜杠的**字面**模型名
+只有精确登记**零命中**才解析前缀，所以 `moonshotai/kimi-k3` 这类自带斜杠的**字面**模型名
 仍按精确登记模型命中;它只是让 `agentrouter/gpt-6.1-sol` 这种"渠道前缀 + 模型名"可用。
 前缀认不出、命中多个渠道、或渠道没登记该模型,都明确失败,不猜。
 
-都不命中时明确失败(`no_route_error`),原因分三大类:模型名没有任何渠道登记,或前缀无法解析;
-**多个**启用且有效的渠道登记了同一模型名(歧义,`model_ambiguous_error`,错误里列出候选渠道，可用 `渠道ID/模型名` 或槽位别名指定);
-命中的槽位/渠道已停用或删除(`provider_disabled_error` / `no_route_error`)。
-不会回退到别的模型、别的渠道或任何默认目标。
+没有匹配或前缀无法唯一解析时返回 503 `no_route_error`。多个可用渠道登记同一模型时返回 409 `model_ambiguous_error`，可用 `渠道ID/模型名` 或槽位别名指定。
+槽位主渠道停用和删除的处理见 §3。手动绑定的渠道不存在、不唯一或已停用时返回 503 `provider_disabled_error`。
 
-`mixctl explain` 与 `POST /api/routing/preview` 复用同一个 resolver 的 trace 回调,
-不会出现"预览说一套、实跑另一套"。
+`mixctl explain` 与 `POST /api/routing/preview` 复用转发的路由解析逻辑。预览只反映当前快照，实际落点还取决于调度策略和重试。
 
 ### 已删除的通用匹配
 
@@ -92,8 +91,7 @@ Gemini 原生 `/v1beta/models/<模型>:streamGenerateContent` → 标 `gemini`�
 同一个 provider 下有多把 Key(多账号、多额度池)时,一个渠道里存
 `keys: [{id, label, key}]` + `active_key`:
 
-- 普通转发、渠道测试、「切换」写客户端都用生效那把;
-- 控制台的「API key」下拉点一下即切账号,立即生效;
+- 默认使用当前生效的 Key。切换生效 Key 不会覆盖固定账号，也不会强制迁移启用了多 Key 备用的粘性会话。
 - 老式只有 `api_key` 的渠道显示成一条「账号1」(固定 id `klegacy`)。加第二把时它按原 Key
   解析,不会丢;渠道一旦有清单,弹窗顶栏那个单行 API Key 就不再参与保存;
 - 槽位绑的是渠道,换 Key 不需要重选槽位;直连模式下换 Key 会漂移,点「重新写入」同步。
@@ -164,7 +162,7 @@ TCP/HTTPS 握手完成就清理建连计时器,后续首响应、推理等待、
 
 ### 会话活动
 
-`GET /api/sessions` 返回活跃对话的请求量、自动渠道记忆（`bound`）与最近实际请求（`actual`）。控制台「会话」和 `mixctl sessions` 可以查看这些记录。`DELETE /api/sessions/:key` 删除单条记录，`DELETE /api/sessions` 清空活动列表。历史请求由日志单独保存。
+`GET /api/sessions` 返回活跃对话的请求量、自动渠道记忆（`bound`）、手动绑定（`session_binding`）与最近实际请求（`actual`）。`mixctl sessions` 列出最近实际渠道、请求数和完整会话键，模型和用量见控制台「会话」。`DELETE /api/sessions/:key` 删除单条记录，`DELETE /api/sessions` 清空活动列表。历史请求由日志单独保存。
 
 ### 会话标签
 
@@ -206,9 +204,10 @@ Claude Code / Codex 的全局槽位表存在 `<MIXR_DATA_DIR>/slots.json`(`{vers
 保留为不自动补槽的严格接入方式,要求两个槽都有效,否则写入前返回 400。
 
 首次从直连切换时须确认接入,让 Codex 读取本机 provider 与别名配置。
-已经接入路由后,一次 `PUT /api/slots` 保存就更新后续别名请求的落点与托管目录,
+已经接入路由后，通过 `PUT /api/slots` 更改槽位主目标会更新后续别名请求的落点与托管目录，
 不需要再点应用或重启来改变转发落点;目录显示名标明槽位的当前实际目标。
 同步不改 `model_reasoning_effort`、用户上下文设置或其它客户端字段。
+手动声明模型窗口后，托管目录按声明值和来源中的最大窗口取较小值，直连和槽位别名遵循相同规则。
 
 MixRouter 默认把所有渠道模型标为支持文本和图片输入。新建渠道、给已有渠道追加模型或更换槽位时无需手动打标。
 `GET /v1/models` 和 Codex 托管目录（直连与路由）均声明 `input_modalities`；控制台「模型与上下文」的视觉栏标明「默认」，不代表上游实测。
@@ -225,10 +224,10 @@ MixRouter 默认把所有渠道模型标为支持文本和图片输入。新建�
 
 **槽位落点的性质**:
 
-- 独立于普通请求的自动渠道粘性;按槽位自己的后备池顺序挑选(见第 3 节)。
+- 独立于普通请求的自动渠道粘性;按槽位自己的后备池策略挑选(见第 3 节)。
 - 槽位可以配 `pool` 与 `strategy`。`resolveSlot` 会**自动把槽位的 `provider` 排到池首**,
   `pool` 里只需写后备成员;`priority` 策略下主渠道仍是主选。
-- 渠道停用/删除得到明确的 `provider_disabled_error` / `no_route_error`。
+- 主渠道停用时可使用池中可用的后备渠道，无可用备选时报告 `provider_disabled_error`。主渠道已删除时报告 `no_route_error`，需重新指定主渠道。已删除或停用的后备成员直接跳过。
 - 落点模型:Claude 与 Codex 槽都可独立选定。模型留空时继承渠道默认值:
   Claude 取 `models[0]`,Codex 取 `model`;显式落点不修改渠道的默认模型。
 - `PUT /api/slots` 的 `model` 须为字符串。显式 `model: ""` 恢复继承;同渠道省略 `model`
@@ -287,6 +286,7 @@ Codex 槽位只改备池时不重写客户端 TOML 与托管模型目录；改�
   不能同时塞两种字段,也不能删历史 thinking 规避校验;`[1M]` 后缀不改变这个选择。
 - **Chat → Responses 用量明细完整**:JSON 与流终态始终包含 `input_tokens_details.cached_tokens`
   和 `output_tokens_details.reasoning_tokens`;缺省补 0,保留上游已报告计数与扩展字段,不从正文推算。
+- **Responses → Chat 工具和推理档位**：保留函数、自定义工具和命名空间工具的结果配对。过滤服务端专用工具，不向消息尾部追加系统提示。已声明 `supported_reasoning_levels` 时优先匹配相同档位，否则尝试不超过请求的最近有效档位。未声明时保留客户端选择，`deepseek-v4-1-flash` 使用已知兼容档位。
 - **Responses → Chat 可读推理回放**:优先读取 reasoning 的可读 `content`,没有可读 content
   才回退到 `summary`,不把两者拼成新推理。连续 reasoning 累积为 Chat `reasoning_content`,
   空项或纯密文项不擦除已有可读内容;推理关联到随后的 assistant 正文及同响应工具调用。
@@ -300,11 +300,8 @@ Codex 槽位只改备池时不重写客户端 TOML 与托管模型目录；改�
   从未被省略。空占位清理器删不掉非空字符串,挡不住它。
 - **图片两处都转**:消息体里的图片,以及 `tool_result` 里的图片。
 - **`count_tokens`** 在 Responses 型上游没有对应端点,本地按请求体积估一个 `input_tokens`。
-- **`/v1/responses/compact`** 归 Codex 组,`responses` 渠道**原样透传**到上游同名端点,
-  不翻译、不降级;`chat` 网关会明确拒绝。
-- **同渠道内自愈**:上游 5xx/429 且还没写出任何字节时,先轮换一代 `prompt_cache_key`
-  重试(`MIXR_CONV_RETRIES`,默认 3);用完后按普通重试收尾。目标渠道由 §1 的固定顺序
-  唯一确定,不存在"池里的下一个渠道"可换。
+- **`/v1/responses/compact`** 归 Codex 组，原生压缩只支持 `responses` 渠道。Chat 或 Gemini 渠道没有其他候选可切换时返回 501，日志记 `unsupported_compaction`。
+- **同渠道内自愈**。Claude Messages 转换遇到可重试的 429 或 5xx 时，可先在同一渠道重试，转 Responses 时会轮换 `prompt_cache_key`。额外配额由整条请求共享，用完后仍可按候选顺序转到槽位后备渠道（见 §5）。
 - **可选工具参数**:两条转换线返回的工具调用会按本次工具 schema 清掉顶层非必填的空参数
   (`""`、`null`、空数组、空对象),保留必填字段、`false` 和 `0`。
 
@@ -396,22 +393,17 @@ Responses;封闭客户端或其他协议不会自动获得资源绑定恢复。�
 验证边界:上述请求内恢复与可读推理转换不保证所有跨协议历史兼容;纯密文推理不能还原为
 明文。未接入客户端 turn 自动续跑,也没有真实 GUI 续跑验证。
 
-- **三段超时**,分别独立配置:
-  `MIXR_FIRST_HEADER_TIMEOUT_MS`(发请求到收到响应头)、
+- **分段超时**。等响应头使用 `MIXR_FIRST_HEADER_TIMEOUT_MS`，流式请求使用 `MIXR_STREAM_FIRST_HEADER_TIMEOUT_MS`。
+  收到响应头后分别使用
   `MIXR_STREAM_IDLE_TIMEOUT_MS`(流式两次数据之间的最大间隔)、
   `MIXR_NONSTREAM_TOTAL_TIMEOUT_MS`(非流式从头到 body 结束)。
-  另有 `MIXR_TOTAL_DEADLINE_MS` 作端到端总预算。
+- **总时限**从请求到达算起，包含重试等待。普通路由请求在 `MIXR_TOTAL_DEADLINE_MS` 基础上按请求体大小增加 `min(600000, ceil(字节数 / 4) × 2)` 毫秒。等待期间到期记 504 `timeout`，不再发下一次请求。
 - **不设冷却**:429、4xx、5xx 与网络失败均不建立渠道或 Key 的禁用时间。旧 `MIXR_COOLDOWN_SEC` 参数不再生效。
-- **重试**:一次请求有 `MIXR_MAX_ATTEMPTS` 个候选尝试配额(默认 10),每次重试前等待
-  `MIXR_RETRY_DELAY_MS`(默认 1000,范围 0–60000 毫秒)。同一个渠道也会被重复尝试,
-  转换重试共用额外配额,总调用上限见下文。失败后的渠道仍可参与后续请求,不需要等待恢复。
-- **端到端总预算优先**:`MIXR_TOTAL_DEADLINE_MS` 用尽后不再重试,在途请求按超时收尾。
-- **错误分型** `err_class`:`authentication`(401/403)、`rate_limit`(429)、
-  `upstream_server`(5xx)、`upstream_request`(其余 4xx)、`timeout`、网络错误码、
-  `network_error`、`cancelled`(客户端主动断开)。发生重试或槽位后备、
-  多 Key 备用切换的请求带首次失败的 `err_class` + `failover` 标记。
-- **客户端断开**(取消/进程退出):代理立刻掐掉在途的上游请求,落一条 `err_class: cancelled`
-  的日志(状态 499),**不算**渠道失败。
+- **调用次数**。`MIXR_MAX_ATTEMPTS` 限制候选位置数（默认 10，可循环使用同一渠道），`MIXR_CONV_RETRIES` 提供整条请求共享的额外重试配额（默认 3）。含首次调用在内，默认最多 13 次。`MIXR_MAX_UPSTREAM_CALLS` 只能收紧这个上限，换 Key、换渠道和协议恢复都计入总数。
+- **重试间隔**由 `MIXR_RETRY_DELAY_MS` 控制，默认 1000 毫秒。总调用次数耗尽时保留末次可返回的 HTTP 错误，不再等待下一次重试。
+- **连续失败**。同一渠道、同一模型连续尝试达到 `MIXR_SAME_PROVIDER_ATTEMPTS`（默认 8）后，再遇到相同目标时跳至后续不同渠道。没有其他渠道时以 `too_many_attempts` 收尾。普通 429 重试会重置这个计数。
+- **错误分型**。上游 HTTP 401/403 记 `authentication`，402 记 `budget_exhausted`，429 记 `rate_limit`，其他 4xx 记 `upstream_request`，5xx 记 `upstream_server`。代理超时记 `timeout`。重试成功后终态 `err_class` 为空，先前的失败保留在诊断页的尝试过程。
+- **中断与取消**。已输出后不重放。上游连接重置可记 502 `econnreset` 或 `network_error`，流缺少完整终态可记 `stream_aborted`。客户端已收到的 HTTP 200 无法改写，判断结果要看日志中的 `err` 和 `err_class`。客户端主动断开时代理终止上游请求，记录 499 `cancelled`，不归因于渠道故障。
 - **只读健康视图** `GET /api/health`:三段超时与重试配置,以及每个渠道的
   `{provider, app, enabled, eligible, cooldown_until}`。`eligible` 是此刻是否可被挑选,
   `cooldown_until` 为旧客户端保留,恒为 `0`;`settings.cooldown_ms` 同样恒为 `0`。
@@ -419,11 +411,7 @@ Responses;封闭客户端或其他协议不会自动获得资源绑定恢复。�
   会话列表每条记录的 `cooldown` 恒为 `false`;`/api/keys/health` 每行的 `until` 恒为 `0`
   (`state` 只有 `failed`,成功即删除该行)。这些字段不再参与任何挑选或重试决定。
 
-已知限制:流式响应被掐断时只结束连接,**不补发**协议内 error 事件,客户端看到的是截断的
-SSE。一次请求的上游调用总上界是 `MIXR_MAX_ATTEMPTS` + `MIXR_CONV_RETRIES`(默认 13);
-`MIXR_CONV_RETRIES` 计的是同渠道内的换 Key / 换 cache 代际重试。
-可用 `MIXR_MAX_UPSTREAM_CALLS` 进一步限制总次数(含首次调用),不扩大原有配额。
-例如同时设 `MIXR_MAX_ATTEMPTS=50`、`MIXR_MAX_UPSTREAM_CALLS=50`,总调用数不会因额外配额超过 50。
+例如同时设 `MIXR_MAX_ATTEMPTS=50`、`MIXR_MAX_UPSTREAM_CALLS=50`，即使有额外配额也最多调用 50 次。连续失败或超时可能使请求更早结束。
 
 ### 模型测活
 
@@ -433,10 +421,8 @@ SSE。一次请求的上游调用总上界是 `MIXR_MAX_ATTEMPTS` + `MIXR_CONV_R
 
 - **判据**:HTTP 2xx **且**正文不是错误壳(`{"error":…}` / `{"type":"error"}`)。
   有的网关回 200 + 错误体,只看状态码会误判成可用。
-- **上游协议**:按渠道自己的 `wire_api`,分别 `POST /v1/messages`(anthropic)、
-  `/v1/responses`(responses)与 `/v1/chat/completions`(chat)。模型名带 `[1M]` 后缀时
-  按既有规则剥掉并补 `anthropic-beta` 头。
-- **预算**:每次最多 `max_tokens` / `max_output_tokens` 128,不重试、不换渠道;
+- **上游协议**默认取渠道的 `wire_api`。Anthropic、Responses、Chat 分别使用 `/v1/messages`、`/v1/responses` 和 `/v1/chat/completions`，均剥掉 `[1M]` 后缀，只有 Anthropic 补 `anthropic-beta` 头。Gemini 使用 `streamGenerateContent`，还要收到非思考文本和 `finishReason` 才算成功。
+- **输出预算**为 128 token，Gemini 的 `maxOutputTokens` 为 1024。不重试、不换渠道。
   单模型默认 30 秒时限,并发默认 4 路,单个模型失败不影响其余模型。
   输出预算不能给小:实测某渠道的 `deepseek-v4.1-flash` 在 16 token 时推理就吃光预算,
   上游回 500 `empty response content` —— 可用的模型会被判成故障。
@@ -444,7 +430,7 @@ SSE。一次请求的上游调用总上界是 `MIXR_MAX_ATTEMPTS` + `MIXR_CONV_R
 
 结果不含 API Key;上游错误原因只取一句,消洗控制字符并截断,Key 本体替换成 `***`。
 入口是控制台「渠道与 Key」页渠道卡片上的「测活」按钮,结果按模型逐行显示;命令行是
-`mixctl probe <渠道ID或渠道名> [模型...] [--key-id <KeyID>] [--wire <anthropic|responses|chat>] [--json]`,
+`mixctl probe <渠道ID或渠道名> [模型...] [--key-id <KeyID>] [--wire <anthropic|responses|chat|gemini>] [--json]`,
 HTTP 端点为 `POST /api/providers/<渠道ID>/models/test`。
 
 **测活会真的向上游发请求、消耗额度**。结论只是"此刻这个模型名能否走通",不是持续健康监控,
@@ -473,7 +459,7 @@ HTTP 端点为 `POST /api/providers/<渠道ID>/models/test`。
 **压缩上下文窗口**:`GET/POST /api/compact/window` 改 Claude Code 磁盘配置里的
 `autoCompactWindow`,可选三层:
 
-1. 用户全局(`~/.claude/settings.json`)
+1. 用户全局（默认 `~/.claude/settings.json`，可用 `MIXR_CLAUDE_SETTINGS` 指定文件）
 2. 项目 `.claude/settings.json`
 3. 项目本地 `.claude/settings.local.json`
 
@@ -600,15 +586,15 @@ MIXR_DATA_DIR=/absolute/path node scripts/diagnose-upstream.js --mode provider -
 
 | 字段 | 含义 |
 | --- | --- |
-| `attempts` / `failover` | 实际网络尝试次数 / 是否发生过失败转移 |
+| `attempts` / `failover` | 实际发起的上游调用次数 / 是否曾向本次首选以外的渠道发出请求。同渠道重试只增加次数。等待中取消、超时或后备预检失败都不算转移 |
 | `request_id` | 本进程请求 ID，可关联有界内存尝试过程；旧日志没有此字段，过程过期不补造 |
 | `err` / `err_class` | 终态错误文本 / 错误分型 |
 | `retry_reason` | 最近一次已执行的恢复类型:`resource_binding_recovery` 为 Azure 资源 ID 投影,`native_history_recovery` 为官方 AgentRouter 窄历史错误投影,`projected_resource_retry` 为重复发送已投影历史;`unprojected_resource_retry` 为历史不改写的资源错误重投,`encrypted_reasoning_downgrade` 为加密推理有损降级,`chat_preoutput_retry` 为 Codex Chat 输出前重试 |
 | `resource_recovery_skipped` | 资源投影或恢复未执行的固定分类,多个不同原因按首次出现用 `+` 连接;可能与成功重投的 `retry_reason` 同时存在,不表示历史已被投影 |
 | `bytes_in` | 客户端请求体字节数(不是 token)。大上下文/带截图时可达十几 MB,而首字延迟主要由它决定 —— 上游面板只从收完请求体开始计时 |
-| `ttfb_ms` | 请求开始 → 上游首个响应头到达的毫秒数(多次尝试取最终给出响应的那一发;全部失败记到收尾)。`0` 表示没测到(如本地估算的 count_tokens) |
+| `ttfb_ms` | 请求开始到末次尝试收到响应头的毫秒数，包含之前的尝试和重试等待。末次没有响应头时记至收尾。`0` 表示没测到(如本地估算的 count_tokens) |
 | `slot` | 命中的槽位;空槽记 `none`,缺字段的旧日志记 `unknown` |
-| `sticky` / `strategy` / `rule` | 是否走了会话粘性 / 策略 / 命中的标识。`rule` 现在的取值只有三类内置来源:`slot:<组>/<槽名>`(槽位)、`model:<渠道ID>`(精确登记模型)与压缩规则自己的标识;不再有用户可编辑的通用规则,`strategy` 对固定顺序的单渠道请求通常为空。旧日志里的历史值照读 |
+| `sticky` / `strategy` / `rule` | 是否走了会话粘性 / 策略 / 命中的标识。常见标识有 `slot:<组>/<槽名>`、`model:<渠道ID>`、`session_binding` 和压缩规则 ID。旧日志保留历史值 |
 | `key_id` / `key_source` | 用哪把 Key(**非明文**的来源标记) |
 | `provider` / `provider_id` / `provider_app` | 渠道显示名 / 渠道 id / 渠道所在的渠道库(`claude`、`codex`)。显示名可改、可重名;`provider_app` 可以与 `app` 不同(Codex 共用压缩落到 Claude 渠道库的渠道)。旧日志没有后两个字段 |
 | `effort` | 真的发上去的思考强度档位 |
@@ -727,38 +713,37 @@ Codex `no_route_error` 的日志 `err` 以固定布尔诊断
 默认保留 2 天(`MIXR_LOG_RETAIN_DAYS`,`0` 关闭),周期 `MIXR_LOG_SWEEP_MS`(默认 6 小时)。
 服务启动即清一次,之后按周期清。也可以手动 `./mixctl gc`(预览)、`--apply`(真删)、
 `gc 7 --apply`(按 7 天)。服务内定时器与命令共用一份逻辑,靠 `logs/.retention.lock` 串行,
-服务在跑时执行也安全。单轮最多删 2000 个归档目录,撞到上限时改用 30 秒短周期追赶。
+服务定时清理每轮最多删除 2000 个归档目录，达到上限后改用 30 秒短周期追赶。`mixctl gc` 没有此单轮限制，`--archives-only` 只处理 `responses/`。
 `requests.jsonl` 不归这里管。
 
 ---
 
 ## 9. 备份与还原
 
-保留池与命名:
+`mixctl backups` 与 `GET /api/backups` 使用同一张目标表，按文件分别清点同目录备份。服务端每次清点都会检查 Pi 目录，首次创建后无需重启。
 
-| 位置 | 内容 | 保留 |
+| 备份池 | 默认目标 | 路径覆盖 |
 | --- | --- | --- |
-| 与现役文件同目录的 `<文件>.bak-mixui-<YYYYMMDD-HHMMSS-mmm-rrrr>` | 每次改写客户端配置 / 渠道库前自动留一份 | 同前缀按字典序排序,删掉最前 `max(0, len - keep)` 个;`keep = 5` |
-| `<安装根>/backups/` | 历史备份归档(手工移入) | 本地留存,`.gitignore` 已排除 |
-| `*.bak` / `*.bak-*` / `*.bak.*` | 手工排查留下的副本 | 不入库 |
+| `data` | `<数据目录>/providers.json` | `MIXR_DATA_DIR` 指定目录 |
+| `claude` | `~/.claude/settings.json` | `MIXR_CLAUDE_SETTINGS` 指定文件 |
+| `codex` | `~/.codex/config.toml` | `MIXR_CODEX_CONFIG` 指定文件 |
+| `pi-models` | `~/.pi/agent/models.json` | `PI_CODING_AGENT_DIR` 指定目录 |
+| `pi-settings` | `~/.pi/agent/settings.json` | 同上 |
 
-历史秒级命名(同秒内两次备份会覆盖)在清点里标为 `legacy`。清点会告诉你下一次备份会删
-哪几份,但**删除照做**,没有"停下等我另存"这一步。
+仅当 `~/.pi/agent` 存在或设置了 `PI_CODING_AGENT_DIR` 时，才纳入 Pi 两个池。目录里只剩备份也能清点。Pi 两个文件分别恢复。agy 配置、项目级 Claude 配置、`routes.json`、`slots.json` 和 `sessions.json` 不在这张表内。
 
-三处备份池:`providers.json`、Claude `settings.json`、Codex `config.toml`。
-路径可分别用 `MIXR_DATA_DIR`、`MIXR_CLAUDE_SETTINGS`、`MIXR_CODEX_CONFIG` 覆盖。
+普通改写前，已有文件备份为 `<文件>.bak-mixui-<YYYYMMDD-HHMMSS-mmm-rrrr>`。同目录、同文件名前缀的备份按字典序轮换，默认保留最后 5 份。秒级旧名标为 `legacy`。清点只预报下一次轮换可能删除的文件，不执行删除。
+
+`mixctl backups settings.json` 列出文件名匹配此前缀的所有池。Claude 与 Pi 同名时，`backups --diff` 只按备份基名推导现役文件，即使给出完整备份路径，也须用 `--file <现役路径>` 消歧。差异预览只按格式脱敏，可能漏掉自定义格式的密钥。
 
 `mixctl restore` 的边界:
 
 - **默认只预览**,显式 `--yes` 才写入;`--dry-run` 与 `--yes` 不能同时使用。
-- 只接受受管文件**原目录**里的 `.bak-mixui-*`;未给 `--file` 时按备份名推导受管现役文件,
-  推不出或有歧义就拒绝(`undecidable_target`)。
-- 备份和现役文件都必须存在且为普通文件;拒绝符号链接、硬链接、目录和超过 512KiB 的文件。
-- 备份内容须通过 UTF-8 与格式校验;TOML 只接受普通表、单行字符串、布尔、十进制数,
+- 只接受受管文件**原目录**里的有效 `.bak-mixui-*` 备份。Claude 与 Pi 的 `settings.json` 同名时，给出完整备份路径或用 `--file <受管现役路径>` 指定目标。路径冲突或无法唯一定位时返回 `undecidable_target`。
+- 备份和已存在的现役文件必须为普通文件;拒绝符号链接、硬链接、目录和超过 512KiB 的文件。
+- 备份内容须通过 UTF-8 与格式校验。客户端 JSON 须为对象，Pi `models.json` 还要通过模型配置结构校验。TOML 只接受普通表、单行字符串、单行一维字符串数组、布尔、十进制数，
   其他合法语法报 `unsupported_toml`——这是拒绝自动恢复,不是判定配置损坏。
-- 写入前另存安全备份,保留全部旧备份,不执行轮换;原子替换后**不会自动重启任何进程**。
-
-覆盖范围就是上面三处受管文件(`providers.json`、Claude `settings.json`、Codex `config.toml`)。
+- 现役文件存在时，写入前另存安全备份。缺失时预览标记 `liveMissing: true`，确认后原位重建，`safetyBackup: null`。并发创建的文件不会被覆盖。恢复保留旧备份，不执行轮换，也不会自动重启进程。
 
 恢复前请停止对应客户端与路由器,成功后再重启。`providers.json` 恢复后要重启 mixrouter
 ——运行中的路由器内存不会自动刷新。
@@ -781,12 +766,13 @@ require 之后再改不生效。
 | --- | --- | --- |
 | `MIXROUTER_PORT` / `MIXUI_PORT` | 8787 / 8788 | 代理口 / 控制台口 |
 | `MIXROUTER_ALT_PORTS` | 空 | 逗号分隔,在这些端口上也服务同一个代理 |
-| `MIXR_DATA_DIR` | 仓库根 | providers / routes(压缩设置)/ slots / sessions / logs 的总目录 |
+| `MIXR_DATA_DIR` | 旧入口先读 `.run/data-dir` 有效指针，否则用代码目录 | providers / routes(压缩设置)/ slots / sessions / logs 的总目录 |
 | `MIXR_LOG_RETENTION_DAYS` | 30 | 请求日志归档保留天数(0–36500);`0` 关闭按天清理,仍受总计 100,000 条上限约束 |
 | `MIXR_LOG_COMPRESS` | 关 | 仅 `on` 启用新请求日志归档 gzip |
 | `MIXR_LOG_RETAIN_DAYS` / `MIXR_LOG_SWEEP_MS` | 2 / 21600000 | responses 归档与 launchd.log 的保留天数与清理周期 |
 | `MIXR_CLAUDE_SETTINGS` | `~/.claude/settings.json` | Claude Code 客户端配置 |
 | `MIXR_CODEX_CONFIG` | `~/.codex/config.toml` | Codex 客户端配置 |
+| `PI_CODING_AGENT_DIR` | `~/.pi/agent` | Pi 的 `models.json` 与 `settings.json` 所在目录 |
 | `MIXR_RESPONSE_ARCHIVE` | 关 | 仅 `on` 开启上游响应正文归档 |
 | `MIXR_RESPONSE_ARCHIVE_DIR` | `<MIXR_DATA_DIR>/logs/responses` | 返回归档私有目录 |
 | `CLAUDE_CODE_AUTO_COMPACT_WINDOW` | 未设 | 压缩窗口的环境覆盖,优先于磁盘设置 |
@@ -794,15 +780,16 @@ require 之后再改不生效。
 | `MIXR_UPSTREAM_IDLE_MS` | 5000 | 出站空闲连接回收阈值;`0` = 关掉空闲计时 |
 | `MIXR_UPSTREAM_CONNECT_TIMEOUT_MS` | 15000 | 直连 DNS/TCP/TLS 初次建连硬截止,握手后清理;正整数 1–600000,非法值或 0 回默认;不改模型等待预算 |
 | `MIXR_BODY_LIMIT_MB` | 64 | 请求体上限 |
-| `MIXR_TOTAL_DEADLINE_MS` | 240000 | 端到端总预算 |
+| `MIXR_TOTAL_DEADLINE_MS` | 240000 | 端到端基础时限，普通路由请求按请求体大小最多增加 600000 毫秒 |
 | `MIXR_FIRST_HEADER_TIMEOUT_MS` | 120000 | 等上游响应头 |
 | `MIXR_STREAM_FIRST_HEADER_TIMEOUT_MS` | 60000 | 恒流式形状的等响应头预算 |
 | `MIXR_STREAM_IDLE_TIMEOUT_MS` | 90000 | 流式两次数据之间的最大间隔 |
 | `MIXR_NONSTREAM_TOTAL_TIMEOUT_MS` | 180000 | 非流式响应从头到 body 结束 |
 | `MIXR_SSE_KEEPALIVE_MS` | 15000 | 已提交给客户端的流补 SSE 注释的间隔;`0` 关掉 |
 | `MIXR_COOLDOWN_SEC` | 不再生效 | 历史参数;渠道与 Key 已移除时间冷却 |
-| `MIXR_MAX_ATTEMPTS` / `MIXR_CONV_RETRIES` | 10 / 3 | 候选尝试配额(同一渠道可重复)/ 同渠道内换 cache 代际额外重试配额 |
+| `MIXR_MAX_ATTEMPTS` / `MIXR_CONV_RETRIES` | 10 / 3 | 候选位置数（1–100，可重复）/ 整条请求共享的额外重试配额（0–100） |
 | `MIXR_MAX_UPSTREAM_CALLS` | 两项配额之和 | 可选的总调用硬上限(含首次),只收紧预算,范围 1–200 |
+| `MIXR_SAME_PROVIDER_ATTEMPTS` | 8 | 同渠道同模型连续尝试上限，`0` 关闭此限制 |
 | `MIXR_RETRY_DELAY_MS` | 1000 | 每次重试前的等待毫秒数(0–60000) |
 | `MIXR_SESSION_TTL_MIN` / `MIXR_SESSION_MAX` | 720 / 1000 | 会话活动记录的空闲保留时间(分钟)/ 会话表上限 |
 | `MIXR_SESSION_LABEL` | 开 | `0` 关掉会话标签采集 |

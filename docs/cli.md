@@ -9,9 +9,11 @@
 ## 1. 命令总览
 
 ```text
-./mixctl start | stop | restart | status | ls | open | help
+./mixctl start | stop | restart | status | ls | slots | open | help
+./mixctl data-dir
+./mixctl data-dir --move <绝对路径> [--apply]
 ./mixctl explain <claude|codex> <model> [--kind <kind>] [--session <cc:…|cx:…|fp:…|cxf:…>] [--ua <s>] [--body <文本>] [--json]
-./mixctl explain <model> [codex]                                            (app 缺省 claude)
+./mixctl explain <model>                                                    (app 缺省 claude)
 ./mixctl explain --input <file|-> [--json]
 ./mixctl split <主渠道ID> <主模型> <子代理渠道ID> <子代理模型> [--apply]
 ./mixctl split subagent <渠道ID> <模型> [--apply]
@@ -21,18 +23,18 @@
 ./mixctl restore <备份名或路径> [--file <受管现役路径>] [--dry-run | --yes] [--json]
 ./mixctl logs [n] [--history] [--since <时间>] [--until <时间>] [--cursor <游标>] [--limit <条数>] [--json]
 ./mixctl logs [n] [--app <claude|codex>] [--provider <渠道>] [--model <模型>] [--session <会话>] [--status <ok|err|状态码>] [--slot <槽名>] [--err_class <错误分类>]
-./mixctl probe <渠道ID或渠道名> [模型...] [--key-id <KeyID>] [--wire <anthropic|responses|chat>] [--json]
+./mixctl probe <渠道ID或渠道名> [模型...] [--key-id <KeyID>] [--wire <anthropic|responses|chat|gemini>] [--json]
 ./mixctl sessions
-./mixctl gc [<天数>] [--apply]
+./mixctl gc [<天数>] [--apply] [--archives-only]
 ```
 
 `start` / `stop` / `restart` 管后台进程(pid 在 `.run/mixrouter.pid`);`status` 同时核对
 运行进程加载的源码指纹。`--slots` 只对 `route claude` 有效;Codex 槽位不是客户端 env,
 `mixctl route codex --slots` 会被直接拒绝;普通 `route codex` 已自动使用可用主槽与审查槽别名。
 `route` 只接受 `claude` 与 `codex` 两个客户端(旧的 `route zcode` 已移除),
-会写客户端配置,查询状态请用 `status` 或 `slots`。备份与还原是本地命令,不需要服务运行;
-**日志查询需要服务运行**。`probe` 需要服务运行:它会**真的向上游发一次生成请求、消耗额度**
-(每个模型一次),只读不落盘。
+会写客户端配置,查询状态请用 `status` 或 `slots`。`backups`、`restore`、`data-dir` 和 `gc` 是本地命令。
+`logs [n]` 可离线尾读，带选项时需要控制台运行。`explain` 通过控制台预览路由，Codex 写作 `explain codex <model>`。
+`probe` 通过控制台对每个模型发一次真实生成请求，会消耗额度。省略模型时使用渠道登记的模型，任一模型失败时退出码为 1。
 
 ## 2. 端口、端点与数据目录
 
@@ -41,15 +43,16 @@
 | 端点 | 协议 | 渠道组 |
 | --- | --- | --- |
 | `POST /v1/messages`、`/v1/messages/count_tokens` | Anthropic | Claude Code |
+| `POST /pi/v1/messages`、`/pi/v1/messages/count_tokens` | Anthropic | Pi 使用 Claude 组渠道 |
 | `POST /v1/responses` | OpenAI responses(Codex 母语) | Codex |
 | `POST /v1/responses/compact` | OpenAI responses | Codex(`responses` 渠道原样透传) |
 | `POST /v1/chat/completions` | OpenAI chat | Codex(`wire_api=chat` 的渠道) |
+| `POST /v1beta/models/<模型>:streamGenerateContent`、`:generateContent`、`:countTokens` | Gemini | Claude 组 |
 | `POST /agy/v1beta/models/<渠道ID>/<模型>:streamGenerateContent`、`:generateContent`、`:countTokens` | Gemini 入口 | agy 使用共享渠道登记的模型与协议 |
 | `GET /v1/models` | 只读模型清单 | Codex 组 + 路由目标 |
-| `HEAD <上面的生成端点>` | 探活 | — |
+| `HEAD` 请求上表中的 Messages、Responses 和 Chat 路径（含 Pi） | 探活 | — |
 
-生成请求必须是 `Content-Type: application/json` 的 POST(可带 charset),非 POST 的生成路径
-直接 404、不会转发;模型清单使用 GET。响应头带
+生成请求必须是 `Content-Type: application/json` 的 POST(可带 charset)。除上述探活外，生成路径使用其他方法返回 404。响应头带
 `x-mixrouter-app` / `x-mixrouter-provider` / `x-mixrouter-model` / `x-mixrouter-session`
 便于排查。
 
@@ -65,11 +68,11 @@
 - `npm run local` 是面向新安装的前台入口。它默认把数据放在用户主目录下的
   `.local/share/mixrouter/data`,支持 `--data-dir <绝对路径>`、`--port`、`--ui-port`,
   不写源码目录、不改客户端配置、不安装后台服务。若源码目录里已有存量数据
-  (`providers.json` 等)而调用时没有显式给 `--data-dir`,它会**拒绝静默开空库**,
-  要求用 `--data-dir` 指向已有数据目录。
-- `npm start` 与 `node mixrouter.js` 保持原行为:数据目录默认是仓库根。已经在这样用的
-  部署不需要迁移;运行 `npm run doctor` 时用 `--data-dir <原数据目录>` 检查那一份。
-- `mixctl start` 是后台常驻入口,继续按 `MIXR_DATA_DIR` / 代码目录定位数据。
+  (`providers.json` 等)且未通过 `--data-dir` 或 `MIXR_DATA_DIR` 指定目录，它会**拒绝静默开空库**。
+- `npm start`、`node mixrouter.js` 和 `mixctl` 的本地文件命令依次采用 `MIXR_DATA_DIR`、有效的 `.run/data-dir` 指针、代码目录。
+  `./mixctl data-dir` 显示本次命令解析出的路径与来源。`--move` 默认预览，`--apply` 才备份、复制、校验并更新指针，不重启服务或修改环境变量。
+  用 `mixctl` 清点或恢复 `npm run local` 的数据时，在当前终端设置相同的 `MIXR_DATA_DIR`。
+- `mixctl start` 是后台常驻入口。
   `npm run local` 是前台进程、没有 pid 文件,不由 `mixctl` 管理:停止用 Ctrl+C,
   重启就是再跑一次同一命令;只有 `mixctl start` 起的实例才用 `mixctl restart`。
 
@@ -79,26 +82,26 @@
 `routes.json` 会被内存里的归一化结果整体重写,已废弃条件与顶层 `default` 不会写回。
 这些都是本机状态,不要提交到 git 或随发布包分发。
 把 `MIXR_DATA_DIR` 指到一个固定目录,升级换代码时数据才不跟着代码走;
-更换代码目录而不设它,服务会按空库启动。
+更换代码目录且没有有效指针时，旧入口可能读到空库。
 
 **兼容监听**:`MIXROUTER_ALT_PORTS=15721`(逗号分隔)时,本进程在别的端口上也服务同一个
 代理,用于接管旧客户端里写死的端口;端口被占用只告警,不影响主端口。
 
 ## 3. 客户端接入
 
-真实 Key 全部留在 `providers.json`,代理转发时才注入;客户端配置里只放占位值。
+路由模式下，客户端使用本机占位令牌，代理转发时才注入渠道 Key。直连模式会将渠道 Key 写入客户端配置。
+`mixctl route` 通过运行中的服务写入。路径覆盖变量应在服务启动前设置，本地 `backups` / `restore` 也要使用同一组变量。
 
 ### Claude Code
 
 ```bash
-./mixctl route claude               # 改 ~/.claude/settings.json 的 env,写前自动备份
-./mixctl route claude --slots       # 同时把槽位表写成客户端别名
+./mixctl route claude               # 更新连接地址和占位令牌
+./mixctl route claude --slots       # 同时写入已绑定槽位的别名，清除未绑定槽位的旧 mixr-* 值
 ```
 
-等价手改:`ANTHROPIC_BASE_URL=http://127.0.0.1:8787`(不带 `/v1`)、
-`ANTHROPIC_AUTH_TOKEN` 填任意非空占位值,模型名保持不动——精确匹配与槽位别名都按它判断。
-标了 `wire_api: responses` 的渠道**不能直连切换**(它只挂 Codex 型通道),
-控制台里那颗按钮是禁用的,请走路由模式。
+默认修改 `~/.claude/settings.json` 的 `env`，可用 `MIXR_CLAUDE_SETTINGS` 指定文件。
+默认端口下写入 `ANTHROPIC_BASE_URL=http://127.0.0.1:8787`（不带 `/v1`）和 `ANTHROPIC_AUTH_TOKEN=mixrouter-local`。
+Claude Code 直连只支持 Anthropic，Responses、Chat 和 Gemini 渠道需要路由转换。
 
 ### Codex
 
@@ -106,16 +109,20 @@
 ./mixctl route codex                # config.toml 顶层 model_provider 换成 mixr-router
 ```
 
-对 `~/.codex/config.toml` 做原位改写:顶层 `model_provider` 换成本机 provider,
+默认修改 `~/.codex/config.toml`，可用 `MIXR_CODEX_CONFIG` 指定文件。顶层 `model_provider` 换成本机 provider，
 可用的 `main` / `reviewer` 自动写为 `model` / `review_model` 的槽位别名,
 `model_catalog_json` 指向托管目录。缺少两个默认槽时,普通接入用首个启用且有默认模型与 Key 的
-Codex 渠道补齐;已有无效槽不覆盖,需先修复。用户自己的 section 不动;
-二次切换会清掉未被 profile 引用的旧 mixr section。
-等价手改的 `base_url` 是 `http://127.0.0.1:8787/v1`(带 `/v1`),
-`wire_api = "responses"`,`experimental_bearer_token` 填占位值。
+Codex 渠道补齐。已有无效槽不覆盖，需先修复。选中 profile 时拒绝改写全局配置。
+默认端口下，本机 provider 使用 `base_url = "http://127.0.0.1:8787/v1"`（带 `/v1`）、
+`wire_api = "responses"` 和 `experimental_bearer_token = "mixrouter-local"`。Codex 直连只支持 Responses。
 首次切换接入后让客户端重新读取连接配置;已接入后的槽位落点变更不需要再重启,见下节。
 
-> 本版只接入 Claude Code 与 Codex。旧的 `./mixctl route zcode`、`MIXR_ZCODE_CONFIG`
+### Pi
+
+在控制台 Pi 页面同步模型目录、选择主模型与子代理模型。Pi 使用独立地址 `http://127.0.0.1:8787/pi`，
+配置位于 `~/.pi/agent`，可用 `PI_CODING_AGENT_DIR` 指定目录。Pi 和 [agy](#agy) 均不使用 `mixctl route`。
+
+> 旧的 `./mixctl route zcode`、`MIXR_ZCODE_CONFIG`
 > 与 ZCode 接入向导入口都已移除;`~/.zcode/v2/config.json` 不再由本项目读写。
 > 以前接过的话,按[升级与回退](upgrade-and-rollback.md#4-把客户端恢复成原来的配置)手工撤销。
 
@@ -128,7 +135,7 @@ Codex 渠道补齐;已有无效槽不覆盖,需先修复。用户自己的 secti
 
 **Codex 自拟槽名**(如 `worker` / `reviewer`):在控制台「渠道」页 Codex 标签下添加,
 然后用 `codex exec -m mixr-worker`。每个槽分别选择渠道与落点模型,可选渠道登记项或自定义模型;
-模型留空继承渠道默认 `model`,不修改渠道库默认值。已接入路由后,保存槽位即同步托管模型目录,
+模型留空继承渠道默认 `model`,不修改渠道库默认值。已接入路由后，修改槽位主目标会同步托管模型目录，
 后续 `mixr-main` / `mixr-reviewer` 等别名请求按新落点转发,无需另点应用。
 首次接入用 `./mixctl route codex`,命令行仍没有 `route codex --slots` 参数;
 `POST /api/router/codex {"slots":true}` 保留为严格要求两个槽都可用的接入接口。
@@ -141,7 +148,7 @@ profile、项目覆盖和未登记的真实模型名不自动跟随主槽。
 
 Claude 与 Codex 槽位都可在控制台「槽位后备池」编辑备池(`pool`)的顺序、成员模型与权重，
 也可通过 `PUT /api/slots` 维护；候选来自 `GET /api/slots/candidates`，只返回登记了同一模型的
-启用渠道。槽位请求按槽位自己的策略选择，**不复用**对话的自动粘性，不改写对话绑定。
+启用渠道。手动会话绑定优先于槽位。未绑定时按槽位自己的策略选择，**不复用**对话的自动渠道粘性，不改写对话绑定。
 保存主渠道或模型仍保留未带出的 `pool` / `strategy` / `dropTools`;清空备池必须明确传
 `pool: []`。可选 `expected_slot` 做乐观并发检查，槽位已被别处改过时返回 409。Codex 槽位
 只改备池时不重写客户端 TOML 与托管模型目录。
@@ -163,9 +170,8 @@ Claude 与 Codex 槽位都可在控制台「槽位后备池」编辑备池(`pool
   环境变量 `CLAUDE_CODE_AUTO_COMPACT_WINDOW` 优先于磁盘设置,保存不会热改运行中的会话。
   「压缩设置」在左侧导航有独立入口(视图 `#compact`,旧 `#routes` 链接会归一到这里);
   `PUT /api/routes` 已移除(打过去固定回 410,说明通用规则不再存在)。
-- **请求日志**:`mixctl logs` 走运行中服务的 `GET /api/logs`,**服务必须运行**
-  (控制台不可达时退回本机 `requests.jsonl` 的有界尾读,只支持位置式条数)。
-  默认查当前进程内存环,重启后归零;要查旧记录用 `--history`。
+- `mixctl logs` 优先查询 `GET /api/logs`，默认返回最近 20 条。服务启动时从磁盘恢复最近 1,000 条记录，更早的记录用 `--history` 查询。
+  带选项查询时**服务必须运行**。仅当控制台不可达时，`mixctl logs [n]` 才退回本机 `requests.jsonl` 的有界尾读。
   游标是短期快照,`CURSOR_EXPIRED` 时重新发起查询,不能当永久书签。
   路由准备阶段的本机拒绝在返回错误前同步入日志,`attempts` 与 tokens 为 0、渠道与出站模型
   及 `rule` / `slot` 为空,不发上游。记录日志不额外创建/结算会话或尝试过程、不计为 active;
@@ -179,23 +185,27 @@ Claude 与 Codex 槽位都可在控制台「槽位后备池」编辑备池(`pool
   最多 100 份归档,**不自动删除旧档**。已知渠道 Key 与本次客户端凭据
   会被替换,但**响应正文仍可能含其他敏感数据**,分享前逐份检查。
 - **运行期清理**:`responses` 归档目录与 `logs/launchd.log` 由 `MIXR_LOG_RETAIN_DAYS`
-  (默认 2 天,`0` 关闭)清理;`mixctl gc` 可预览或执行。`requests.jsonl` 另有一套
+  (默认 2 天,`0` 关闭)清理。`mixctl gc` 默认预览，`--apply` 才执行，`--archives-only` 只处理 `responses/`。`requests.jsonl` 另有一套
   UTC 日界 + 5MiB 轮转,默认保留 30 天。
 
 ## 6. 备份与还原
 
-每次改写客户端配置或渠道库前,都会在同目录留一份 `.bak-mixui-<时间戳>-<随机>` 备份,
-每个池默认保留 5 份。轮换会在删除前给出预警。
+`mixctl backups` 按文件清点渠道库 `providers.json`、Claude 和 Codex 配置的同目录备份。
+设置了 `PI_CODING_AGENT_DIR` 或已有 `~/.pi/agent` 时，还会分别清点 Pi 的 `models.json` 和 `settings.json`，即使目录里只剩备份。
+普通改写前备份已有文件，每个文件默认保留 5 份。首次创建没有旧版可备份。
 
 ```bash
-./mixctl backups                     # 清点 providers.json / settings.json / config.toml 三处
-./mixctl backups --diff <备份名>      # 与现役文件比较(值已脱敏)
-./mixctl restore <备份名>             # **默认只预览**,不写文件
-./mixctl restore <备份名> --yes       # 确认后原子替换,写入前另存安全备份
+./mixctl backups settings.json       # 列出所有文件名匹配此前缀的备份池
+./mixctl backups --diff <备份名> --file <现役路径>
+./mixctl restore <备份名或路径>       # **默认只预览**，不写文件
+./mixctl restore <备份名或路径> --yes # 确认后恢复，文件缺失时原位重建
 ```
 
-`restore` 只接受受管文件原目录里的 `.bak-mixui-*`,拒绝链接、目录与超过 512KiB 的文件;
-TOML 只接受普通表、单行字符串、布尔与十进制数,其他合法语法报 `unsupported_toml`
+Claude 与 Pi 的 `settings.json` 同名时，`backups --diff` 即使给完整备份路径也要用 `--file` 指明现役文件。
+差异预览只按格式脱敏，自定义 Key 可能保留。`restore` 可用完整备份路径或 `--file <受管现役路径>` 消歧，Pi 两个文件分别恢复。
+`restore` 只接受受管文件原目录里的 `.bak-mixui-*`，拒绝链接、目录与超过 512 KiB 的文件。
+现役文件存在时先另存安全备份，缺失时直接重建，若目标已被并发创建则中止。恢复不轮换备份，不自动重启进程。
+TOML 只接受普通表、单行字符串、单行一维字符串数组、布尔与十进制数,其他合法语法报 `unsupported_toml`
 —这是拒绝自动恢复,不是判定配置损坏。恢复前请停止对应客户端与路由器。
 
 ## 7. 只读诊断

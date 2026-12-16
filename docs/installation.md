@@ -8,8 +8,8 @@ Mixrouter 是本机单用户的 Node 程序。当前推荐安装方式是下载�
 | 目的 | 入口 | 数据位置 |
 | --- | --- | --- |
 | 第一次使用 / 从 Release 运行 | `npm run local` | 默认 `~/.local/share/mixrouter/data` |
-| 沿用已有部署 | 保留原来的启动命令 | 原有 `MIXR_DATA_DIR`,未设则为原代码目录 |
-| 开发 / 原始启动 | `npm start` | `MIXR_DATA_DIR`,未设则为代码目录 |
+| 沿用已有部署 | 保留原来的启动命令 | 沿用原进程的数据目录 |
+| 开发 / 原始启动 | `npm start` | 依次使用 `MIXR_DATA_DIR`、有效的 `.run/data-dir` 指针、代码目录 |
 | 已配置的后台部署 | `node mixctl start` | 同上;不会继承另一个终端的参数 |
 
 所有命令在源码或运行包目录执行。`npm run local` 与 `npm start` 都是前台运行,
@@ -58,7 +58,7 @@ npm run smoke
 npm run local
 ```
 
-- `doctor` 只读检查本机环境、配置顶层结构、目录权限与服务。没有服务、没有渠道是首次使用的正常警告。
+- `doctor` 只读检查本机环境、配置顶层结构、目录权限与服务。若安装目录存在 `RELEASE.json`，还会核对安装清单与磁盘的后端指纹。`release_code` 警告提示安装后代码有变化或清单不可用。没有服务、没有渠道是首次使用的正常警告。
 - `smoke` 启动临时实例和本地 mock 上游,不需要 Key,不访问真实渠道,不占用默认服务端口。
 - `local` 启动真实的本机服务,在终端打印数据目录和控制台地址。
 
@@ -77,15 +77,15 @@ npm run doctor -- --data-dir "/你的私有数据目录" --port 18787 --ui-port 
 改端口后,客户端应使用启动输出的代理地址;控制台的接入按钮使用当前实例的端口。
 
 `MIXR_INSTALL_PREFIX` 可改变新入口的默认安装根,数据落在该根的 `data/`。
-如果源码目录已有 `providers.json` 等存量数据,新入口会停止并要求明确指定 `--data-dir`,
-不会替你迁移或静默从空库开始。
+如果源码目录已有 `providers.json` 等存量数据，新入口会要求通过 `--data-dir` 或 `MIXR_DATA_DIR` 指定目录，不自动迁移。
 
-`mixctl` 的文件命令保留旧路径约定。若要用它查看新入口的备份,
-请显式传入相同的数据目录(此例为 macOS/Linux):
+`node mixctl data-dir` 显示当前终端的文件命令使用的目录和来源。查看 `npm run local` 的备份时，请传入相同的数据目录（此例为 macOS/Linux）。
 
 ```bash
 MIXR_DATA_DIR="$HOME/.local/share/mixrouter/data" node mixctl backups
 ```
+
+`MIXR_DATA_DIR` 不改变客户端路径。Claude 和 Codex 配置文件分别由 `MIXR_CLAUDE_SETTINGS`、`MIXR_CODEX_CONFIG` 指定，Pi 配置目录由 `PI_CODING_AGENT_DIR` 指定。使用自定义路径时，服务进程与本地备份命令要使用相同的设置。默认值见[备份目标表](reference.md#9-备份与还原)。
 
 ## 安装到发布目录(可选)
 
@@ -96,7 +96,7 @@ scripts/install-macos.sh                       # 默认干跑,只显示计划
 scripts/install-macos.sh --apply --yes         # 复制到 <安装根>/releases/<版本>-<指纹>
 ```
 
-安装根默认 `~/.local/share/mixrouter`,数据目录固定为 `<安装根>/data`。
+安装根默认 `~/.local/share/mixrouter`。脚本在发布目录写入 `.run/data-dir`，指向 `<安装根>/data`。
 脚本不会启动服务、不会写 `~/Library/LaunchAgents`、不会改客户端配置;
 它只准备文件,并在发布目录的 `launchd/` 下放一份建议配置供对比。
 

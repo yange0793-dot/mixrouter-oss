@@ -1,6 +1,5 @@
 'use strict';
-// `mixctl backups` 的离线回归:每个用例起一个真的 mixctl 子进程,环境变量把三处备份池
-// (DATA_DIR / ~/.claude/settings.json / ~/.codex/config.toml)全部重定向到临时目录。
+// `mixctl backups` 的离线回归:每个用例起一个真的 mixctl 子进程,把备份池重定向到临时目录。
 // 子进程里 HOME 也一起换掉,所以**碰不到真实 HOME 的配置**;测试自身也不读它们。
 //
 // 这一组的取舍:
@@ -22,7 +21,7 @@ const { spawn } = require('node:child_process');
 const MIXCTL = path.join(__dirname, '..', 'mixctl');
 
 // ---------------------------------------------------------------- 夹具
-const tmpdir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mixr-bakcli-'));
+const tmpdir = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mixr-bakcli-')));
 
 // 一次运行的全部环境:三处重定向 + HOME。返回的 home 是它换掉的那个 HOME,
 // 用来断言"真实 HOME 一点没被碰"这件事在测试里也是真的(这条只是自证夹具本身)。
@@ -152,9 +151,45 @@ test('backups: --json 可解析,形状与文本输出一致', async () => {
   assert.equal(claude.backups[0].legacy, false);
   assert.deepEqual(claude.next_delete, []);
   assert.match(claude.retention_rule, /字典序/);
-  // 三个池子都在结果里,没装 codex 的目录也只是 ok:false,不是缺项
+  // 未配置 Pi 且默认目录不存在时，保留原有三个备份池。
   assert.equal(j.dirs.length, 3);
   assert.deepEqual(j.dirs.map(d => d.id).sort(), ['claude', 'codex', 'data']);
+});
+
+test('默认 Pi 目录只剩备份时可清点和重建，不能把同名备份恢复到 Claude', async () => {
+  const env = fixture(), pi = path.join(env.home, '.pi', 'agent');
+  fs.mkdirSync(pi, { recursive: true });
+  const name = bakName('settings.json', '20260601-120000');
+  const piBackup = path.join(pi, name), claudeBackup = path.join(path.dirname(env.settings), name);
+  put(env.settings, '{"theme":"unchanged"}');
+  put(claudeBackup, '{"theme":"claude"}');
+  put(piBackup, '{"theme":"pi-secret"}');
+  put(path.join(pi, bakName('models.json', '20260601-120000')), '{"providers":{}}');
+  const before = snapshot(pi), claudeBefore = snapshot(path.dirname(env.settings));
+  const listing = await run(['backups', '--json'], env);
+  assert.equal(listing.code, 0, listing.stderr);
+  assert.doesNotMatch(listing.stdout, /pi-secret/);
+  const dirs = JSON.parse(listing.stdout).dirs;
+  for (const [id, base] of [['pi-settings', 'settings.json'], ['pi-models', 'models.json']]) {
+    const pool = dirs.find(d => d.id === id);
+    assert.equal(pool.file, path.join(pi, base));
+    assert.deepEqual(pool.backups.map(b => b.name), [bakName(base, '20260601-120000')]);
+  }
+  for (const args of [[name], [piBackup, '--file', env.settings]]) {
+    const conflict = await run(['restore', ...args, '--yes', '--json'], env);
+    assert.equal(conflict.code, 1);
+    assert.equal(JSON.parse(conflict.stdout).error.code, 'undecidable_target');
+  }
+  const preview = await run(['restore', piBackup, '--json'], env);
+  assert.equal(preview.code, 0, preview.stderr);
+  assert.equal(JSON.parse(preview.stdout).liveMissing, true);
+  assert.deepEqual(snapshot(pi), before);
+  const restored = await run(['restore', name, '--file', path.join(pi, 'settings.json'), '--yes', '--json'], env);
+  assert.equal(restored.code, 0, restored.stderr);
+  assert.equal(JSON.parse(restored.stdout).targetId, 'pi-settings');
+  assert.doesNotMatch(preview.stdout + restored.stdout, /pi-secret/);
+  assert.deepEqual(fs.readFileSync(path.join(pi, 'settings.json')), fs.readFileSync(piBackup));
+  assert.deepEqual(snapshot(path.dirname(env.settings)), claudeBefore);
 });
 
 test('backups: 前缀只列那一处,未知选项与非唯一前缀都按用法报错且退出码 1', async () => {
@@ -512,7 +547,7 @@ test('backups: 不设环境变量时,清点用的默认路径与主文件读写�
   const r = await new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [MIXCTL, 'backups', '--json'], {
       env: { ...process.env, HOME: home, USERPROFILE: home,
-             MIXR_DATA_DIR: '', MIXR_CLAUDE_SETTINGS: '', MIXR_CODEX_CONFIG: '',
+             MIXR_DATA_DIR: '', MIXR_CLAUDE_SETTINGS: '', MIXR_CODEX_CONFIG: '', PI_CODING_AGENT_DIR: '',
              // 同一条:已迁移的仓库里指针会让默认值指向真实数据目录,这里只要 env/默认两级。
              MIXR_IGNORE_DATA_DIR_POINTER: '1' },
       stdio: ['ignore', 'pipe', 'pipe'],

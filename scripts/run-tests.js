@@ -32,10 +32,10 @@ function testArgs(files, help) {
 }
 
 function testEnv(parent, root) {
-  // DSH_HOME 不在 MIXR_* 前缀里,必须单独剔掉,避免本地用量测试读取真实 Harness 会话。
+  // 客户端的独立目录变量不带 MIXR_ 前缀，清除后才能按临时 HOME 定位。
   const env = Object.fromEntries(Object.entries(parent)
     .filter(([key]) => !/^(MIXR_|MIXROUTER_|MIXUI_)/.test(key)
-      && key !== 'NODE_TEST_CONTEXT' && key !== 'DSH_HOME'));
+      && key !== 'NODE_TEST_CONTEXT' && key !== 'DSH_HOME' && key !== 'PI_CODING_AGENT_DIR'));
   // 从 node:test 派生时不能继承 child-v8,否则内层 --test 会跳过全部文件却退出 0。
   const home = path.join(root, 'home');
   return {

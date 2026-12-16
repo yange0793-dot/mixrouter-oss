@@ -28,7 +28,7 @@ npm run local    # 前台启动;数据与代码分离,不需要 npm install
 `npm run local` 会监听两个口(都可改,见 §2):代理 `127.0.0.1:8787`、控制台 `127.0.0.1:8788`。
 两个口都**写死只绑回环**,代码里没有 `0.0.0.0` / `[::]`。
 新入口默认数据目录为 `~/.local/share/mixrouter/data`,支持 `--data-dir`、`--port`、`--ui-port`。
-旧版 `npm start` 不改变默认值:未设 `MIXR_DATA_DIR` 时仍使用代码目录。
+`npm start` 依次使用 `MIXR_DATA_DIR`、有效的 `.run/data-dir` 指针和代码目录。
 
 `npm run doctor -- --offline` 完全不连接端口,也不建目录或修改配置。
 机器可读输出用 `npm run --silent doctor -- --json`;它不输出 Key、渠道地址或会话内容,
@@ -50,8 +50,7 @@ npm run smoke                      # 等价于 node scripts/smoke-offline.js;退
    说明不了是谁。
 2. **上游是本进程内的 mock**,监听 `127.0.0.1` 的临时口。不出网、不花上游钱、无真实计费。
 3. **Key 是现场编的占位串**(`sk-smoke-…`),只用于走完长度/形状判断。
-4. **`HOME` 指向临时目录**。这一层比逐个覆盖环境变量更稳:任何**没被显式覆盖**的落点
-   (含将来新加的)也自动落在临时目录里,不会摸到真实的 `~/.claude`。
+4. **`HOME` 指向临时目录**。脚本还显式指定临时 Claude 和 Codex 配置文件。`smoke` 和制品验收都会移除 `PI_CODING_AGENT_DIR`，Pi 配置由临时 `HOME` 定位。
 5. **`MIXR_DATA_DIR` 指向临时目录**,providers / routes / slots / sessions / logs 全在那一份。
 6. **`MIXR_UPSTREAM_PROXY` 显式置空**(而不是依赖调用方 shell 里没有)。
 
@@ -107,6 +106,7 @@ require 之后再改不生效。这也是为什么 `test/` 下每个文件都在
 MIXR_DATA_DIR=/tmp/mixr-run \
 MIXR_CLAUDE_SETTINGS=/tmp/mixr-run/claude/settings.json \
 MIXR_CODEX_CONFIG=/tmp/mixr-run/codex/config.toml \
+PI_CODING_AGENT_DIR=/tmp/mixr-run/pi/agent \
 MIXROUTER_PORT=0 MIXUI_PORT=0 \
 node mixrouter.js
 ```
@@ -175,9 +175,8 @@ npm run smoke            # → node scripts/smoke-offline.js(两个入口都可�
 (以下都按 `scripts/run-tests.js` 现役源码写):
 
 1. **整份环境重定向到一次性临时目录**:`HOME`、`USERPROFILE`、`XDG_CONFIG_HOME`、
-   `TMPDIR`/`TMP`/`TEMP`、`MIXR_DATA_DIR`、两个客户端配置路径(`MIXR_CLAUDE_SETTINGS` /
-   `MIXR_CODEX_CONFIG`)。调用方环境里所有 `MIXR_` / `MIXROUTER_` / `MIXUI_` 前缀的变量
-   **整个过滤掉**,不继承现役路由旋钮;`MIXROUTER_PORT` / `MIXUI_PORT` 显式设成 `'0'`,
+   `TMPDIR`/`TMP`/`TEMP`、`MIXR_DATA_DIR` 以及 Claude / Codex 的配置文件路径。
+   `scripts/run-tests.js` 过滤调用方的 `MIXR_` / `MIXROUTER_` / `MIXUI_` 变量，另移除 `PI_CODING_AGENT_DIR` 与 `DSH_HOME`。Pi 由临时 `HOME` 定位。`MIXROUTER_PORT` / `MIXUI_PORT` 显式设成 `'0'`，
    `MIXR_UPSTREAM_PROXY` 显式置空。跑完把整个临时根目录删掉。
    > 注意 `MIXROUTER_PORT='0'` 在这套环境里的实际效果:见 §2,`ROUTER_URL` 与
    > `/api/state` 的 `proxy_port` 都按配置常量算,等于 `0`。所以测试里断言端口相关的
