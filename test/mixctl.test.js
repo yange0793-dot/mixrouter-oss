@@ -73,6 +73,18 @@ test('mixctl status 比较运行源码指纹,旧进程和未知版本不得报�
     '状态检查只读,不自动重启或写配置');
 });
 
+test('mixctl status 遇到另一个实例时显示控制台 PID，不建议重启', async t => {
+  const server = http.createServer((req, res) => res.end(JSON.stringify({
+    pid: process.pid, code_revision: 'other', stats: {},
+  })));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const result = await run(['status'], server.address().port);
+  assert.equal(result.code, 1);
+  assert.ok(result.output.includes(`控制台: pid ${process.pid}`));
+  assert.doesNotMatch(result.output, /mixctl restart/);
+});
+
 test('mixctl route 只接受 claude/codex:zcode 与多余协议参数都在本地拒绝,不发请求', async t => {
   const requests = [];
   const server = http.createServer((req, res) => {

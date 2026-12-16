@@ -2,7 +2,7 @@
 // mixctl — mixrouter 管理命令
 //   start | stop | restart | status | ls | sessions | slots | explain | backups | restore | data-dir | probe | logs [n] | gc [天] [--apply] [--archives-only] | route [claude|codex] [--slots] | open | help
 'use strict';
-const { spawn, execSync } = require('child_process');
+const { spawn, execSync, execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -21,6 +21,7 @@ const { SPLIT_USAGE, ROUTE_USAGE, SESSIONS_USAGE, MAIN_USAGE } = require('./lib/
 // (ROOT / RUN_DIR / PID_FILE / REQ_LOG),那四行与 mixrouter.js 的同名常量、以及
 // scripts/launchd-run.sh 里的 `$DIR/.run`,靠"都在仓库根"这一条巧合对齐。
 const paths = require('./lib/paths');
+const { isAlive, pidBelongsTo, readPidFile, waitForExit } = require('./lib/service-manager');
 const { deployLedgerWarning } = require('./lib/cli/deploy-ledger');
 
 const ROOT = __dirname;
@@ -41,20 +42,27 @@ function launchdJob() {
   } catch { return null; }
 }
 
-const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
-const getPid = () => { try { return Number(fs.readFileSync(PID_FILE, 'utf8').trim()); } catch { return 0; } };
 const { api, apiPost } = createConsoleClient(UI_PORT);
 
+// 旧发布目录可能留下已被其他进程复用的 PID。控制命令只认本目录的服务。
+function requireOwner(pid) {
+  if (!pidBelongsTo(pid, ROOT) || readPidFile(ROOT) !== pid)
+    throw new Error(`无法确认 pid ${pid} 属于本目录，已取消操作。请核对 ${PID_FILE} 和实际服务目录。`);
+}
+
 async function start() {
-  const pid = getPid();
-  if (pid && alive(pid)) return console.log(`mixrouter 已在运行 (pid ${pid}),控制台 http://127.0.0.1:${UI_PORT}`);
+  const pid = readPidFile(ROOT);
+  if (isAlive(pid)) {
+    requireOwner(pid);
+    return console.log(`mixrouter 已在运行 (pid ${pid}),控制台 http://127.0.0.1:${UI_PORT}`);
+  }
   fs.mkdirSync(RUN_DIR, { recursive: true });
   fs.mkdirSync(path.dirname(SERVER_LOG), { recursive: true });
   // 装了 LaunchAgent 就交给 launchd 拉:崩溃自愈、常驻由它兜,别在外面另起一个不受管的进程
   const job = launchdJob();
   if (job) {
     try {
-      execSync(`launchctl kickstart -k gui/${process.getuid()}/${job.label}`, { stdio: ['ignore', 'ignore', 'pipe'] });
+      execFileSync('launchctl', ['kickstart', `gui/${process.getuid()}/${job.label}`], { stdio: ['ignore', 'ignore', 'pipe'] });
       const t0 = Date.now();
       const poll = () => api('/healthz')
         .then(() => console.log(`mixrouter 已由 launchd 拉起 (${job.label})\n  Claude 代理 http://127.0.0.1:8787/v1/messages\n  Codex  代理 http://127.0.0.1:8787/v1/responses\n  控制台      http://127.0.0.1:${UI_PORT}`))
@@ -64,7 +72,7 @@ async function start() {
         });
       return poll();
     } catch (e) {
-      console.log(`launchd 拉起失败(${String((e.stderr || e.message || '')).trim().slice(0, 120)}),改为直接派生`);
+      throw new Error(`launchd 拉起失败，未另起进程。请核对 ${job.plist} 的加载状态。${String(e.stderr || e.message).trim().slice(0, 120)}`);
     }
   }
   const out = fs.openSync(SERVER_LOG, 'a');
@@ -81,20 +89,24 @@ async function start() {
   return poll();
 }
 async function stop() {
-  const pid = getPid();
-  if (!pid || !alive(pid)) { try { fs.unlinkSync(PID_FILE); } catch {} return console.log('mixrouter 未在运行'); }
+  const pid = readPidFile(ROOT);
+  if (!isAlive(pid)) {
+    if (pid && readPidFile(ROOT) === pid) fs.rmSync(PID_FILE, { force: true });
+    return console.log('mixrouter 未在运行');
+  }
+  requireOwner(pid);
   process.kill(pid, 'SIGTERM');
   const t0 = Date.now();
-  while (alive(pid)) {
+  while (isAlive(pid)) {
     if (Date.now() - t0 > 4000) {
+      requireOwner(pid);
       process.kill(pid, 'SIGKILL');
-      const { waitForExit } = require('./lib/service-manager');
       if (!(await waitForExit(pid, { timeoutMs: 2000 })).exited) throw new Error(`pid ${pid} 尚未退出`);
       break;
     }
     await new Promise(resolve => setTimeout(resolve, 100));
   }
-  if (getPid() === pid) fs.unlinkSync(PID_FILE);
+  if (readPidFile(ROOT) === pid) fs.rmSync(PID_FILE, { force: true });
   console.log(`已停止 (pid ${pid})`);
 }
 async function restart() {
@@ -109,9 +121,13 @@ const dataSourceLabel = info => info.source === 'env' ? '环境变量 MIXR_DATA_
     : '默认(代码目录)';
 
 async function status() {
-  const pid = getPid();
-  const running = pid && alive(pid);
-  console.log(`进程:   ${running ? `运行中 (pid ${pid})` : '未运行'}`);
+  const pid = readPidFile(ROOT);
+  const alive = isAlive(pid);
+  const running = alive && pidBelongsTo(pid, ROOT);
+  if (alive && !running) {
+    console.log(`进程:   ⚠ 无法确认 pid ${pid} 属于本目录，请核对 ${PID_FILE}`);
+    process.exitCode = 1;
+  } else console.log(`进程:   ${running ? `运行中 (pid ${pid})` : '未运行'}`);
   // 数据目录与来源一起显示:同一个路径可能来自三处,排查"为什么读到空配置"时
   // 只知道最终路径是不够的。
   const dataInfo = paths.resolveDataDir(process.env, ROOT);
@@ -119,13 +135,20 @@ async function status() {
   let s = null;
   try {
     s = await api('/api/state');
+    const otherInstance = s.pid && (!running || s.pid !== pid);
+    if (otherInstance) {
+      console.log(`控制台: pid ${s.pid}，与本目录的受管进程不匹配，请核对服务目录和端口`);
+      process.exitCode = 1;
+    }
     console.log(`版本:   v${s.version}   运行时长 ${Math.floor(s.uptime_s / 60)} 分 ${s.uptime_s % 60} 秒`);
     const diskRevision = codeRevision(ROOT);
     if (!s.code_revision || !diskRevision) {
       console.log('代码:   ⚠ 无法核对已加载版本(旧服务或源码不可读);勿将健康检查当作补丁已生效');
       process.exitCode = 1;
     } else if (s.code_revision !== diskRevision) {
-      console.log('代码:   ⚠ 源码已更新,运行进程仍是旧版;空闲时执行 mixctl restart 后再查 status');
+      console.log(otherInstance
+        ? '代码:   ⚠ 控制台服务与本目录的源码指纹不同'
+        : '代码:   ⚠ 源码已更新,运行进程仍是旧版;空闲时执行 mixctl restart 后再查 status');
       process.exitCode = 1;
     } else console.log(`代码:   已加载当前源码 ${diskRevision.slice(0, 12)}`);
     console.log(`端口:   代理 :${s.proxy_port}  控制台 :${s.ui_port}`);
