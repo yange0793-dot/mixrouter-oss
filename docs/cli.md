@@ -29,7 +29,8 @@
 ```
 
 `start` / `stop` / `restart` 管后台进程(pid 在 `.run/mixrouter.pid`);`status` 同时核对
-运行进程加载的源码指纹。`--slots` 只对 `route claude` 有效;Codex 槽位不是客户端 env,
+运行进程加载的源码指纹。如果 PID 仍存活，但无法确认进程属于当前目录，控制命令会中止并保留 PID 文件。
+若 `status` 显示控制台 PID 不匹配，请先检查运行目录和端口。`--slots` 只对 `route claude` 有效;Codex 槽位不是客户端 env,
 `mixctl route codex --slots` 会被直接拒绝;普通 `route codex` 已自动使用可用主槽与审查槽别名。
 `route` 只接受 `claude` 与 `codex` 两个客户端(旧的 `route zcode` 已移除),
 会写客户端配置,查询状态请用 `status` 或 `slots`。`backups`、`restore`、`data-dir` 和 `gc` 是本地命令。
@@ -248,7 +249,7 @@ MIXR_DATA_DIR=/absolute/path node scripts/diagnose-upstream.js --mode provider -
 
 脚本先写 `.run/mixrouter.pid` 再 `exec`(exec 不换 PID),所以 `mixctl status|stop` 认的是
 同一个进程;正常退出不会被拉起,非正常退出由 launchd 自愈。装了 `*.mixrouter.plist` 的机器上,
-`mixctl start` 会走 `launchctl kickstart`,不再另派生进程。
+`mixctl start` 会走 `launchctl kickstart`，启动失败时报告错误，不会强制重启现有服务或另派生进程。
 
 `scripts/install-macos.sh` 与 `app/MixrouterApp.swift` 桌面外壳是**可选、实验性**的:
 安装脚本只把源码复制到一个不可变发布目录并生成建议 plist,不装载服务、不写
