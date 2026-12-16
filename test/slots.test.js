@@ -241,6 +241,44 @@ test('别名解析:精确命中、优先于规则、未知别名落回普通路�
   assert.equal(miss.slot, undefined);
 });
 
+test('已绑定槽位按自定义模型名找同组后备，空槽仍须选择已登记的主模型', async () => {
+  const primary = mod._state.store.claude[0];
+  mod._state.store.claude.push({ ...primary, id: 'pc', models: ['Vendor-Custom'] });
+  mod._state.store.codex[0].models = ['vendor-custom'];
+  const path = '/api/slots/candidates?app=claude&name=main';
+  const custom = 'vendor-custom';
+  assert.equal((await api(path + '&provider=pa&model=' + custom, undefined, 'GET')).status, 400);
+  const bind = await api('/api/slots', { claude: { main: { provider: 'pa', model: custom } } }, 'PUT');
+  assert.equal(bind.status, 200, bind.text);
+  const result = await api(path, undefined, 'GET');
+  assert.equal(result.status, 200, result.text);
+  assert.equal(result.data.model, custom);
+  assert.equal(result.data.unregistered_primary, true);
+  assert.deepEqual(result.data.candidates.map(p => [p.provider, p.model]), [['pc', 'Vendor-Custom']]);
+  assert.equal((await api(path + '&provider=pa&model=other', undefined, 'GET')).status, 409);
+  mod._state.store.claude.pop();
+  const empty = await api(path, undefined, 'GET');
+  assert.equal(empty.status, 200, empty.text);
+  assert.deepEqual(empty.data.candidates, []);
+});
+
+test('候选保留主槽的大小写和 [1M]，有多项登记时优先精确匹配', async () => {
+  const primary = mod._state.store.codex[0];
+  const model = 'GPT-6[1M]';
+  const path = '/api/slots/candidates?app=codex&name=main';
+  mod._state.slotMap.codex.main = { provider: 'ca', model };
+  mod._state.store.codex.push({ ...primary, id: 'cb', models: [model] });
+  const bound = await api(path, undefined, 'GET');
+  assert.equal(bound.status, 200, bound.text);
+  assert.equal(bound.data.model, model);
+  assert.equal(bound.data.unregistered_primary, false);
+  assert.equal(bound.data.candidates[0].model, model);
+  delete mod._state.slotMap.codex.main;
+  const selected = await api(path + '&provider=cb&model=' + encodeURIComponent(model), undefined, 'GET');
+  assert.equal(selected.status, 200, selected.text);
+  assert.equal(selected.data.model, model);
+});
+
 test('Codex 同模型候选、冲突拦截和加权首选贯穿控制台与实际代理', async () => {
   const primary = mod._state.store.codex[0];
   mod._state.store.codex.push({ ...primary, id: 'cb', api_key: 'key-backup', model: 'GPT-6' },
@@ -271,6 +309,7 @@ test('Codex 同模型候选、冲突拦截和加权首选贯穿控制台与实�
   assert.equal(candidates.status, 200, candidates.text);
   assert.deepEqual(candidates.data.candidates.map(p => p.provider), ['cb']);
   assert.doesNotMatch(candidates.text, /key-backup|key-c/);
+
   const original = (await api('/api/slots', undefined, 'GET')).data.slots.codex[0];
   const set = weight => api('/api/slots', { codex: { main: { expected_slot: original, provider: 'ca',
     weight, pool: [{ provider: 'cb', model: 'GPT-6', weight: 1 }], strategy: 'weighted' } } }, 'PUT');

@@ -236,9 +236,11 @@ MixRouter 默认把所有渠道模型标为支持文本和图片输入。新建�
   `configured_model` 是保存的显式值(空串表示继承)。
 
 **槽位备池可在控制台编辑(Claude 与 Codex)**:展开「槽位后备池」选择顺序、成员模型与权重，
-确认后保存。主渠道不变；不同模型需明确确认降级，界面不推断图片或工具能力。
-`GET /api/slots/candidates?app=&name=` 只返回登记了同一模型且可用的启用渠道，并附带最近请求
-窗口里的成功率与首响应中位数；主槽尚未绑定时可带 `provider` / `model` 先验证主目标。
+确认后保存。主渠道不变，界面不推断图片或工具能力。
+`GET /api/slots/candidates?app=claude&name=main` 只返回同组内登记了同一模型的可用后备渠道，
+并附带最近请求窗口里的成功率与首响应中位数。已绑定槽位的 `model` 保留原大小写和 `[1M]` 后缀。
+主渠道未登记该自定义模型时，`unregistered_primary` 为 `true`。找不到同名后备时 `candidates` 为空。
+空槽可先读取 `primary_candidates`，再带 `provider` 和 `model` 验证已登记的主目标。
 调度策略为 `priority` / `round_robin` / `weighted` / `least_used` / `random`；按权重时主渠道与
 后备成员的 `weight` 都是 1–1000 的整数，权重总和变化会重置加权轮转的余量。
 `PUT /api/slots` 对 `pool` / `strategy` / `dropTools` 保持**部分更新**(没带就保留，
